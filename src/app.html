@@ -1,0 +1,1054 @@
+<title>GeoLab Soil Laboratory</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=Public+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a lab worksheet. Sticky project strip, numbered tabs that follow the test workflow, sheet-like panels. */
+:root {
+  --bg: #f3f4f2; --surface: #ffffff; --sunk: #f7f8f6; --ink: #1c211f; --muted: #5b6460; --line: #d7dcd8; --line-strong: #b9c0bb;
+  --accent: #9c3d1b; --accent-soft: #f6e7df; --accent-ink: #ffffff;
+  --s1: #257de0; --s2: #f47230; --grid: #e6e9e6; --ref: #8a938f;
+  --good: #1d7a3a; --good-soft: #e3f3e7; --warn: #8f5b00; --warn-soft: #fbf0d9; --crit: #c0302b; --crit-soft: #fbe5e3;
+  --f-display: "Archivo", "Segoe UI", system-ui, sans-serif;
+  --f-body: "Public Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121514; --surface: #1b1f1d; --sunk: #161a18; --ink: #e7ebe8; --muted: #9aa49f; --line: #2e3532; --line-strong: #46504b;
+  --accent: #e27d52; --accent-soft: #3a2419; --accent-ink: #1b0f09;
+  --s1: #338ced; --s2: #e76624; --grid: #262c29; --ref: #7d8783;
+  --good: #52c072; --good-soft: #17301f; --warn: #e3a843; --warn-soft: #33270f; --crit: #f26b62; --crit-soft: #3a1a18; color-scheme: dark; } }
+:root[data-theme="dark"] {
+  --bg: #121514; --surface: #1b1f1d; --sunk: #161a18; --ink: #e7ebe8; --muted: #9aa49f; --line: #2e3532; --line-strong: #46504b;
+  --accent: #e27d52; --accent-soft: #3a2419; --accent-ink: #1b0f09;
+  --s1: #338ced; --s2: #e76624; --grid: #262c29; --ref: #7d8783;
+  --good: #52c072; --good-soft: #17301f; --warn: #e3a843; --warn-soft: #33270f; --crit: #f26b62; --crit-soft: #3a1a18; color-scheme: dark; }
+
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--ink); font-family: var(--f-body); font-size: 14px; line-height: 1.5; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--surface); }
+.wrap { max-width: 1180px; margin: 0 auto; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+h1, h2, h3 { font-family: var(--f-display); text-wrap: balance; margin: 0; letter-spacing: -0.01em; }
+.num, td.calc, input.n { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+
+/* header */
+header.top { background: var(--surface); border-bottom: 1px solid var(--line); position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; }
+.top .wrap { display: flex; align-items: center; gap: 16px; padding-block: 10px; flex-wrap: wrap; }
+.brand { display: flex; align-items: baseline; gap: 10px; }
+.brand h1 { font-size: 18px; }
+.brand .mark { width: 12px; height: 12px; background: var(--accent); border-radius: 2px; align-self: center; }
+.brand small { color: var(--muted); font-size: 12px; }
+.top .meta { margin-left: auto; color: var(--muted); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; min-width: 0; }
+.top .meta b { color: var(--ink); font-weight: 600; }
+nav.tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+nav.tabs button { font: 600 13px var(--f-body); color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 12px; cursor: pointer; white-space: nowrap; display: flex; gap: 8px; align-items: center; }
+nav.tabs button .n { font: 500 11px var(--f-mono); border: 1px solid var(--line-strong); border-radius: 999px; width: 20px; height: 20px; display: inline-grid; place-items: center; }
+nav.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+nav.tabs button[aria-selected="true"] .n { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+nav.tabs button:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+main { padding-block: 20px 48px; }
+.panel { display: grid; gap: 18px; }
+.sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 18px; min-width: 0; }
+.sheet > h2 { font-size: 15px; margin-bottom: 4px; }
+.sheet > .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; max-width: 70ch; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+
+/* form fields */
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 12px 16px; }
+.field { display: grid; gap: 4px; min-width: 0; }
+.field.wide { grid-column: 1 / -1; }
+.field label, .lbl { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+input, select { font: inherit; color: var(--ink); background: var(--sunk); border: 1px solid var(--line); border-radius: 4px; padding: 7px 9px; width: 100%; min-width: 0; }
+input:hover, select:hover { border-color: var(--line-strong); }
+input.n { text-align: right; }
+.unit { color: var(--muted); font-weight: 400; text-transform: none; letter-spacing: 0; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.check input { width: auto; }
+.field label.check { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: 13px; color: var(--ink); }
+@media (max-width: 520px) { .result .v { font-size: 19px; } .sheet { padding: 14px; } }
+
+/* tables */
+.tbl-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 4px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { font: 600 11px var(--f-body); text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); text-align: right; padding: 8px 8px; background: var(--sunk); border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: bottom; }
+th:first-child, td:first-child { text-align: left; }
+td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+td input { padding: 5px 7px; min-width: 64px; }
+td input.tag.wide { min-width: 230px; font-family: var(--f-body); }
+td input.tag { min-width: 56px; text-align: left; font-family: var(--f-mono); }
+td.calc { color: var(--ink); background: color-mix(in srgb, var(--accent-soft) 45%, transparent); padding-inline: 10px; }
+td.calc.empty { color: var(--muted); }
+th.calc { color: var(--accent); }
+td.idx { font: 500 12px var(--f-mono); color: var(--muted); padding-left: 10px; }
+.rowx { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 16px; padding: 4px 6px; line-height: 1; }
+.rowx:hover { color: var(--crit); }
+
+/* buttons */
+.btns { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.btn { font: 600 13px var(--f-body); border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); border-radius: 4px; padding: 7px 12px; cursor: pointer; }
+.btn:hover { border-color: var(--accent); color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.btn.primary:hover { filter: brightness(1.08); color: var(--accent-ink); }
+
+/* results */
+.results { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 1px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; margin-bottom: 14px; }
+.result { background: var(--surface); box-shadow: 0 0 0 1px var(--line); padding: 12px 14px; display: grid; gap: 2px; }
+.result .lbl { font-size: 10.5px; }
+.result .v { font: 500 24px/1.15 var(--f-mono); font-variant-numeric: tabular-nums; }
+.result .v small { font-size: 13px; color: var(--muted); margin-left: 3px; }
+.result .s { font-size: 12px; color: var(--muted); }
+.result.key .v { color: var(--accent); }
+
+.notes { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.note { display: flex; gap: 8px; font-size: 12.5px; padding: 8px 10px; border-radius: 4px; background: var(--warn-soft); color: var(--ink); align-items: flex-start; }
+.note::before { content: "!"; font: 700 11px var(--f-mono); background: var(--warn); color: var(--surface); border-radius: 999px; min-width: 16px; height: 16px; display: grid; place-items: center; margin-top: 1px; }
+.note.ok { background: var(--good-soft); }
+.note.ok::before { content: "✓"; background: var(--good); }
+.note.info { background: var(--sunk); border: 1px dashed var(--line-strong); }
+.note.info::before { content: "i"; background: var(--muted); }
+
+.pill { display: inline-flex; align-items: center; gap: 5px; font: 600 11px var(--f-body); letter-spacing: 0.05em; padding: 3px 9px 3px 7px; border-radius: 999px; }
+.pill.PASS { background: var(--good-soft); color: var(--good); }
+.pill.FAIL { background: var(--crit-soft); color: var(--crit); }
+.pill.INCOMPLETE { background: var(--warn-soft); color: var(--warn); }
+.pill.NOLIMIT { background: var(--sunk); color: var(--muted); border: 1px dashed var(--line-strong); }
+.pill.NOLIMIT::before { content: "–"; }
+.spec-bar { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px 16px; align-items: end; }
+@media (max-width: 700px) { .spec-bar { grid-template-columns: minmax(0, 1fr); } }
+.spec-bar .ro { padding: 7px 0; font-weight: 600; }
+details.share { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+details.share summary { cursor: pointer; font-weight: 600; font-size: 13px; color: var(--muted); }
+details.share textarea { width: 100%; min-height: 90px; margin-top: 8px; font: 12px var(--f-mono); background: var(--sunk); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 8px; }
+td select { padding: 5px 7px; min-width: 150px; }
+.envrow td { background: var(--sunk); padding: 10px 12px; text-align: left; }
+.envbtn { padding: 4px 9px; font-size: 12px; white-space: nowrap; }
+.btn.danger { border-color: var(--crit); color: var(--crit); }
+.pill::before { font-family: var(--f-mono); }
+.pill.PASS::before { content: "✓"; } .pill.FAIL::before { content: "✕"; } .pill.INCOMPLETE::before { content: "?"; }
+
+/* specimen chips */
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.chip { font: 600 13px var(--f-body); padding: 6px 12px; border-radius: 4px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+.chip .num { font-size: 12px; color: var(--muted); }
+.chip[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.jobchip { font-weight: 500; }
+.jobchip .tick { font: 600 12px var(--f-mono); width: 14px; color: var(--muted); }
+.jobchip[aria-pressed="true"] { background: var(--accent-soft); }
+.jobchip[aria-pressed="true"] .tick { color: var(--accent); }
+.jobchip[aria-pressed="false"] { color: var(--muted); border-style: dashed; }
+
+/* charts */
+.chart { width: 100%; height: auto; display: block; overflow: visible; }
+.chart text { font: 11px var(--f-body); fill: var(--muted); }
+.chart .axis-title { font-weight: 600; fill: var(--ink); }
+.chart .grid line { stroke: var(--grid); stroke-width: 1; }
+.chart .axis line, .chart .axis path { stroke: var(--line-strong); }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 0; border-top: 2px solid; display: inline-block; }
+.legend i.dash { border-top-style: dashed; }
+.legend i.dot { width: 8px; height: 8px; border-radius: 50%; border: 0; }
+#tip { position: fixed; pointer-events: none; z-index: 20; background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 4px; padding: 6px 9px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,0.12); max-width: 240px; }
+#tip b { font-family: var(--f-mono); font-weight: 500; }
+
+/* compliance */
+.layers { display: grid; gap: 10px; }
+.layer { border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+.layer header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; background: var(--sunk); }
+.layer header h3 { font-size: 14px; }
+.layer table td, .layer table th { padding: 6px 12px; }
+.layer table td:first-child { white-space: normal; }
+.layer { overflow-x: auto; }
+.verdict { font-size: 13.5px; padding: 12px 14px; border-radius: 4px; background: var(--accent-soft); margin-bottom: 14px; }
+.verdict b { color: var(--accent); }
+.demo-flag { display: inline-block; font: 600 10.5px var(--f-body); letter-spacing: 0.06em; text-transform: uppercase; color: var(--warn); background: var(--warn-soft); padding: 2px 7px; border-radius: 3px; margin-left: 6px; vertical-align: middle; }
+
+/* summary sheet */
+.report { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 28px clamp(16px, 4vw, 40px); display: grid; gap: 22px; }
+.report-head { display: flex; justify-content: space-between; gap: 18px; flex-wrap: wrap; border-bottom: 2px solid var(--ink); padding-bottom: 12px; }
+.report-head h2 { font-size: 20px; }
+.report-head .doc { font: 12px var(--f-mono); color: var(--muted); text-align: right; }
+.kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 22px; font-size: 13px; }
+.kv div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px; border-bottom: 1px dotted var(--line); padding-block: 3px; }
+.kv dt { color: var(--muted); } .kv dd { margin: 0; overflow-wrap: anywhere; }
+.report h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--accent); margin-bottom: 8px; }
+.signoff { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px; padding-top: 10px; }
+.signoff div { border-top: 1px solid var(--ink); padding-top: 6px; font-size: 12px; color: var(--muted); }
+.signoff b { color: var(--ink); display: block; font-weight: 500; min-height: 1.4em; }
+.foot { color: var(--muted); font-size: 12px; max-width: 80ch; }
+textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); background: var(--sunk); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 8px; }
+.toast { position: fixed; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--surface); padding: 8px 14px; border-radius: 4px; font-size: 13px; z-index: 30; }
+@media (prefers-reduced-motion: no-preference) { .panel { animation: in .18s ease-out; } @keyframes in { from { opacity: .4; } to { opacity: 1; } } }
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <div class="brand"><span class="mark"></span><h1>GeoLab</h1><small>Soil laboratory worksheet</small></div>
+    <div class="meta" id="hdrMeta"></div>
+  </div>
+  <div class="wrap"><nav class="tabs" role="tablist" id="tabs"></nav></div>
+</header>
+
+<main class="wrap" id="main"></main>
+<div id="tip" hidden></div>
+
+<script>/*CORE*/</script>
+<script>/*SAMPLE*/</script>
+<script>
+(function () {
+'use strict';
+const G = window.GeoCore;
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const f = (v, d = 2) => (v === null || v === undefined || isNaN(v) ? '—' : (+v).toFixed(d));
+const fc = (v) => (v === null || v === undefined || isNaN(v) ? '—' : v >= 10 ? Math.round(v).toString() : v.toFixed(1));
+
+/* GHA Standard Specification for Road and Bridge Works (2007, version 1.1). Values transcribed from the clauses and
+   tables named in each note. atPct = required average field RC (% MDD, GHA S1); minRc = lowest individual result allowed;
+   cbrPct = density at which CBR is assessed when it differs from atPct. */
+const GHA_REF = 'Ghana Highway Authority, Standard Specification for Road and Bridge Works, 2007';
+const L_ = (o) => Object.assign({ layer: '', atPct: '', minRc: '', cbrPct: '', minCbr: '', maxSwell: '', maxLL: '', maxPI: '', minPI: '', maxPM: '', maxLS: '',
+  maxFines: '', minGM: '', maxSize: '', minCu: '', gcMin: '', gcMax: '', spMin: '', spMax: '', envelope: [], note: '' }, o);
+const GHA_SPECS = [
+  { id: 'gha-nat', name: 'GHA 2007: Earthworks and natural gravel', ref: GHA_REF + ', Sections 5, 8, 10, 12', builtin: true,
+    info: 'Field RC is % of MDD by GHA S1 (4.5 kg rammer, equivalent to AASHTO T 180). Not checked here: 10% FACT and wet/dry ratio for G80 and G60 (Table 12.1), organic matter, and maximum particle size where it is set by layer thickness.',
+    layers: [
+      L_({ layer: 'Embankment fill (below top 300 mm)', atPct: 93, maxLL: 65, maxFines: 80, note: 'Cl. 5.8(a); unsuitable if LL > 65 or > 80% passing 0.075 mm, cl. 5.2(d)' }),
+      L_({ layer: 'Selected fill', atPct: 93, maxSwell: 1.5, maxLL: 30, maxFines: 30, note: 'Cl. 5.2(f): LL below 30, ≤ 30% passing 0.075 mm, CBR swell ≤ 1.5%. RC by position, cl. 5.8' }),
+      L_({ layer: 'Subgrade, top 300 mm below formation', atPct: 95, cbrPct: 95, minCbr: 15, maxSwell: 1, maxPI: 30, maxSize: 50, note: 'Cl. 5.5 and 5.8(b),(c). Swell and PI are "less than" in the clause' }),
+      L_({ layer: 'Culvert backfill', atPct: 93, cbrPct: 95, minCbr: 10, maxPI: 25, maxSize: 20, note: 'Cl. 8.8. PI is "less than 25" in the clause' }),
+      L_({ layer: 'Gravel wearing course, Class 1', atPct: 95, cbrPct: 95, minCbr: 20, gcMin: 16, gcMax: 34, spMin: 100, spMax: 365,
+        envelope: mkEnv([[20, 95, 100], [10, 65, 100], [5, 45, 85], [2, 30, 68], [0.425, 18, 44], [0.075, 12, 32]]),
+        note: 'Cl. 10.4, Table 10.1, cl. 10.7. Table prints "0.75" for the last sieve, taken as 0.075 mm. Max 5% over 37.5 mm' }),
+      L_({ layer: 'Gravel wearing course, Class 2', atPct: 95, cbrPct: 95, minCbr: 20, gcMin: 16, gcMax: 34, spMin: 100, spMax: 365,
+        envelope: mkEnv([[37.5, 100, 100], [20, 85, 100], [10, 55, 100], [5, 35, 92], [2, 23, 77], [0.425, 14, 50], [0.075, 10, 40]]),
+        note: 'Cl. 10.4, Table 10.1, cl. 10.7. Table prints "0.75" for the last sieve, taken as 0.075 mm. Max 5% over 37.5 mm' }),
+      L_({ layer: 'Subbase G30', atPct: 95, minRc: 94, minCbr: 30, maxSwell: 1.0, maxLL: 35, maxPI: 16, maxLS: 8, maxPM: 250, minGM: 1.25,
+        note: 'Tables 12.1 and 12.2. Max size 2/3 of layer thickness' }),
+      L_({ layer: 'Subbase G40', atPct: 95, minRc: 94, minCbr: 40, maxSwell: 0.5, maxLL: 30, maxPI: 14, maxLS: 7, maxPM: 250, minGM: 1.5, maxSize: 75,
+        note: 'Tables 12.1 and 12.2. As base for sealed rural access roads, compact to 98% (min 97%)' }),
+      L_({ layer: 'Subbase G60', atPct: 95, minRc: 94, minCbr: 60, maxSwell: 0.5, maxLL: 30, maxPI: 12, maxLS: 6, maxPM: 250, minGM: 1.95, maxSize: 63,
+        envelope: mkEnv([[75, 100, 100], [37.5, 80, 100], [20, 75, 100], [10, 45, 90], [5, 30, 75], [2, 20, 50], [0.425, 8, 33], [0.075, 5, 22]]),
+        note: 'G60 material used as subbase. Table 12.1 limits; CBR at the subbase field density (Table 12.1 note), compaction per Table 12.2 subbase. Also 10% FACT ≥ 50 kN, wet/dry ≥ 0.6' }),
+      L_({ layer: 'Base G60 (low traffic)', atPct: 98, minRc: 97, minCbr: 60, maxSwell: 0.5, maxLL: 30, maxPI: 12, maxLS: 6, maxPM: 250, minGM: 1.95, maxSize: 63,
+        envelope: mkEnv([[75, 100, 100], [37.5, 80, 100], [20, 75, 100], [10, 45, 90], [5, 30, 75], [2, 20, 50], [0.425, 8, 33], [0.075, 5, 22]]),
+        note: 'Tables 12.1 and 12.2. Also 10% FACT ≥ 50 kN, wet/dry ≥ 0.6' }),
+      L_({ layer: 'Base G80', atPct: 98, minRc: 97, minCbr: 80, maxSwell: 0.25, maxLL: 25, maxPI: 10, maxLS: 5, maxPM: 200, minGM: 2.15, maxSize: 53,
+        envelope: mkEnv([[75, 100, 100], [37.5, 80, 100], [20, 60, 85], [10, 45, 70], [5, 30, 55], [2, 20, 45], [0.425, 8, 26], [0.075, 5, 15]]),
+        note: 'Tables 12.1 and 12.2. Also 10% FACT ≥ 80 kN, wet/dry ≥ 0.6' }),
+    ] },
+  { id: 'gha-cs', name: 'GHA 2007: Graded crushed stone', ref: GHA_REF + ', Section 13', builtin: true,
+    info: 'Field RC is % of MDD by the vibrating hammer (GHA S4), cl. 13.5; class D CBR is tested at % MDD (GHA S1). Stone tests are not checked here: LAA, water absorption, flakiness, 10% FACT and wet/dry (Table 13.1). For classes A to C, the mean PI of a lot of at least 6 tests must not exceed 4.5%.',
+    layers: [
+      L_({ layer: 'Base 0/30 (class A, B, C)', atPct: 98, minRc: 97, maxPI: 6, envelope: mkEnv([[37.5, 100, 100], [20, 65, 95], [10, 40, 70], [5, 26, 50], [2, 20, 40], [0.425, 10, 24], [0.075, 4, 10]]), note: 'Cl. 13.3, Table 13.2; cl. 13.5' }),
+      L_({ layer: 'Base 0/40 (class A, B, C)', atPct: 98, minRc: 97, maxPI: 6, envelope: mkEnv([[37.5, 90, 100], [20, 60, 90], [10, 40, 75], [5, 26, 52], [2, 20, 45], [0.425, 15, 31], [0.075, 5, 15]]), note: 'Cl. 13.3, Table 13.2; cl. 13.5' }),
+      L_({ layer: 'Subbase 0/40 (class A, B, C)', atPct: 95, minRc: 94, maxPI: 6, envelope: mkEnv([[37.5, 90, 100], [20, 60, 90], [10, 35, 75], [5, 22, 59], [2, 15, 45], [0.425, 4, 23], [0.075, 4, 12]]), note: 'Cl. 13.3, Table 13.2; cl. 13.5' }),
+      L_({ layer: 'Subbase 0/60 (class A, B, C)', atPct: 95, minRc: 94, maxPI: 6, envelope: mkEnv([[75, 100, 100], [37.5, 75, 95], [20, 50, 80], [10, 30, 67], [5, 20, 54], [2, 13, 40], [0.425, 4, 20], [0.075, 4, 10]]), note: 'Cl. 13.3, Table 13.2; cl. 13.5' }),
+      L_({ layer: 'Base, class D', atPct: 98, minRc: 97, cbrPct: 98, minCbr: 80, maxPI: 6, envelope: mkEnv([[50, 100, 100], [37.5, 90, 100], [20, 60, 100], [10, 35, 90], [5, 20, 75], [2, 12, 50], [0.425, 7, 33], [0.075, 4, 20]]), note: 'Cl. 13.3(b)(ii), Table 13.3. Also LAA ≤ 50%, 10% FACT dry ≥ 100 kN, wet/dry ≥ 75%' }),
+      L_({ layer: 'Subbase, class D', atPct: 95, minRc: 94, cbrPct: 95, minCbr: 40, minCu: 5, maxSize: 80, note: 'Cl. 13.3(b)(ii), (c)(ii). Max size 80 mm or 2/3 of layer thickness, whichever is less. PI per Special Specification' }),
+    ] },
+  { id: 'gha-stab', name: 'GHA 2007: Material for stabilisation', ref: GHA_REF + ', Section 14', builtin: true,
+    info: 'These checks apply to the natural material before treatment (cl. 14.3.1). Results after treatment, such as CBR after 7 days curing and 4 days soaking, UCS, and treated PI and PM, are not covered yet. Sulfate (SO₃) must not exceed 0.5%, and organic matter and methylene blue limits also apply.',
+    layers: [
+      L_({ layer: 'Formation for cement treatment', maxPI: 20, maxPM: 2500, note: 'Cl. 14.3.1(a). Sands: max size 10 mm, ≤ 50% passing 0.075 mm. Organic ≤ 3%. After treatment: CBR ≥ 15 at 95% MDD' }),
+      L_({ layer: 'Formation for lime treatment', maxPI: 30, minPI: 10, maxPM: 2500, note: 'Cl. 14.3.1(a). Also ≥ 15% passing 0.425 mm. Organic ≤ 3%. After treatment: CBR ≥ 15 at 95% MDD' }),
+      L_({ layer: 'Gravel for cement-treated subbase', maxSize: 50, maxFines: 40, maxPI: 20, maxPM: 2500, note: 'Cl. 14.3.1(b). Organic ≤ 2%, MBV ≥ 2. After treatment: CBR ≥ 60 at 95% MDD' }),
+      L_({ layer: 'Gravel for lime-treated subbase', maxSize: 50, maxFines: 40, maxPI: 30, minPI: 10, maxPM: 2500, note: 'Cl. 14.3.1(b). Also ≥ 15% passing 0.425 mm. After treatment: CBR ≥ 60 at 95% MDD' }),
+      L_({ layer: 'Gravel for cement-stabilised base', cbrPct: 95, minCbr: 30, maxSize: 40, maxFines: 35, minCu: 10, maxPI: 20, maxPM: 1500, note: 'Cl. 14.3.1(c). PM ≤ 1500 mix-in-place, ≤ 700 stationary plant. After treatment: UCS 1.5–3.0 MPa' }),
+    ] },
+];
+const DEMO_LAYERS = [
+  { layer: 'Estate road fill', atPct: 93, minCbr: 5, maxSwell: 2.0, maxLL: '', maxPI: '', note: 'Demo value' },
+  { layer: 'Formation', atPct: 95, minCbr: 15, maxSwell: 1.5, maxLL: 40, maxPI: 20, note: 'Demo value' },
+  { layer: 'Subbase', atPct: 95, minCbr: 30, maxSwell: 1.0, maxLL: 30, maxPI: 12, maxPM: 400, maxLS: 6, note: 'Demo value',
+    envelope: mkEnv([[50, 100, 100], [37.5, 80, 100], [20, 60, 100], [10, 45, 100], [5, 30, 100], [2, 20, 90], [0.425, 10, 65], [0.075, 5, 35]]) },
+  { layer: 'Base', atPct: 98, minCbr: 80, maxSwell: 0.5, maxLL: 25, maxPI: 10, maxPM: 200, maxLS: 4, note: 'Demo value',
+    envelope: mkEnv([[37.5, 100, 100], [28, 80, 100], [20, 60, 90], [10, 40, 75], [5, 30, 60], [2, 20, 45], [0.425, 10, 30], [0.075, 5, 15]]) },
+];
+const blankLayer = (name) => L_({ layer: name });
+function mkEnv(rows) { return rows.map(([size, min, max]) => ({ size, min, max })); }
+const blankGrading = (set) => ({ set, totalDry: '', rows: G.SIEVE_SETS[set].sizes.map((size) => ({ size, retained: '' })) });
+const blankLimits = () => ({ method: 'cone', nonPlastic: false, lsInitial: 140, lsFinal: '',
+  llPoints: Array.from({ length: 4 }, () => ({ x: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })),
+  plPoints: Array.from({ length: 2 }, () => ({ tinNo: '', tin: '', tinWet: '', tinDry: '' })) });
+function defaultLibrary() {
+  return { active: 'gha-nat', specs: [
+    ...clone(GHA_SPECS),
+    { id: 'demo', name: 'Example developer specification', ref: 'Demonstration values only. Edit or delete.', layers: clone(DEMO_LAYERS) },
+  ] };
+}
+const EXAMPLE_FIELD = [
+  { id: 'FD-01', location: 'ch. 6+500, RHS', layer: '2', bulk: '2.17', w: '8.6' },
+  { id: 'FD-02', location: 'ch. 6+550, LHS', layer: '2', bulk: '2.12', w: '9.4' },
+  { id: 'FD-03', location: 'ch. 6+500, CL', layer: '8', bulk: '2.24', w: '7.9' },
+  { id: 'FD-04', location: 'ch. 6+600, CL', layer: '8', bulk: '2.23', w: '8.1' },
+];
+const TABS = [
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Atterberg limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification check'], ['summary', 'Summary sheet'],
+];
+const STORE = 'geolab-draft-v1', LIBSTORE = 'geolab-specs-v1';
+
+function freshState() {
+  const s = clone(window.GEO_SAMPLE);
+  s.lib = loadLib();
+  s.field = clone(EXAMPLE_FIELD);
+  s.job = { 'gha-nat': ['Subgrade, top 300 mm below formation', 'Subbase G60', 'Base G80'] };
+  s.cbr.loadUnit = 'kN'; s.cbr.ringFactor = 0.0222;
+  s.ui = { tab: 'grading', specimen: 0, envLayer: '' };
+  s.isExample = true;
+  return s;
+}
+function loadLib() {
+  try { const l = JSON.parse(localStorage.getItem(LIBSTORE)); if (l && Array.isArray(l.specs) && l.specs.length) return l; } catch (e) { /* none saved */ }
+  return (typeof S !== 'undefined' && S && S.lib) || defaultLibrary();
+}
+var S;
+try { const raw = localStorage.getItem(STORE); S = raw ? JSON.parse(raw) : null; } catch (e) { S = null; }
+if (!S || !S.compaction || !S.cbr) S = freshState();
+S.ui = S.ui || { tab: 'compaction', specimen: 0 };
+S.lib = loadLib(); delete S.criteria; delete S.index; S.field = S.field || []; S.job = S.job || {};
+if (!S.grading) S.grading = S.isExample ? clone(window.GEO_SAMPLE.grading) : blankGrading('BS');
+if (!S.limits) S.limits = S.isExample ? clone(window.GEO_SAMPLE.limits) : blankLimits();
+S.lib.specs = S.lib.specs.filter((x) => x.id !== 'gha');
+GHA_SPECS.forEach((g, k) => {
+  const i = S.lib.specs.findIndex((x) => x.id === g.id);
+  if (i === -1) { S.lib.specs.splice(k, 0, clone(g)); return; }
+  const have = S.lib.specs[i]; have.info = g.info;
+  g.layers.forEach((L, j) => { if (!have.layers.some((h) => h.layer === L.layer)) have.layers.splice(Math.min(j, have.layers.length), 0, clone(L)); });
+});
+if (S.lib.active === 'gha' || !S.lib.specs.some((x) => x.id === S.lib.active)) S.lib.active = 'gha-nat';
+S.lib.specs.forEach((sp) => sp.layers.forEach((L) => { Object.keys(L_({})).forEach((key) => { if (L[key] === undefined) L[key] = key === 'envelope' ? [] : ''; }); }));
+if (S.lib.specs.find((x) => x.id === 'demo') && !S.lib.specs.find((x) => x.id === 'demo').layers.some((L) => L.envelope.length)) {
+  const d = defaultLibrary().specs.find((x) => x.id === 'demo'); S.lib.specs.find((x) => x.id === 'demo').layers = d.layers; }
+const spec = () => S.lib.specs.find((x) => x.id === S.lib.active) || S.lib.specs[0];
+const specIdx = () => S.lib.specs.indexOf(spec());
+const layers = () => spec().layers;
+/* Layers used on this job, saved with the sample per specification. An empty selection means every layer. */
+const jobSel = () => (S.job[spec().id] || []).filter((n) => layers().some((L) => L.layer === n));
+const inJob = (k) => { const sel = jobSel(); return !sel.length || (layers()[k] && sel.includes(layers()[k].layer)); };
+const targetsOf = () => [...new Set(layers().filter((_, k) => inJob(k)).map((c) => +(c.cbrPct !== '' && c.cbrPct != null ? c.cbrPct : c.atPct)).filter((v, _, a) => v > 0))].sort((a, b) => a - b);
+const hashTab = location.hash.slice(1);
+if (TABS.some((t) => t[0] === hashTab)) S.ui.tab = hashTab;
+
+function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); localStorage.setItem(LIBSTORE, JSON.stringify(S.lib)); } catch (e) { /* storage unavailable */ } }
+function getPath(path) { return path.split('.').reduce((o, k) => (o == null ? o : o[k]), S); }
+function setPath(path, v) {
+  const ks = path.split('.'); let o = S;
+  for (let i = 0; i < ks.length - 1; i++) o = o[ks[i]];
+  o[ks[ks.length - 1]] = v;
+}
+
+/* ---------- computation ---------- */
+let R = {};
+function compute() {
+  const comp = G.analyseCompaction(S.compaction);
+  const factor = S.cbr.loadUnit === 'div' ? +S.cbr.ringFactor || 0 : 1;
+  const toKn = (v) => (v === '' || v === null || v === undefined || isNaN(+v) ? null : +v * factor);
+  const specs = S.cbr.specimens.map((sp) => G.analyseCbrSpecimen(
+    { ...sp, readings: sp.readings.map((r) => ({ pen: r.pen, top: toKn(r.top), bottom: toKn(r.bottom) })) }, S.cbr.method, comp.mdd));
+  const gr = G.analyseGrading(S.grading);
+  const lim = G.analyseLimits(S.limits);
+  const p425 = gr.ok ? gr.key.p425 : null;
+  const PM = lim.PI !== null && p425 !== null ? Math.round(lim.PI * p425) : null;
+  const p425n = gr.ok ? (gr.p425norm ?? gr.key.p425) : null;
+  const Sp = lim.LS !== null && p425n !== null ? lim.LS * p425n : null;
+  const props = { LL: lim.LL, PI: lim.PI, nonPlastic: lim.nonPlastic, PM, LS: lim.LS, Sp, grading: gr };
+  const complyAll = G.checkCompliance(layers(), specs, props).map((r, k) => ({ ...r, idx: k }));
+  const comply = complyAll.filter((r) => inJob(r.idx));
+  const field = G.fieldCompaction(S.field, comp.mdd, layers());
+  R = { comp, specs, comply, field, lots: G.fieldLots(field, layers()), gr, lim, PM, Sp, PI: lim.PI,
+    uscs: G.classifyUSCS(gr, lim), aashto: G.classifyAASHTO(gr, lim), bs: G.bsPlasticity(lim) };
+}
+
+/* ---------- charts ---------- */
+function niceTicks(min, max, count = 5) {
+  const span = max - min || 1; const raw = span / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || 10 * mag;
+  const out = []; for (let v = Math.ceil(min / step - 1e-9) * step; v <= max + 1e-9; v += step) out.push(+v.toFixed(10));
+  return { ticks: out, step };
+}
+function frame(o) {
+  const W = o.w || 560, H = o.h || 340, m = { l: 56, r: 18, t: 12, b: 44 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const X = (v) => m.l + ((v - o.x[0]) / (o.x[1] - o.x[0])) * pw;
+  const Y = (v) => m.t + ph - ((v - o.y[0]) / (o.y[1] - o.y[0])) * ph;
+  const xt = o.xTicks ? { ticks: o.xTicks.map((t) => t[0]), labels: o.xTicks.map((t) => t[1]), step: 1 } : niceTicks(o.x[0], o.x[1], o.xn || 6), yt = niceTicks(o.y[0], o.y[1], o.yn || 5);
+  const dec = (s) => (s >= 1 ? 0 : s >= 0.1 ? 1 : 2);
+  let g = `<g class="grid">${yt.ticks.map((v) => `<line x1="${m.l}" x2="${m.l + pw}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('')}</g>`;
+  g += `<g class="axis"><line x1="${m.l}" x2="${m.l + pw}" y1="${m.t + ph}" y2="${m.t + ph}"/></g>`;
+  g += xt.ticks.map((v, k) => `${o.xGrid ? `<line x1="${X(v)}" x2="${X(v)}" y1="${m.t}" y2="${m.t + ph}" stroke="var(--grid)"/>` : ''}<text x="${X(v)}" y="${m.t + ph + 16}" text-anchor="middle">${xt.labels ? xt.labels[k] : v.toFixed(o.xd ?? dec(xt.step))}</text>`).join('');
+  g += yt.ticks.map((v) => `<text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${v.toFixed(o.yd ?? dec(yt.step))}</text>`).join('');
+  g += `<text class="axis-title" x="${m.l + pw / 2}" y="${H - 6}" text-anchor="middle">${o.xl}</text>`;
+  g += `<text class="axis-title" transform="translate(13 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle">${o.yl}</text>`;
+  const id = 'c' + Math.random().toString(36).slice(2, 8);
+  const clip = `<clipPath id="${id}"><rect x="${m.l}" y="${m.t}" width="${pw}" height="${ph}"/></clipPath>`;
+  return { W, H, X, Y, m, pw, ph, clipId: id, open: (label) => `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}"><defs>${clip}</defs>${g}`, close: '</svg>' };
+}
+const path = (pts) => pts.map((p, i) => (i ? 'L' : 'M') + p[0].toFixed(1) + ' ' + p[1].toFixed(1)).join('');
+const dot = (x, y, color, tip, r = 4.5) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${color}" stroke="var(--surface)" stroke-width="2"/><circle cx="${x}" cy="${y}" r="12" fill="transparent" data-tip="${esc(tip)}" tabindex="0"/>`;
+
+function compactionChart(comp, small) {
+  const v = comp.valid;
+  if (v.length < 2) return '<p class="sub">Enter at least two points to draw the curve.</p>';
+  const ws = v.map((p) => p.w), ds = v.map((p) => p.dry);
+  const x0 = Math.floor(Math.min(...ws) - 1), x1 = Math.ceil(Math.max(...ws) + 1);
+  const y0 = Math.floor((Math.min(...ds) - 0.04) * 20) / 20, y1 = Math.ceil((Math.max(...ds, comp.mdd || 0) + 0.06) * 20) / 20;
+  const F = frame({ x: [x0, x1], y: [y0, y1], xl: 'Moisture content (%)', yl: 'Dry density (Mg/m³)', w: small ? 520 : 560, h: small ? 300 : 340, xd: 0, yd: 2 });
+  let s = F.open('Compaction curve: dry density against moisture content');
+  // air voids lines
+  [[0, '0%'], [0.05, '5%'], [0.10, '10%']].forEach(([va, lab]) => {
+    const pts = []; for (let w = x0; w <= x1 + 1e-9; w += 0.1) pts.push([F.X(w), F.Y(G.airVoidsDensity(w, comp.Gs, va))]);
+    s += `<path d="${path(pts)}" fill="none" stroke="var(--ref)" stroke-width="1.25" stroke-dasharray="4 3" clip-path="url(#${F.clipId})"/>`;
+    // label where the line leaves the top or right edge
+    const wTop = 100 * ((1 - va) / y1 - 1 / comp.Gs);
+    if (wTop >= x0 && wTop <= x1 - 0.3) s += `<text x="${F.X(wTop) + 5}" y="${F.m.t + 11}" style="font-size:10.5px">${lab}</text>`;
+    else { const yr = G.airVoidsDensity(x1, comp.Gs, va); if (yr >= y0 && yr <= y1) s += `<text x="${F.X(x1) - 3}" y="${F.Y(yr) - 5}" text-anchor="end" style="font-size:10.5px">${lab}</text>`; }
+  });
+  if (comp.coeffs) {
+    const pts = []; const a = comp.wMin, b = comp.wMax;
+    for (let k = 0; k <= 80; k++) { const w = a + ((b - a) * k) / 80; pts.push([F.X(w), F.Y(G.polyval(comp.coeffs, w))]); }
+    s += `<path d="${path(pts)}" fill="none" stroke="var(--s1)" stroke-width="2" clip-path="url(#${F.clipId})"/>`;
+  }
+  if (comp.mdd) {
+    const px = F.X(comp.omc), py = F.Y(comp.mdd);
+    s += `<line x1="${px}" x2="${px}" y1="${py}" y2="${F.m.t + F.ph}" stroke="var(--accent)" stroke-width="1" stroke-dasharray="2 3"/>`;
+    s += `<line x1="${F.m.l}" x2="${px}" y1="${py}" y2="${py}" stroke="var(--accent)" stroke-width="1" stroke-dasharray="2 3"/>`;
+    s += `<text x="${px + 10}" y="${py + 20}" style="fill:var(--ink);font-weight:600">MDD ${f(comp.mdd, 3)} Mg/m³ · OMC ${f(comp.omc, 1)}%</text>`;
+    s += `<rect x="${px - 4}" y="${py - 4}" width="8" height="8" fill="var(--accent)" transform="rotate(45 ${px} ${py})"/>`;
+  }
+  v.forEach((p) => { s += dot(F.X(p.w), F.Y(p.dry), 'var(--s1)', `Point ${p.i}: <b>${f(p.dry, 3)}</b> Mg/m³ at <b>${f(p.w, 1)}</b>%`); });
+  return s + F.close;
+}
+
+function cbrChart(sp, small) {
+  const faces = [['Top', sp.top, 'var(--s1)'], ['Bottom', sp.bottom, 'var(--s2)']].filter((x) => x[1]);
+  if (!faces.length) return '<p class="sub">Enter at least three readings to draw the load–penetration curve.</p>';
+  const m = G.CBR_METHODS[S.cbr.method];
+  const pmax = Math.max(...faces.flatMap((x) => x[1].rows.map((r) => r.pen)), m.pen[1] + 0.5);
+  const fmax = Math.max(...faces.flatMap((x) => x[1].rows.map((r) => r.force)), 1);
+  const F = frame({ x: [0, Math.ceil(pmax)], y: [0, Math.ceil(fmax * 1.12)], xl: 'Penetration (mm)', yl: 'Force on plunger (kN)', w: small ? 520 : 560, h: small ? 280 : 320 });
+  let s = F.open(`Load–penetration curve, specimen ${sp.label}`);
+  faces.forEach(([name, fc_, col]) => {
+    const sh = fc_.corr.shift || 0;
+    m.pen.forEach((p) => { s += `<line x1="${F.X(p + sh)}" x2="${F.X(p + sh)}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="${col}" stroke-opacity="0.35" stroke-dasharray="2 3"/>`; });
+    if (sh > 0 && fc_.corr.anchor) {
+      const a = fc_.corr.anchor;
+      s += `<line x1="${F.X(sh)}" y1="${F.Y(0)}" x2="${F.X(a.p + 0.6)}" y2="${F.Y(a.f + fc_.corr.slope * 0.6)}" stroke="${col}" stroke-width="1.25" stroke-dasharray="5 3"/>`;
+      s += `<circle cx="${F.X(sh)}" cy="${F.Y(0)}" r="3.5" fill="var(--surface)" stroke="${col}" stroke-width="1.5"/>`;
+    }
+    s += `<path d="${path(fc_.rows.map((r) => [F.X(r.pen), F.Y(r.force)]))}" fill="none" stroke="${col}" stroke-width="2"/>`;
+    fc_.rows.forEach((r) => { if (r.pen > 0) s += dot(F.X(r.pen), F.Y(r.force), col, `${name}: <b>${f(r.force, 2)}</b> kN at <b>${f(r.pen, 2)}</b> mm`, 3.5); });
+    (fc_.vals || []).forEach((vv) => { if (vv) s += `<rect x="${F.X(vv.pen + sh) - 4}" y="${F.Y(vv.force) - 4}" width="8" height="8" fill="${col}" stroke="var(--surface)" stroke-width="1.5" transform="rotate(45 ${F.X(vv.pen + sh)} ${F.Y(vv.force)})" data-tip="${esc(`${name} at ${vv.pen} mm${sh ? ' (corrected)' : ''}: <b>${f(vv.force, 2)}</b> kN → CBR <b>${fc(vv.cbr)}</b>%`)}" tabindex="0"/>`; });
+  });
+  return s + F.close;
+}
+
+function cbrDensityChart(specs, small) {
+  const pts = specs.filter((s) => s.rel !== null && s.cbr !== null).sort((a, b) => a.rel - b.rel);
+  if (!pts.length) return '<p class="sub">CBR against density appears once specimens have densities and readings.</p>';
+  const targets = targetsOf();
+  const xs = pts.map((p) => p.rel).concat(targets);
+  const F = frame({ x: [Math.floor(Math.min(...xs) - 1), Math.ceil(Math.max(...xs) + 1)], y: [0, Math.ceil(Math.max(...pts.map((p) => p.cbr)) * 1.15 / 10) * 10], xl: 'Dry density (% of MDD)', yl: 'CBR (%)', w: small ? 520 : 560, h: small ? 280 : 300, xd: 0 });
+  let s = F.open('CBR against relative compaction');
+  targets.forEach((t) => {
+    const r = G.cbrAtCompaction(R.specs, t);
+    s += `<line x1="${F.X(t)}" x2="${F.X(t)}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--ref)" stroke-dasharray="4 3"/>`;
+    s += `<text x="${F.X(t) + 4}" y="${F.m.t + 10}" style="font-size:10.5px">${t}%</text>`;
+    if (r) s += `<rect x="${F.X(t) - 4}" y="${F.Y(r.cbr) - 4}" width="8" height="8" fill="var(--accent)" transform="rotate(45 ${F.X(t)} ${F.Y(r.cbr)})" data-tip="${esc(`CBR at ${t}% MDD: <b>${fc(r.cbr)}</b>%${r.extrapolated ? ' (extrapolated)' : ''}`)}" tabindex="0"/>`;
+  });
+  s += `<path d="${path(pts.map((p) => [F.X(p.rel), F.Y(p.cbr)]))}" fill="none" stroke="var(--s1)" stroke-width="2"/>`;
+  pts.forEach((p) => {
+    s += dot(F.X(p.rel), F.Y(p.cbr), 'var(--s1)', `Specimen ${esc(p.label)} (${p.blows} blows): CBR <b>${fc(p.cbr)}</b>% at <b>${f(p.rel, 1)}</b>% MDD`);
+    s += `<text x="${F.X(p.rel)}" y="${F.Y(p.cbr) - 10}" text-anchor="middle" style="fill:var(--ink)">${esc(p.label)}</text>`;
+  });
+  return s + F.close;
+}
+
+/* ---------- rendering ---------- */
+const field = (label, bind, opts = {}) => {
+  const v = getPath(bind);
+  return `<div class="field${opts.wide ? ' wide' : ''}"><label for="f-${bind}">${label}${opts.unit ? ` <span class="unit">(${opts.unit})</span>` : ''}</label><input id="f-${bind}" data-bind="${bind}" ${opts.num ? 'class="n" inputmode="decimal"' : ''} value="${esc(v)}" ${opts.ph ? `placeholder="${esc(opts.ph)}"` : ''}></div>`;
+};
+const cell = (bind, cls = 'n') => `<input id="f-${bind}" data-bind="${bind}" class="${cls}" ${cls === 'n' ? 'inputmode="decimal"' : ''} value="${esc(getPath(bind))}" aria-label="${bind}">`;
+const notes = (list, okText) => list.length ? `<ul class="notes">${list.map((w) => `<li class="note">${esc(w)}</li>`).join('')}</ul>` : okText ? `<ul class="notes"><li class="note ok">${esc(okText)}</li></ul>` : '';
+const STATUS_LABEL = { PASS: 'PASS', FAIL: 'FAIL', INCOMPLETE: 'NEEDS DATA', NOLIMIT: 'SET LIMITS' };
+const pill = (st) => `<span class="pill ${st}">${STATUS_LABEL[st]}</span>`;
+const fmtCheck = (k) => k.value == null ? '—' : k.kind === 'envelope' ? esc(k.value) : f(k.value, k.kind === 'ratio' ? 2 : k.kind === 'swell' ? 2 : /shrinkage|coefficient Gc/.test(k.name) ? 1 : 0);
+const passCell = (k) => k.nolimit ? '<span class="unit">limit not set</span>' : k.pass === null ? '<span class="unit">no data</span>' : k.pass ? '<span style="color:var(--good)">✓ pass</span>' : '<span style="color:var(--crit)">✕ fail</span>';
+
+
+/* ---------- grading & limits charts ---------- */
+const LOG = Math.log10;
+function gradingChart(gr, small) {
+  if (!gr.ok) return '<p class="sub">Enter the total mass and masses retained to draw the grading curve.</p>';
+  const F = frame({ x: [-2, 2], y: [0, 100], xl: 'Particle size (mm, log scale)', yl: 'Percentage passing (%)', w: small ? 520 : 600, h: small ? 290 : 340,
+    xTicks: [[-2, '0.01'], [-1, '0.1'], [0, '1'], [1, '10'], [2, '100']], xGrid: true, yd: 0 });
+  let s = F.open('Particle size distribution curve');
+  // minor log gridlines
+  for (let dec = -2; dec < 2; dec++) [2, 5].forEach((m) => { const x = F.X(dec + LOG(m)); s += `<line x1="${x}" x2="${x}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--grid)" stroke-dasharray="2 3"/>`; });
+  // fraction boundaries
+  const b = G.SIEVE_SETS[S.grading.set].bounds;
+  [b.fines, b.gravel, b.cobble].forEach((d) => { s += `<line x1="${F.X(LOG(d))}" x2="${F.X(LOG(d))}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--line-strong)"/>`; });
+  const zones = [['FINES', -2, LOG(b.fines)], ['SAND', LOG(b.fines), LOG(b.gravel)], ['GRAVEL', LOG(b.gravel), LOG(b.cobble)]];
+  zones.forEach(([t, a, c]) => { s += `<text x="${(F.X(a) + F.X(c)) / 2}" y="${F.m.t + 12}" text-anchor="middle" style="font-size:10px;letter-spacing:.08em">${t}</text>`; });
+  // envelope
+  const L = layers()[S.ui.envLayer];
+  const E = L && S.ui.envLayer !== '' && S.ui.envLayer != null ? (L.envelope || []).filter((e) => +e.size > 0).map((e) => ({ d: +e.size, lo: e.min === '' ? 0 : +e.min, hi: e.max === '' ? 100 : +e.max })).sort((p, q) => q.d - p.d) : [];
+  if (E.length >= 2) {
+    const up = E.map((e) => [F.X(LOG(e.d)), F.Y(e.hi)]), lo = E.map((e) => [F.X(LOG(e.d)), F.Y(e.lo)]).reverse();
+    s += `<path d="${path(up.concat(lo))}Z" fill="var(--accent)" fill-opacity="0.12" stroke="none" clip-path="url(#${F.clipId})"/>`;
+    s += `<path d="${path(up)}" fill="none" stroke="var(--accent)" stroke-width="1.25" stroke-dasharray="5 3"/><path d="${path(lo)}" fill="none" stroke="var(--accent)" stroke-width="1.25" stroke-dasharray="5 3"/>`;
+  }
+  const pts = gr.rows.filter((r) => r.size >= 0.01 && r.size <= 100);
+  s += `<path d="${path(pts.map((r) => [F.X(LOG(r.size)), F.Y(r.passing)]))}" fill="none" stroke="var(--s1)" stroke-width="2"/>`;
+  pts.forEach((r) => { s += dot(F.X(LOG(r.size)), F.Y(r.passing), 'var(--s1)', `<b>${f(r.passing, 1)}</b>% passing ${r.size} mm`, 3.5); });
+  return s + F.close;
+}
+function envLegend() {
+  const L = layers()[S.ui.envLayer];
+  return `<div class="legend"><span><i class="dot" style="background:var(--s1)"></i>Sample</span>${L && (L.envelope || []).length >= 2 ? `<span><i class="dash" style="border-color:var(--accent)"></i>${esc(L.layer)} envelope</span>` : ''}</div>`;
+}
+function envSelect() {
+  const opts = layers().map((L, k) => inJob(k) && (L.envelope || []).length >= 2 ? `<option value="${k}" ${String(S.ui.envLayer) === String(k) ? 'selected' : ''}>${esc(L.layer)}</option>` : '').join('');
+  return `<div class="field" style="max-width:340px;margin-bottom:10px"><label for="f-envsel">Compare with envelope (${esc(spec().name)})</label><select id="f-envsel" data-act="envsel"><option value="">None</option>${opts}</select>${opts ? '' : '<span class="unit" style="font-size:12px">No envelopes in this specification yet. Add them in Specification check.</span>'}</div>`;
+}
+function flowChart(lim) {
+  const pts = lim.ll.filter((p) => p.x !== null && p.w !== null && p.x > 0);
+  if (pts.length < 2) return '<p class="sub">Enter at least two liquid limit points to draw the flow line.</p>';
+  const cone = lim.method === 'cone';
+  const ws = pts.map((p) => p.w).concat(lim.LLraw ?? []);
+  const y = [Math.floor(Math.min(...ws) - 2), Math.ceil(Math.max(...ws) + 2)];
+  const tx = (v) => (cone ? v : LOG(v));
+  const F = cone
+    ? frame({ x: [10, 30], y, xl: 'Cone penetration (mm)', yl: 'Moisture content (%)', xd: 0, yd: 0, h: 290 })
+    : frame({ x: [LOG(10), LOG(50)], y, xl: 'Number of blows (log scale)', yl: 'Moisture content (%)', xTicks: [10, 15, 20, 25, 30, 40, 50].map((n) => [LOG(n), String(n)]), xGrid: true, yd: 0, h: 290 });
+  let s = F.open('Liquid limit flow line');
+  const ref = cone ? 20 : LOG(25);
+  if (lim.line) {
+    const a = cone ? 10 : LOG(10), b = cone ? 30 : LOG(50);
+    s += `<line x1="${F.X(a)}" y1="${F.Y(G.polyval(lim.line, a))}" x2="${F.X(b)}" y2="${F.Y(G.polyval(lim.line, b))}" stroke="var(--s1)" stroke-width="2" clip-path="url(#${F.clipId})"/>`;
+    const yLL = F.Y(lim.LLraw);
+    s += `<line x1="${F.X(ref)}" x2="${F.X(ref)}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--accent)" stroke-dasharray="2 3"/><line x1="${F.m.l}" x2="${F.X(ref)}" y1="${yLL}" y2="${yLL}" stroke="var(--accent)" stroke-dasharray="2 3"/>`;
+    s += `<rect x="${F.X(ref) - 4}" y="${yLL - 4}" width="8" height="8" fill="var(--accent)" transform="rotate(45 ${F.X(ref)} ${yLL})"/><text x="${F.X(ref) + 8}" y="${yLL + 16}" style="fill:var(--ink);font-weight:600">LL ${f(lim.LLraw, 1)}%</text>`;
+  }
+  pts.forEach((p) => { s += dot(F.X(tx(p.x)), F.Y(p.w), 'var(--s1)', `Point ${p.i}: <b>${f(p.w, 1)}</b>% at <b>${p.x}</b> ${cone ? 'mm' : 'blows'}`); });
+  return s + F.close;
+}
+function plasticityChart(lim, small) {
+  const LL = lim.LL, PI = lim.nonPlastic ? 0 : lim.PI;
+  const xmax = Math.max(100, Math.ceil(((LL || 0) + 10) / 10) * 10), ymax = Math.max(60, Math.ceil(((PI || 0) + 10) / 10) * 10);
+  const F = frame({ x: [0, xmax], y: [0, ymax], xl: 'Liquid limit (%)', yl: 'Plasticity index (%)', xd: 0, yd: 0, w: small ? 520 : 560, h: small ? 290 : 320 });
+  let s = F.open('Plasticity chart');
+  // BS 5930 plasticity bands along the top
+  [[0, 35, 'L'], [35, 50, 'I'], [50, 70, 'H'], [70, 90, 'V'], [90, xmax, 'E']].forEach(([a, b, t]) => {
+    if (a > 0) s += `<line x1="${F.X(a)}" x2="${F.X(a)}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--grid)"/>`;
+    s += `<text x="${(F.X(a) + F.X(Math.min(b, xmax))) / 2}" y="${F.m.t + 11}" text-anchor="middle" style="font-size:10px">${t}</text>`; });
+  s += `<line x1="${F.X(50)}" x2="${F.X(50)}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--line-strong)"/>`;
+  // CL-ML band (PI 4 to 7, above A-line)
+  s += `<path d="${path([[F.X(G.aLine ? 25.5 : 25.5), F.Y(4)], [F.X(29.6), F.Y(7)], [F.X(4 / 0.9 + 8 + (7 - 4) / 0.9), F.Y(7)], [F.X(4 / 0.9 + 8), F.Y(4)]])}Z" fill="var(--s1)" fill-opacity="0.10"/>`;
+  // A-line and U-line
+  const aPts = [[F.X(4 / 0.73 + 20), F.Y(4)], [F.X(xmax), F.Y(0.73 * (xmax - 20))]];
+  s += `<path d="${path(aPts)}" fill="none" stroke="var(--ink)" stroke-width="1.5" clip-path="url(#${F.clipId})"/>`;
+  s += `<line x1="${F.X(16)}" y1="${F.Y(7.2)}" x2="${F.X(Math.min(xmax, ymax / 0.9 + 8))}" y2="${F.Y(Math.min(ymax, 0.9 * (xmax - 8)))}" stroke="var(--ref)" stroke-dasharray="4 3" clip-path="url(#${F.clipId})"/>`;
+  const ax = Math.min(xmax - 8, 85);
+  s += `<text x="${F.X(ax)}" y="${F.Y(0.73 * (ax - 20)) + 14}" text-anchor="middle" style="fill:var(--ink)">A-line</text>`;
+  s += `<text x="${F.X(35)}" y="${F.Y(22)}" style="font-size:10.5px">CL</text><text x="${F.X(62)}" y="${F.Y(42)}" style="font-size:10.5px">CH</text><text x="${F.X(38)}" y="${F.Y(4)}" style="font-size:10.5px">ML</text><text x="${F.X(70)}" y="${F.Y(16)}" style="font-size:10.5px">MH</text>`;
+  if (LL !== null && PI !== null) s += dot(F.X(LL), F.Y(PI), 'var(--accent)', `LL <b>${LL}</b>%, PI <b>${PI}</b>%`, 5.5);
+  return s + F.close;
+}
+function classCard() {
+  const u = R.uscs, a = R.aashto, b = R.bs;
+  const item = (lbl, sym, name, note) => `<div class="result"><span class="lbl">${lbl}</span><span class="v" style="font-size:20px">${esc(sym || '—')}</span><span class="s">${esc(name || note || '')}</span></div>`;
+  return `<div class="results">${item('USCS (ASTM D2487)', u && u.symbol, u && (u.name || u.note))}${item('AASHTO M 145', a && a.group ? `${a.group} (${a.GI})` : null, a && a.group ? 'Group index in brackets' : a && a.note)}${item('BS 5930 plasticity', b && b.symbol, b && b.name, 'Needs Atterberg limits')}</div>${u && u.note && u.symbol ? `<ul class="notes"><li class="note">${esc(u.note)}</li></ul>` : ''}`;
+}
+
+function renderGrading() {
+  const g = S.grading, gr = R.gr;
+  const rows = g.rows.map((r, i) => { const c = gr.rows.find((x) => x.size === +r.size); return `<tr><td>${cell(`grading.rows.${i}.size`)}</td><td>${cell(`grading.rows.${i}.retained`)}</td>
+    <td class="calc" id="gc${i}">${c ? f(c.cumRetained, 1) : '—'}</td><td class="calc" id="gp${i}">${c ? f(c.passing, 1) : '—'}</td><td><button class="rowx" data-act="delsieve" data-i="${i}" aria-label="Remove sieve">×</button></td></tr>`; }).join('');
+  return `<section class="panel"><div class="grid2">
+    <div class="sheet"><h2>Particle size distribution</h2><p class="sub">Wet sieve, then dry. Enter the mass retained on each sieve. Material washed through the finest sieve counts as passing it, so the fines need no separate entry.</p>
+      <div class="fields" style="margin-bottom:14px">
+        <div class="field wide"><label for="f-gset">Sieve set</label><select id="f-gset" data-act="gset">${Object.entries(G.SIEVE_SETS).map(([k, v]) => `<option value="${k}" ${k === g.set ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
+        ${field('Total dry mass', 'grading.totalDry', { num: 1, unit: 'g' })}
+      </div>
+      <div class="tbl-wrap"><table><thead><tr><th>Sieve (mm)</th><th>Retained (g)</th><th class="calc">Cum. retained (g)</th><th class="calc">Passing (%)</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="btns"><button class="btn" data-act="addsieve">Add sieve</button></div>
+    </div>
+    <div class="sheet"><h2>Result</h2><p class="sub">Fraction boundaries follow the ${g.set === 'BS' ? 'BS 5930' : 'ASTM D2487'} sizes for the sieve set chosen.</p><div id="gradOut">${gradOut()}</div></div>
+  </div>
+  <div class="sheet"><h2>Classification</h2><p class="sub">From this grading and the Atterberg limits. Organic soils are not identified, so confirm against the field description.</p><div id="classOut">${classCard()}</div></div>
+  </section>`;
+}
+function gradOut() {
+  const gr = R.gr, fr = gr.fractions || {};
+  return `<div class="results">
+    <div class="result key"><span class="lbl">Gravel</span><span class="v">${f(fr.gravel, 0)}<small>%</small></span></div>
+    <div class="result key"><span class="lbl">Sand</span><span class="v">${f(fr.sand, 0)}<small>%</small></span></div>
+    <div class="result key"><span class="lbl">Fines</span><span class="v">${f(fr.fines, 0)}<small>%</small></span></div>
+    <div class="result"><span class="lbl">D10 / D30 / D60</span><span class="v" style="font-size:15px">${f(gr.D && gr.D.D10, 3)} / ${f(gr.D && gr.D.D30, 2)} / ${f(gr.D && gr.D.D60, 2)}</span><span class="s">mm</span></div>
+    <div class="result"><span class="lbl">Cu / Cc</span><span class="v" style="font-size:18px">${f(gr.Cu, 1)} / ${f(gr.Cc, 2)}</span></div>
+    <div class="result"><span class="lbl">Grading modulus</span><span class="v" style="font-size:18px">${f(gr.GM, 2)}</span><span class="s">${gr.p075Interpolated ? '0.075 mm interpolated' : ''}</span></div>
+  </div>
+  ${envSelect()}${envLegend()}${gradingChart(gr)}${notes(gr.warnings || [])}
+  ${envCheckTable()}`;
+}
+function envCheckTable() {
+  const L = layers()[S.ui.envLayer];
+  if (!L || !(L.envelope || []).length) return '';
+  const rows = G.checkEnvelope(R.gr, L.envelope);
+  return `<div class="tbl-wrap" style="margin-top:12px"><table><thead><tr><th>Sieve (mm)</th><th>Passing (%)</th><th>Envelope (%)</th><th style="text-align:left">Result</th></tr></thead><tbody>
+    ${rows.map((r) => `<tr><td>${r.size}</td><td class="num">${f(r.passing, 1)}</td><td class="num">${r.min} – ${r.max}</td><td style="text-align:left">${fieldPass(r)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function renderLimits() {
+  const L = S.limits, lim = R.lim, cone = L.method !== 'casagrande';
+  const tinCells = (base, i) => `<td>${cell(`${base}.${i}.tinNo`, 'tag')}</td><td>${cell(`${base}.${i}.tin`)}</td><td>${cell(`${base}.${i}.tinWet`)}</td><td>${cell(`${base}.${i}.tinDry`)}</td>`;
+  const llRows = L.llPoints.map((p, i) => `<tr><td class="idx">${i + 1}</td><td>${cell(`limits.llPoints.${i}.x`)}</td>${tinCells('limits.llPoints', i)}<td class="calc" id="lw${i}">${f(lim.ll[i] && lim.ll[i].w, 1)}</td><td><button class="rowx" data-act="delll" data-i="${i}" aria-label="Remove point">×</button></td></tr>`).join('');
+  const plRows = L.plPoints.map((p, i) => `<tr><td class="idx">${i + 1}</td>${tinCells('limits.plPoints', i)}<td class="calc" id="pw${i}">${f(lim.pl[i] && lim.pl[i].w, 1)}</td><td><button class="rowx" data-act="delpl" data-i="${i}" aria-label="Remove determination">×</button></td></tr>`).join('');
+  const th = '<th>Tin no.</th><th>Tin (g)</th><th>Tin + wet (g)</th><th>Tin + dry (g)</th><th class="calc">w (%)</th><th></th>';
+  return `<section class="panel"><div class="grid2">
+    <div class="sheet"><h2>Atterberg limits</h2><p class="sub">Material passing the 0.425 mm sieve. LL is read at ${cone ? '20 mm cone penetration' : '25 blows'} from the best-fit flow line. LL, PL and PI are reported to the nearest whole number.</p>
+      <div class="fields" style="margin-bottom:14px">
+        <div class="field wide"><label for="f-lmethod">Liquid limit method</label><select id="f-lmethod" data-act="lmethod">${Object.entries(G.LIMIT_METHODS).map(([k, v]) => `<option value="${k}" ${k === L.method ? 'selected' : ''}>${v.label}</option>`).join('')}</select></div>
+      </div>
+      <h3 class="lbl" style="margin-bottom:6px">Liquid limit</h3>
+      <div class="tbl-wrap"><table><thead><tr><th>Pt</th><th>${cone ? 'Penetration (mm)' : 'Blows'}</th>${th}</tr></thead><tbody>${llRows}</tbody></table></div>
+      <div class="btns"><button class="btn" data-act="addll">Add point</button></div>
+      <h3 class="lbl" style="margin:18px 0 6px">Plastic limit</h3>
+      <label class="check" style="margin-bottom:8px"><input type="checkbox" data-act="np" ${L.nonPlastic ? 'checked' : ''}> Non-plastic (plastic limit cannot be determined)</label>
+      <div class="tbl-wrap"><table><thead><tr><th>No.</th>${th}</tr></thead><tbody>${plRows}</tbody></table></div>
+      <div class="btns"><button class="btn" data-act="addpl">Add determination</button></div>
+      <h3 class="lbl" style="margin:18px 0 6px">Linear shrinkage (BS 1377-2 clause 6.5)</h3>
+      <div class="fields">${field('Initial length', 'limits.lsInitial', { num: 1, unit: 'mm' })}${field('Length after drying', 'limits.lsFinal', { num: 1, unit: 'mm' })}</div>
+    </div>
+    <div class="sheet"><h2>Result</h2><div id="limOut">${limOut()}</div></div>
+  </div></section>`;
+}
+function limOut() {
+  const lim = R.lim;
+  return `<div class="results">
+    <div class="result key"><span class="lbl">Liquid limit</span><span class="v">${lim.LL ?? '—'}<small>%</small></span></div>
+    <div class="result key"><span class="lbl">Plastic limit</span><span class="v">${lim.nonPlastic ? 'NP' : lim.PL ?? '—'}${lim.nonPlastic ? '' : '<small>%</small>'}</span></div>
+    <div class="result key"><span class="lbl">Plasticity index</span><span class="v">${lim.nonPlastic ? 'NP' : lim.PI ?? '—'}${lim.nonPlastic ? '' : '<small>%</small>'}</span></div>
+    <div class="result"><span class="lbl">Linear shrinkage</span><span class="v" style="font-size:18px">${f(lim.LS, 1)}<small>%</small></span></div>
+    <div class="result"><span class="lbl">Plasticity modulus</span><span class="v" style="font-size:18px">${R.PM ?? '—'}</span><span class="s">PI × % passing 0.425 mm</span></div>
+    <div class="result"><span class="lbl">BS 5930 class</span><span class="v" style="font-size:18px">${esc((R.bs && R.bs.symbol) || '—')}</span><span class="s">${esc((R.bs && R.bs.name) || '')}</span></div>
+  </div>
+  <h3 class="lbl" style="margin:4px 0">Flow line</h3>${flowChart(lim)}<h3 class="lbl" style="margin:14px 0 4px">Plasticity chart</h3>${plasticityChart(lim)}
+  ${notes(lim.warnings)}`;
+}
+
+function renderTabs() {
+  $('#tabs').innerHTML = TABS.map(([id, name], i) => `<button role="tab" data-tab="${id}" aria-selected="${S.ui.tab === id}"><span class="n">${i + 1}</span>${name}</button>`).join('');
+  const p = S.project;
+  $('#hdrMeta').innerHTML = `<span>Sample <b>${esc(p.sampleId || '—')}</b></span><span class="num">MDD <b>${f(R.comp.mdd, 3)}</b></span><span class="num">OMC <b>${f(R.comp.omc, 1)}%</b></span><span class="num">USCS <b>${esc((R.uscs && R.uscs.symbol) || '—')}</b></span>`;
+}
+
+function renderProject() {
+  return `<section class="panel">
+    ${S.isExample ? `<div class="note info">This worksheet opens with an example dataset (lateritic gravel from a borrow pit) so you can see every step working. Choose <b>&nbsp;Start a new sample&nbsp;</b> to clear it. Your specifications are kept.</div>` : ''}
+    <div class="sheet"><h2>Project and sample</h2><p class="sub">These details head the summary sheet.</p>
+      <div class="fields">
+        ${field('Project', 'project.name', { wide: true })}
+        ${field('Client', 'project.client')}
+        ${field('Sample ID', 'project.sampleId')}
+        ${field('Location / chainage', 'project.location')}
+        ${field('Depth', 'project.depth', { unit: 'm' })}
+        ${field('Description (BS 5930)', 'project.description', { wide: true })}
+        ${field('Tested by', 'project.testedBy')}
+        ${field('Checked by', 'project.checkedBy')}
+        ${field('Date tested', 'project.date', { ph: 'dd/mm/yyyy' })}
+      </div>
+      <div class="btns"><button class="btn" data-act="new">Start a new sample</button><button class="btn" data-act="example">Reload example data</button></div>
+    </div>
+    <div class="sheet"><h2>Save and share data</h2><p class="sub">Your entries are kept in this browser while you work. To move a sample to another computer or keep a record, copy the data and paste it back in later.</p>
+      <textarea id="copybox" placeholder="Paste sample data here, then choose Load pasted data."></textarea>
+      <div class="btns"><button class="btn" data-act="copyjson">Copy sample data</button><button class="btn" data-act="loadjson">Load pasted data</button></div>
+    </div>
+  </section>`;
+}
+
+function renderCompaction() {
+  const c = S.compaction, comp = R.comp;
+  const rows = c.points.map((p, i) => {
+    const r = comp.points[i];
+    return `<tr><td class="idx">${i + 1}</td>
+      <td>${cell(`compaction.points.${i}.mouldSoil`)}</td><td>${cell(`compaction.points.${i}.tinNo`, 'tag')}</td>
+      <td>${cell(`compaction.points.${i}.tin`)}</td><td>${cell(`compaction.points.${i}.tinWet`)}</td><td>${cell(`compaction.points.${i}.tinDry`)}</td>
+      <td class="calc" id="cw${i}">${f(r.w, 1)}</td><td class="calc" id="cb${i}">${f(r.bulk, 3)}</td><td class="calc" id="cd${i}">${f(r.dry, 3)}</td>
+      <td><button class="rowx" data-act="delpt" data-i="${i}" aria-label="Remove point ${i + 1}">×</button></td></tr>`;
+  }).join('');
+  return `<section class="panel">
+    <div class="sheet"><h2>Compaction test</h2><p class="sub">Dry density–moisture relationship. MDD and OMC come from a least-squares curve through the points. Densities are in Mg/m³ (= g/cm³).</p>
+      <div class="fields" style="margin-bottom:14px">
+        <div class="field wide"><label for="f-cmethod">Test method</label><select id="f-cmethod" data-act="cmethod">${Object.entries(G.COMPACTION_METHODS).map(([k, m]) => `<option value="${k}" ${k === c.method ? 'selected' : ''}>${m.label}</option>`).join('')}</select></div>
+        ${G.COMPACTION_METHODS[c.method].note ? `<div class="note info field wide">${esc(G.COMPACTION_METHODS[c.method].note)}</div>` : ''}
+        ${/^gha/.test(spec().id) && c.method !== 'GHA-S1' ? `<div class="note field wide">The selected specification (${esc(spec().name)}) gives RC as % of MDD by GHA S1. Use GHA S1 for compliance testing.</div>` : ''}
+        ${field('Mould mass', 'compaction.mouldMass', { num: 1, unit: 'g' })}
+        ${field('Mould volume', 'compaction.mouldVol', { num: 1, unit: 'cm³' })}
+        ${field('Particle density Gs', 'compaction.Gs', { num: 1, unit: 'Mg/m³' })}
+        <div class="field"><label for="f-fit">Curve fit</label><select id="f-fit" data-act="fit"><option value="2" ${c.fitOrder == 2 ? 'selected' : ''}>Quadratic (recommended)</option><option value="3" ${c.fitOrder == 3 ? 'selected' : ''}>Cubic</option></select></div>
+      </div>
+      <div class="tbl-wrap"><table>
+        <thead><tr><th>Pt</th><th>Mould + wet soil<br>(g)</th><th>Tin no.</th><th>Tin<br>(g)</th><th>Tin + wet<br>(g)</th><th>Tin + dry<br>(g)</th><th class="calc">w<br>(%)</th><th class="calc">Bulk ρ</th><th class="calc">Dry ρd</th><th></th></tr></thead>
+        <tbody>${rows}</tbody></table></div>
+      <div class="btns"><button class="btn" data-act="addpt">Add point</button></div>
+    </div>
+    <div class="sheet"><h2>Result</h2><p class="sub">Shaded columns and results recalculate as you type.</p>
+      <div id="compOut">${compOut()}</div>
+    </div>
+  </section>`;
+}
+function compOut() {
+  const comp = R.comp;
+  return `<div class="grid2"><div><div class="results">
+      <div class="result key"><span class="lbl">Max dry density</span><span class="v">${f(comp.mdd, 3)}<small>Mg/m³</small></span></div>
+      <div class="result key"><span class="lbl">Optimum moisture</span><span class="v">${f(comp.omc, 1)}<small>%</small></span></div>
+      <div class="result"><span class="lbl">Air voids at peak</span><span class="v">${comp.airVoidsAtPeak != null ? f(comp.airVoidsAtPeak * 100, 1) : '—'}<small>%</small></span><span class="s">Fit R² ${f(comp.r2, 3)}</span></div>
+    </div>
+    ${notes(comp.warnings, comp.mdd ? 'Peak is bracketed by points on both sides and all points sit below the zero air voids line.' : '')}</div>
+    <div><div class="legend"><span><i class="dot" style="background:var(--s1)"></i>Test points</span><span><i style="border-color:var(--s1)"></i>Fitted curve</span><span><i class="dash" style="border-color:var(--ref)"></i>0, 5, 10% air voids (Gs ${f(comp.Gs, 2)})</span></div>${compactionChart(comp)}</div></div>`;
+}
+
+function renderCbr() {
+  const C = S.cbr, i = Math.min(S.ui.specimen, C.specimens.length - 1); S.ui.specimen = i;
+  const sp = C.specimens[i], res = R.specs[i], m = G.CBR_METHODS[C.method];
+  const unit = C.loadUnit === 'div' ? 'div' : 'kN';
+  const rows = sp.readings.map((r, k) => `<tr><td>${cell(`cbr.specimens.${i}.readings.${k}.pen`)}</td><td>${cell(`cbr.specimens.${i}.readings.${k}.top`)}</td><td>${cell(`cbr.specimens.${i}.readings.${k}.bottom`)}</td><td><button class="rowx" data-act="delrd" data-i="${k}" aria-label="Remove reading">×</button></td></tr>`).join('');
+  return `<section class="panel">
+    <div class="sheet"><h2>CBR test setup</h2><p class="sub">Test each specimen at a different compactive effort (for example 62, 30 and 10 blows). The CBR at the density your specification asks for is then read from the CBR–density line.</p>
+      <div class="fields">
+        <div class="field"><label for="f-bmethod">Test method</label><select id="f-bmethod" data-act="bmethod">${Object.entries(G.CBR_METHODS).map(([k, mm]) => `<option value="${k}" ${k === C.method ? 'selected' : ''}>${mm.label}</option>`).join('')}</select></div>
+        <div class="field"><label for="f-lunit">Load readings in</label><select id="f-lunit" data-act="lunit"><option value="kN" ${unit === 'kN' ? 'selected' : ''}>Force (kN)</option><option value="div" ${unit === 'div' ? 'selected' : ''}>Proving ring divisions</option></select></div>
+        ${unit === 'div' ? field('Ring factor', 'cbr.ringFactor', { num: 1, unit: 'kN/div' }) : ''}
+        <div class="field"><span class="lbl">Standard forces</span><span class="num" style="padding-top:6px">${m.stdForce[0]} kN at ${m.pen[0]} mm · ${m.stdForce[1]} kN at ${m.pen[1]} mm</span></div>
+      </div>
+    </div>
+    <div class="chips" role="group" aria-label="Specimens">${C.specimens.map((s, k) => `<button class="chip" data-act="spec" data-i="${k}" aria-pressed="${k === i}">Specimen ${esc(s.label)} <span class="num">${esc(s.blows)} blows · CBR ${fc(R.specs[k].cbr)}</span></button>`).join('')}
+      <button class="btn" data-act="addspec">Add specimen</button>${C.specimens.length > 1 ? `<button class="btn" data-act="delspec">Remove ${esc(sp.label)}</button>` : ''}</div>
+    <div class="grid2">
+      <div class="sheet"><h2>Specimen ${esc(sp.label)}</h2><p class="sub">Density from the compacted mass in the mould. Swell from the dial gauge before and after soaking.</p>
+        <div class="fields" style="margin-bottom:14px">
+          ${field('Label', `cbr.specimens.${i}.label`)}
+          ${field('Blows per layer', `cbr.specimens.${i}.blows`, { num: 1 })}
+          ${field('Mould mass', `cbr.specimens.${i}.mouldMass`, { num: 1, unit: 'g' })}
+          ${field('Mould + wet soil', `cbr.specimens.${i}.mouldSoil`, { num: 1, unit: 'g' })}
+          ${field('Specimen volume', `cbr.specimens.${i}.mouldVol`, { num: 1, unit: 'cm³' })}
+          ${field('Moisture content', `cbr.specimens.${i}.w`, { num: 1, unit: '%' })}
+          ${field('Swell dial, start', `cbr.specimens.${i}.swellInitial`, { num: 1, unit: 'mm' })}
+          ${field('Swell dial, end', `cbr.specimens.${i}.swellFinal`, { num: 1, unit: 'mm' })}
+          ${field('Specimen height', `cbr.specimens.${i}.height`, { num: 1, unit: 'mm' })}
+          <div class="field"><span class="lbl">Origin correction</span><label class="check"><input type="checkbox" data-act="corr" ${sp.correction !== false ? 'checked' : ''}> Correct concave-up start</label></div>
+        </div>
+        <div class="tbl-wrap"><table><thead><tr><th>Penetration (mm)</th><th>Top (${unit})</th><th>Bottom (${unit})</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="btns"><button class="btn" data-act="addrd">Add reading</button></div>
+      </div>
+      <div class="sheet"><h2>Result</h2><p class="sub">Diamonds mark the standard penetrations. A dashed tangent shows where the zero was corrected.</p><div id="cbrOut">${cbrOut()}</div></div>
+    </div>
+    <div class="sheet"><h2>CBR against density</h2><p class="sub">Dashed lines are the densities the specification check uses. The diamond is the interpolated CBR at each.</p><div id="cbrDen">${cbrDenOut()}</div></div>
+  </section>`;
+}
+function cbrOut() {
+  const i = S.ui.specimen, res = R.specs[i];
+  const faceRow = (name, fcx) => !fcx ? '' : `<tr><td>${name}</td><td class="num">${f(fcx.corr.shift, 2)}</td><td class="num">${fcx.vals[0] ? fc(fcx.vals[0].cbr) : '—'}</td><td class="num">${fcx.vals[1] ? fc(fcx.vals[1].cbr) : '—'}</td><td class="num"><b>${fc(fcx.cbr)}</b></td></tr>`;
+  const m = G.CBR_METHODS[S.cbr.method];
+  return `<div class="results">
+      <div class="result key"><span class="lbl">CBR (mean)</span><span class="v">${fc(res.cbr)}<small>%</small></span></div>
+      <div class="result"><span class="lbl">Dry density</span><span class="v">${f(res.dry, 3)}<small>Mg/m³</small></span><span class="s">${f(res.rel, 1)}% of MDD</span></div>
+      <div class="result"><span class="lbl">Swell</span><span class="v">${f(res.swell, 2)}<small>%</small></span></div>
+    </div>
+    <div class="legend"><span><i style="border-color:var(--s1)"></i>Top</span><span><i style="border-color:var(--s2)"></i>Bottom</span><span><i class="dash" style="border-color:var(--ref)"></i>Corrected tangent</span></div>
+    ${cbrChart(res)}
+    <div class="tbl-wrap" style="margin:12px 0"><table><thead><tr><th>Face</th><th>Zero shift (mm)</th><th>CBR ${m.pen[0]}</th><th>CBR ${m.pen[1]}</th><th>CBR</th></tr></thead><tbody>${faceRow('Top', res.top)}${faceRow('Bottom', res.bottom)}</tbody></table></div>
+    ${notes(res.warnings)}`;
+}
+function cbrDenOut() {
+  return `<div class="grid2"><div>${cbrDensityChart(R.specs)}</div><div class="tbl-wrap"><table><thead><tr><th>Specimen</th><th>Blows</th><th>ρd (Mg/m³)</th><th>% MDD</th><th>Swell %</th><th>CBR %</th></tr></thead><tbody>
+    ${R.specs.map((s) => `<tr><td>${esc(s.label)}</td><td class="num">${esc(s.blows)}</td><td class="num">${f(s.dry, 3)}</td><td class="num">${f(s.rel, 1)}</td><td class="num">${f(s.swell, 2)}</td><td class="num"><b>${fc(s.cbr)}</b></td></tr>`).join('')}
+  </tbody></table></div></div>`;
+}
+
+function verdictText() {
+  const c = R.comply, passing = c.filter((r) => r.status === 'PASS');
+  if (passing.length) return `Meets the requirements for <b>${esc(passing[passing.length - 1].layer)}</b>${passing.length > 1 ? ` (and ${passing.slice(0, -1).map((p) => esc(p.layer)).join(', ')})` : ''}.`;
+  if (c.some((r) => r.status === 'INCOMPLETE')) return 'More test data is needed before the material can be classified.';
+  if (c.some((r) => r.status === 'NOLIMIT')) return `CBR limits are not yet entered for <b>${esc(spec().name)}</b>. The CBR at each required relative compaction is shown for comparison.`;
+  return 'The material does not meet any of the listed layer requirements.';
+}
+function renderSpec() {
+  const sp = spec(), si = specIdx();
+  const opt = (x) => `<option value="${esc(x.id)}" ${x.id === sp.id ? 'selected' : ''}>${esc(x.name)}</option>`;
+  const std = S.lib.specs.filter((x) => x.builtin), own = S.lib.specs.filter((x) => !x.builtin);
+  const lp = (k, key) => cell(`lib.specs.${si}.layers.${k}.${key}`, key === 'layer' ? 'tag wide' : key === 'note' ? 'tag' : 'n');
+  const EXTRA = [['maxPM', 'Max plasticity modulus'], ['maxLS', 'Max linear shrinkage (%)'], ['minPI', 'Min PI (%)'], ['maxFines', 'Max passing 0.075 mm (%)'], ['minGM', 'Min grading modulus'],
+    ['maxSize', 'Max particle size (mm)'], ['minCu', 'Min uniformity coeff. Cu'], ['gcMin', 'Grading coeff. Gc, min'], ['gcMax', 'Grading coeff. Gc, max'], ['spMin', 'Shrinkage product Sp, min'], ['spMax', 'Shrinkage product Sp, max']];
+  const extraCount = (c) => EXTRA.filter(([key]) => c[key] !== '' && c[key] != null).length + ((c.envelope || []).length ? 1 : 0);
+  const envEditor = (c, k) => `<tr class="envrow"><td colspan="11"><div class="envbox">
+      <div class="lbl" style="margin-bottom:6px">More limits for ${esc(c.layer)}</div>
+      <div class="fields" style="margin-bottom:14px">${EXTRA.map(([key, lab]) => `<div class="field"><label for="f-lib.specs.${si}.layers.${k}.${key}">${lab}</label>${cell(`lib.specs.${si}.layers.${k}.${key}`)}</div>`).join('')}</div>
+      <div class="lbl" style="margin-bottom:6px">Grading envelope (% passing)</div>
+      <div class="tbl-wrap" style="max-width:460px"><table><thead><tr><th>Sieve (mm)</th><th>Min (%)</th><th>Max (%)</th><th></th></tr></thead><tbody>
+      ${(c.envelope || []).map((e, j) => `<tr><td>${cell(`lib.specs.${si}.layers.${k}.envelope.${j}.size`)}</td><td>${cell(`lib.specs.${si}.layers.${k}.envelope.${j}.min`)}</td><td>${cell(`lib.specs.${si}.layers.${k}.envelope.${j}.max`)}</td><td><button class="rowx" data-act="delenv" data-k="${k}" data-i="${j}" aria-label="Remove sieve">×</button></td></tr>`).join('') || '<tr><td colspan="4" style="text-align:left;color:var(--muted)">No sieves yet.</td></tr>'}
+      </tbody></table></div><div class="btns"><button class="btn" data-act="addenv" data-k="${k}">Add sieve</button></div></div></td></tr>`;
+  const rows = sp.layers.map((c, k) => `<tr><td>${lp(k, 'layer')}</td><td>${lp(k, 'atPct')}</td><td>${lp(k, 'minRc')}</td><td>${lp(k, 'cbrPct')}</td><td>${lp(k, 'minCbr')}</td><td>${lp(k, 'maxSwell')}</td><td>${lp(k, 'maxLL')}</td><td>${lp(k, 'maxPI')}</td>
+    <td><button class="btn envbtn" data-act="envtoggle" data-i="${k}" aria-expanded="${S.ui.envOpen === k}">${extraCount(c) ? `${extraCount(c)} set` : 'Add'} ${S.ui.envOpen === k ? '▴' : '▾'}</button></td>
+    <td>${lp(k, 'note')}</td><td><button class="rowx" data-act="delcrit" data-i="${k}" aria-label="Remove layer">×</button></td></tr>${S.ui.envOpen === k ? envEditor(c, k) : ''}`).join('');
+  const confirming = S.ui.confirmDel === sp.id;
+  const fld = S.field.map((t, i) => { const r = R.field[i]; return `<tr>
+      <td>${cell(`field.${i}.id`, 'tag')}</td><td>${cell(`field.${i}.location`, 'tag')}</td>
+      <td><select data-act="flayer" data-i="${i}" aria-label="Layer">${sp.layers.map((L, k) => inJob(k) || String(t.layer) === String(k) ? `<option value="${k}" ${String(t.layer) === String(k) ? 'selected' : ''}>${esc(L.layer)}${L.atPct !== '' ? ` (${L.atPct}%)` : ''}</option>` : '').join('')}</select></td>
+      <td>${cell(`field.${i}.bulk`)}</td><td>${cell(`field.${i}.w`)}</td>
+      <td class="calc" id="fd${i}">${f(r.dry, 3)}</td><td class="calc" id="fr${i}">${f(r.rc, 1)}</td><td class="num" id="fq${i}">${r.required ?? '—'}${r.minRc != null ? ` / ${r.minRc}` : ''}</td><td id="fp${i}">${fieldPass(r)}</td>
+      <td><button class="rowx" data-act="delfd" data-i="${i}" aria-label="Remove test">×</button></td></tr>`; }).join('');
+  return `<section class="panel">
+    <div class="sheet"><h2>Specification</h2>
+      <p class="sub">Choose the specification for this job. GHA is built in. For private developers or other clients, create their specification once and pick it from the list on later jobs. Specifications are saved in this browser and kept when you start a new sample.</p>
+      <div class="spec-bar">
+        <div class="field"><label for="f-pickspec">Specification in use</label><select id="f-pickspec" data-act="pickspec">
+          <optgroup label="GHA Standard Specification 2007">${std.map(opt).join('')}</optgroup>
+          ${own.length ? `<optgroup label="Project and developer specifications">${own.map(opt).join('')}</optgroup>` : ''}
+        </select></div>
+        <div class="btns" style="margin-top:0"><button class="btn" data-act="newspec">New specification</button><button class="btn" data-act="dupspec">Duplicate</button>
+          ${sp.builtin ? '<button class="btn" data-act="resetgha">Restore published values</button>' : confirming ? `<button class="btn danger" data-act="delspecok">Delete “${esc(sp.name)}”</button><button class="btn" data-act="delspecno">Keep it</button>` : '<button class="btn" data-act="rmspec">Delete</button>'}</div>
+      </div>
+      <div class="fields" style="margin:14px 0">
+        ${sp.builtin ? `<div class="field"><span class="lbl">Name</span><span class="ro">${esc(sp.name)}</span></div>` : field('Name', `lib.specs.${si}.name`)}
+        ${sp.builtin ? `<div class="field"><span class="lbl">Issued by</span><span class="ro">${esc(sp.ref)}</span></div>` : field('Issued by / reference', `lib.specs.${si}.ref`, { ph: 'e.g. developer, project spec. no.' })}
+      </div>
+      ${sp.info ? `<div class="note info" style="margin-bottom:12px">${esc(sp.info)}</div>` : ''}
+      <p class="sub" style="margin-bottom:8px">CBR is tested at the "CBR at % MDD" density. Leave it blank to use the field RC average. "Field RC min" is the lowest individual field result allowed.</p>
+      <div class="tbl-wrap"><table><thead><tr><th>Material / layer</th><th>Field RC<br>avg (%)</th><th>Field RC<br>min (%)</th><th>CBR at<br>% MDD</th><th>Min CBR<br>(%)</th><th>Max swell<br>(%)</th><th>Max LL<br>(%)</th><th>Max PI<br>(%)</th><th style="text-align:left">More limits,<br>envelope</th><th style="text-align:left">Clause / note</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="btns"><button class="btn" data-act="addcrit">Add layer</button></div>
+      <details class="share"><summary>Share this specification with a colleague</summary>
+        <textarea id="spectext" placeholder="Paste a copied specification here, then choose Add pasted specification."></textarea>
+        <div class="btns"><button class="btn" data-act="copyspec">Copy this specification</button><button class="btn" data-act="loadspec">Add pasted specification</button></div>
+      </details>
+    </div>
+    <div class="sheet"><h2>Layers on this job</h2>
+      <p class="sub">Pick the layers this sample is being tested for. The result, summary sheet, field tests and envelope comparison then show only those. Saved with the sample and kept when you start a new sample.</p>
+      <div class="chips" role="group" aria-label="Layers on this job" style="margin-bottom:8px">${sp.layers.map((L, k) => `<button class="chip jobchip" data-act="jobtoggle" data-i="${k}" aria-pressed="${!!inJob(k)}"><span class="tick">${inJob(k) ? '✓' : '+'}</span>${esc(L.layer)}</button>`).join('')}</div>
+      <div class="btns" style="margin-top:0">${jobSel().length ? `<span class="sub" style="margin:0;align-self:center">${jobSel().length} of ${sp.layers.length} layers selected.</span><button class="btn" data-act="joball">Show all layers</button>` : `<span class="sub" style="margin:0;align-self:center">All ${sp.layers.length} layers shown. Tap a layer to leave it out.</span>`}</div>
+    </div>
+    <div class="grid2">
+      <div class="sheet"><h2>Sample properties used</h2><p class="sub">Taken from the other tabs. Edit them there.</p><div id="propsOut">${propsOut()}</div></div>
+      <div class="sheet"><h2>Laboratory result</h2><div id="specOut">${specOut()}</div></div>
+    </div>
+    <div class="sheet"><h2>Field compaction check</h2>
+      <p class="sub">Relative compaction = field dry density ÷ laboratory MDD (<span class="num" id="fdMdd">${f(R.comp.mdd, 3)}</span> Mg/m³ from the Compaction tab). Field density by sand replacement (BS 1377-9) or nuclear gauge (ASTM D6938). Each test is checked against the lowest individual result allowed (or the average where no minimum is set). Each layer's tests together are checked against the required average.</p>
+      <div class="tbl-wrap"><table><thead><tr><th>Test no.</th><th style="text-align:left">Location / chainage</th><th style="text-align:left">Layer</th><th>Bulk density<br>(Mg/m³)</th><th>Moisture<br>(%)</th><th class="calc">Dry density<br>(Mg/m³)</th><th class="calc">RC<br>(%)</th><th>Required<br>avg / min</th><th style="text-align:left">Result</th><th></th></tr></thead><tbody>${fld}</tbody></table></div>
+      <div class="btns"><button class="btn" data-act="addfd">Add field test</button></div>
+      <h3 class="lbl" style="margin:16px 0 6px">Lot check by layer</h3><div id="fdLots">${lotsOut()}</div>
+    </div>
+  </section>`;
+}
+function lotsOut() {
+  if (!R.lots.length) return '<p class="sub">Enter field tests to see the lot check.</p>';
+  return `<div class="tbl-wrap"><table><thead><tr><th>Layer</th><th>Tests</th><th>Mean RC (%)</th><th>Required avg</th><th>Lowest RC (%)</th><th>Allowed min</th><th style="text-align:left">Result</th></tr></thead><tbody>
+    ${R.lots.map((l) => `<tr><td>${esc(l.layer)}</td><td class="num">${l.n}</td><td class="num">${f(l.mean, 1)}</td><td class="num">${l.required ?? '—'}</td><td class="num">${f(l.low, 1)}</td><td class="num">${l.minRc ?? '—'}</td><td style="text-align:left">${fieldPass(l)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function propsOut() {
+  const lim = R.lim, fr = R.gr.fractions || {};
+  const row = (k, v, tab) => `<tr><td>${k}</td><td class="num">${v}</td><td><button class="btn" style="padding:3px 8px;font-size:12px" data-tab="${tab}">Open</button></td></tr>`;
+  return `<div class="tbl-wrap"><table><tbody>
+    ${row('Liquid limit (%)', lim.LL ?? '—', 'limits')}${row('Plasticity index (%)', lim.nonPlastic ? 'NP' : lim.PI ?? '—', 'limits')}${row('Linear shrinkage (%)', f(lim.LS, 1), 'limits')}
+    ${row('Plasticity modulus', R.PM ?? '—', 'limits')}${row('Fines (%)', f(fr.fines, 0), 'grading')}${row('Grading modulus', f(R.gr.GM, 2), 'grading')}${row('Uniformity coefficient Cu', f(R.gr.Cu, 1), 'grading')}${row('Gc / Sp (wearing course)', `${f(R.gr.Gc, 1)} / ${R.Sp == null ? '—' : Math.round(R.Sp)}`, 'grading')}
+    ${row('MDD (Mg/m³)', f(R.comp.mdd, 3), 'compaction')}${row('USCS / AASHTO', `${esc((R.uscs && R.uscs.symbol) || '—')} / ${esc((R.aashto && R.aashto.group) || '—')}`, 'grading')}
+  </tbody></table></div>`;
+}
+const fieldPass = (r) => r.pass === null ? '<span class="unit">—</span>' : r.pass ? '<span class="pill PASS">PASS</span>' : '<span class="pill FAIL">FAIL</span>';
+function specOut() {
+  return `<div class="verdict">${verdictText()}</div><div class="layers">${R.comply.map((r) => `<div class="layer"><header><h3>${esc(r.layer)}</h3>${pill(r.status)}</header>
+    <table><tbody>${r.checks.map((k) => `<tr><td>${esc(k.name)}${k.note ? ` <span class="unit">(${k.note})</span>` : ''}</td><td class="num">${fmtCheck(k)}</td><td class="num">${k.nolimit ? '—' : esc(k.limit)}</td><td>${passCell(k)}</td></tr>`).join('') || '<tr><td>No checks set for this layer</td></tr>'}</tbody></table></div>`).join('')}</div>`;
+}
+
+function renderSummary() {
+  const p = S.project, comp = R.comp, cm = G.COMPACTION_METHODS[S.compaction.method], bm = G.CBR_METHODS[S.cbr.method];
+  const targets = targetsOf();
+  const allWarn = [...(R.gr.warnings || []).map((w) => `Grading: ${w}`), ...R.lim.warnings.map((w) => `Limits: ${w}`), ...comp.warnings, ...R.specs.flatMap((s) => s.warnings.map((w) => `Specimen ${s.label}: ${w}`))];
+  return `<section class="panel"><article class="report">
+    <div class="report-head"><div><h2>Laboratory test results</h2><div style="color:var(--muted)">${esc(p.name)}</div></div>
+      <div class="doc">Sample ${esc(p.sampleId)}<br>${esc(p.date || 'Date not entered')}</div></div>
+    <dl class="kv"><div><dt>Client</dt><dd>${esc(p.client)}</dd></div><div><dt>Location</dt><dd>${esc(p.location)}</dd></div><div><dt>Depth (m)</dt><dd>${esc(p.depth)}</dd></div>
+      <div><dt>Description</dt><dd>${esc(p.description)}</dd></div><div><dt>Grading</dt><dd>${esc(G.SIEVE_SETS[S.grading.set].label)}</dd></div><div><dt>Limits</dt><dd>${esc(G.LIMIT_METHODS[S.limits.method].label)}</dd></div><div><dt>Compaction</dt><dd>${esc(cm.label)}</dd></div><div><dt>CBR</dt><dd>${esc(bm.label)}, soaked</dd></div><div><dt>Specification</dt><dd>${esc(spec().name)}</dd></div></dl>
+    <div><h3>Key results</h3><div class="results">
+      <div class="result key"><span class="lbl">MDD</span><span class="v">${f(comp.mdd, 3)}<small>Mg/m³</small></span></div>
+      <div class="result key"><span class="lbl">OMC</span><span class="v">${f(comp.omc, 1)}<small>%</small></span></div>
+      ${targets.map((t) => { const r = G.cbrAtCompaction(R.specs, t); return `<div class="result"><span class="lbl">CBR at ${t}% MDD</span><span class="v">${r ? fc(r.cbr) : '—'}<small>%</small></span>${r && r.extrapolated ? '<span class="s">extrapolated</span>' : ''}</div>`; }).join('')}
+      <div class="result"><span class="lbl">LL / PL / PI</span><span class="v" style="font-size:18px">${R.lim.LL ?? '—'} / ${R.lim.nonPlastic ? 'NP' : R.lim.PL ?? '—'} / ${R.lim.nonPlastic ? 'NP' : R.lim.PI ?? '—'}</span></div>
+      <div class="result"><span class="lbl">Gravel / sand / fines</span><span class="v" style="font-size:18px">${f(R.gr.fractions && R.gr.fractions.gravel, 0)} / ${f(R.gr.fractions && R.gr.fractions.sand, 0)} / ${f(R.gr.fractions && R.gr.fractions.fines, 0)}</span><span class="s">%</span></div>
+      <div class="result"><span class="lbl">PM / LS / GM</span><span class="v" style="font-size:18px">${R.PM ?? '—'} / ${f(R.lim.LS, 1)} / ${f(R.gr.GM, 2)}</span></div>
+    </div></div>
+    <div><h3>Classification</h3>${classCard()}</div>
+    <div class="grid2"><div><h3>Particle size distribution</h3>${envLegend()}${gradingChart(R.gr, true)}</div><div><h3>Plasticity chart</h3>${plasticityChart(R.lim, true)}</div></div>
+    <div class="grid2"><div><h3>Compaction curve</h3>${compactionChart(comp, true)}</div><div><h3>CBR against density</h3>${cbrDensityChart(R.specs, true)}</div></div>
+    <div><h3>CBR specimens</h3>${cbrDenOut().replace(/^<div class="grid2"><div>[\s\S]*?<\/div><div class="tbl-wrap">/, '<div class="tbl-wrap">').replace(/<\/div><\/div>$/, '</div>')}</div>
+    <div><h3>Specification check: ${esc(spec().name)}</h3>${jobSel().length ? `<p class="sub" style="margin:0 0 8px">Layers on this job: ${jobSel().map(esc).join(', ')}</p>` : ''}<div class="verdict">${verdictText()}</div>
+      <div class="tbl-wrap"><table><thead><tr><th>Layer</th><th>Result</th><th>Checks</th></tr></thead><tbody>${R.comply.map((r) => `<tr><td>${esc(r.layer)}</td><td style="text-align:left">${pill(r.status)}</td><td style="text-align:left;white-space:normal">${r.checks.map((k) => `${esc(k.name)} ${fmtCheck(k)} (${k.nolimit ? 'limit not set' : esc(k.limit)})${k.note ? ` ${esc(k.note)}` : ''}`).join('; ')}</td></tr>`).join('')}</tbody></table></div></div>
+    ${R.field.length ? `<div><h3>Field compaction</h3><div class="tbl-wrap"><table><thead><tr><th>Test no.</th><th style="text-align:left">Location</th><th style="text-align:left">Layer</th><th>Dry density (Mg/m³)</th><th>RC (%)</th><th>Required (%)</th><th style="text-align:left">Result</th></tr></thead><tbody>${R.field.map((r) => `<tr><td>${esc(r.id)}</td><td style="text-align:left">${esc(r.location)}</td><td style="text-align:left">${esc(r.layer)}</td><td class="num">${f(r.dry, 3)}</td><td class="num">${f(r.rc, 1)}</td><td class="num">${r.required ?? '—'}</td><td style="text-align:left">${fieldPass(r)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+    ${allWarn.length ? `<div><h3>Remarks</h3>${notes(allWarn)}</div>` : ''}
+    <div class="signoff"><div><b>${esc(p.testedBy)}</b>Tested by</div><div><b>${esc(p.checkedBy)}</b>Checked by</div><div><b></b>Approved (engineer)</div></div>
+    <p class="foot">Results are computed from the entered readings and must be checked by a competent engineer before issue. MDD and OMC are taken from a least-squares fit of the test points.</p>
+  </article>
+  <div class="sheet"><h2>Use in your report</h2><p class="sub">Copy the results as plain text to paste into a Word report.</p><div class="btns" style="margin-top:0"><button class="btn primary" data-act="copytext">Copy results as text</button></div></div>
+  </section>`;
+}
+
+function summaryText() {
+  const p = S.project, comp = R.comp;
+  const lines = [`LABORATORY TEST RESULTS`, `Project: ${p.name}`, `Sample: ${p.sampleId}   Location: ${p.location}   Depth: ${p.depth} m`, `Description: ${p.description}`, '',
+    `Compaction (${G.COMPACTION_METHODS[S.compaction.method].label}): MDD = ${f(comp.mdd, 3)} Mg/m3, OMC = ${f(comp.omc, 1)} %`, '',
+    `CBR (${G.CBR_METHODS[S.cbr.method].label}, soaked):`];
+  R.specs.forEach((s) => lines.push(`  Specimen ${s.label} (${s.blows} blows): dry density ${f(s.dry, 3)} Mg/m3 (${f(s.rel, 1)}% MDD), swell ${f(s.swell, 2)}%, CBR ${fc(s.cbr)}%`));
+  targetsOf().forEach((t) => { const r = G.cbrAtCompaction(R.specs, t); lines.push(`  CBR at ${t}% MDD: ${r ? fc(r.cbr) : '-'}%${r && r.extrapolated ? ' (extrapolated)' : ''}`); });
+  const fr = R.gr.fractions || {};
+  lines.push('', `Grading: gravel ${f(fr.gravel, 0)}%, sand ${f(fr.sand, 0)}%, fines ${f(fr.fines, 0)}%; Cu ${f(R.gr.Cu, 1)}, Cc ${f(R.gr.Cc, 2)}, grading modulus ${f(R.gr.GM, 2)}`);
+  if (R.gr.ok) lines.push('  % passing: ' + R.gr.rows.map((r) => `${r.size} mm ${f(r.passing, 0)}`).join(', '));
+  lines.push(`Atterberg limits: LL ${R.lim.LL ?? '-'}%, PL ${R.lim.nonPlastic ? 'NP' : (R.lim.PL ?? '-') + '%'}, PI ${R.lim.nonPlastic ? 'NP' : (R.lim.PI ?? '-') + '%'}, linear shrinkage ${f(R.lim.LS, 1)}%, plasticity modulus ${R.PM ?? '-'}`);
+  lines.push(`Classification: USCS ${(R.uscs && R.uscs.symbol) || '-'}${R.uscs && R.uscs.name ? ' (' + R.uscs.name + ')' : ''}; AASHTO ${(R.aashto && R.aashto.group) ? R.aashto.group + ' (' + R.aashto.GI + ')' : '-'}; BS 5930 ${(R.bs && R.bs.symbol) || '-'}`, '', 'Specification check:');
+  lines.splice(lines.length - 1, 1, `Specification check (${spec().name}):`);
+  R.comply.forEach((r) => { lines.push(`  ${r.layer}: ${STATUS_LABEL[r.status]}`); const env = r.checks.find((k) => k.kind === 'envelope'); if (env && env.note) lines.push(`    Grading ${env.note}`); });
+  if (R.field.length) { lines.push('', 'Field compaction:'); R.field.forEach((r) => lines.push(`  ${r.id} ${r.location} (${r.layer}): dry density ${f(r.dry, 3)} Mg/m3, RC ${f(r.rc, 1)}% (required ${r.required ?? '-'}%) ${r.pass === null ? '' : r.pass ? 'PASS' : 'FAIL'}`)); }
+  return lines.join('\n');
+}
+
+const RENDER = { project: renderProject, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, summary: renderSummary };
+function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); save(); }
+
+/* light refresh while typing: update computed parts without rebuilding inputs */
+function refresh() {
+  compute(); renderTabs();
+  const t = S.ui.tab;
+  if (t === 'compaction') {
+    R.comp.points.forEach((r, i) => { const a = $('#cw' + i), b = $('#cb' + i), d = $('#cd' + i); if (a) { a.textContent = f(r.w, 1); b.textContent = f(r.bulk, 3); d.textContent = f(r.dry, 3); } });
+    $('#compOut').innerHTML = compOut();
+  } else if (t === 'cbr') {
+    $('#cbrOut').innerHTML = cbrOut(); $('#cbrDen').innerHTML = cbrDenOut();
+    document.querySelectorAll('.chip[data-i]').forEach((ch) => { const k = +ch.dataset.i; ch.querySelector('.num').textContent = `${S.cbr.specimens[k].blows} blows · CBR ${fc(R.specs[k].cbr)}`; });
+  } else if (t === 'grading') {
+    S.grading.rows.forEach((r, i) => { const c = R.gr.rows.find((x) => x.size === +r.size); const a = $('#gc' + i); if (a) { a.textContent = c ? f(c.cumRetained, 1) : '—'; $('#gp' + i).textContent = c ? f(c.passing, 1) : '—'; } });
+    $('#gradOut').innerHTML = gradOut(); $('#classOut').innerHTML = classCard();
+  } else if (t === 'limits') {
+    R.lim.ll.forEach((p, i) => { const a = $('#lw' + i); if (a) a.textContent = f(p.w, 1); });
+    R.lim.pl.forEach((p, i) => { const a = $('#pw' + i); if (a) a.textContent = f(p.w, 1); });
+    $('#limOut').innerHTML = limOut();
+  } else if (t === 'spec') {
+    $('#specOut').innerHTML = specOut(); $('#propsOut').innerHTML = propsOut();
+    R.field.forEach((r, i) => { const d = $('#fd' + i); if (d) { d.textContent = f(r.dry, 3); $('#fr' + i).textContent = f(r.rc, 1); $('#fq' + i).textContent = `${r.required ?? '—'}${r.minRc != null ? ` / ${r.minRc}` : ''}`; $('#fp' + i).innerHTML = fieldPass(r); } });
+    $('#fdLots').innerHTML = lotsOut();
+  }
+  save();
+}
+
+function toast(msg) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; document.body.appendChild(d); setTimeout(() => d.remove(), 2200); }
+async function copy(text, okMsg, target) {
+  try { await navigator.clipboard.writeText(text); toast(okMsg); }
+  catch (e) { const box = target || $('#copybox'); if (box) { box.value = text; box.select(); } toast('Copy was blocked. The text is selected in the box below. Press Ctrl+C.'); }
+}
+const blankSpecimen = (label) => ({ label, blows: '', mouldMass: '', mouldSoil: '', mouldVol: G.CBR_METHODS[S.cbr.method].mouldVol, w: '', swellInitial: '', swellFinal: '', height: G.CBR_METHODS[S.cbr.method].specimenHeight, correction: true,
+  readings: [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.5].map((p) => ({ pen: p, top: '', bottom: '' })) });
+
+document.addEventListener('input', (e) => {
+  const b = e.target.dataset && e.target.dataset.bind; if (!b) return;
+  setPath(b, e.target.value);
+  refresh();
+});
+document.addEventListener('change', (e) => {
+  const a = e.target.dataset && e.target.dataset.act; if (!a) return;
+  const v = e.target.value;
+  if (a === 'cmethod') { S.compaction.method = v; S.compaction.mouldVol = G.COMPACTION_METHODS[v].mouldVol; toast(`Mould volume set to ${G.COMPACTION_METHODS[v].mouldVol} cm³ for this method. Edit it if your mould differs.`); }
+  if (a === 'fit') S.compaction.fitOrder = +v;
+  if (a === 'bmethod') { S.cbr.method = v; S.cbr.specimens.forEach((s) => { s.height = G.CBR_METHODS[v].specimenHeight; s.mouldVol = G.CBR_METHODS[v].mouldVol; }); toast('Specimen height and volume reset to the method defaults.'); }
+  if (a === 'lunit') S.cbr.loadUnit = v;
+  if (a === 'corr') S.cbr.specimens[S.ui.specimen].correction = e.target.checked;
+  if (a === 'pickspec') { S.lib.active = v; S.ui.confirmDel = null; S.ui.envLayer = ''; S.ui.envOpen = null; }
+  if (a === 'envsel') S.ui.envLayer = v;
+  if (a === 'lmethod') S.limits.method = v;
+  if (a === 'np') S.limits.nonPlastic = e.target.checked;
+  if (a === 'gset') { const old = S.grading.rows; S.grading.set = v; S.grading.rows = G.SIEVE_SETS[v].sizes.map((size) => { const o = old.find((r) => +r.size === size); return { size, retained: o ? o.retained : '' }; });
+    toast('Sieve sizes changed. Masses on sieves common to both sets were kept.'); }
+  if (a === 'flayer') S.field[+e.target.dataset.i].layer = v;
+  render();
+});
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-tab]');
+  if (t) { S.ui.tab = t.dataset.tab; try { history.replaceState(null, '', '#' + S.ui.tab); } catch (_) {} render(); window.scrollTo({ top: 0 }); return; }
+  const btn = e.target.closest('[data-act]'); if (!btn || btn.tagName === 'SELECT' || btn.type === 'checkbox') return;
+  const a = btn.dataset.act, i = +btn.dataset.i, sp = S.cbr.specimens[S.ui.specimen];
+  switch (a) {
+    case 'addpt': S.compaction.points.push({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' }); break;
+    case 'delpt': S.compaction.points.splice(i, 1); break;
+    case 'spec': S.ui.specimen = i; break;
+    case 'addspec': S.cbr.specimens.push(blankSpecimen(String.fromCharCode(65 + S.cbr.specimens.length))); S.ui.specimen = S.cbr.specimens.length - 1; break;
+    case 'delspec': S.cbr.specimens.splice(S.ui.specimen, 1); S.ui.specimen = 0; break;
+    case 'addrd': sp.readings.push({ pen: '', top: '', bottom: '' }); break;
+    case 'delrd': sp.readings.splice(i, 1); break;
+    case 'addcrit': layers().push(blankLayer('New layer')); break;
+    case 'delcrit': layers().splice(i, 1); break;
+    case 'resetgha': { const g = GHA_SPECS.find((x) => x.id === spec().id); if (g) { spec().layers = clone(g.layers); toast('Published GHA values restored for this specification.'); } break; }
+    case 'newspec': { const id = 'c' + Date.now(); S.lib.specs.push({ id, name: 'New project specification', ref: '', layers: ['Fill', 'Formation level', 'Subbase', 'Base'].map(blankLayer) }); S.lib.active = id; toast('New specification added. Give it a name and enter its limits.'); break; }
+    case 'dupspec': { const c = clone(spec()); c.id = 'c' + Date.now(); c.builtin = false; c.name = c.name + ' (copy)'; S.lib.specs.push(c); S.lib.active = c.id; toast('Copy created. Edit it for this client.'); break; }
+    case 'rmspec': S.ui.confirmDel = spec().id; break;
+    case 'delspecno': S.ui.confirmDel = null; break;
+    case 'delspecok': { const name = spec().name; S.lib.specs = S.lib.specs.filter((x) => x.id !== S.ui.confirmDel); S.lib.active = 'gha-nat'; S.ui.confirmDel = null; toast(`Deleted “${name}”. Now using GHA earthworks and natural gravel.`); break; }
+    case 'copyspec': { const c = clone(spec()); delete c.id; delete c.builtin; const box = $('#spectext'); copy(JSON.stringify({ geolabSpec: 1, ...c }), 'Specification copied. Send it to a colleague to paste in.', box); return; }
+    case 'loadspec': {
+      try { const o = JSON.parse($('#spectext').value); if (!o.geolabSpec || !Array.isArray(o.layers)) throw 0; delete o.geolabSpec; o.id = 'c' + Date.now(); o.builtin = false; S.lib.specs.push(o); S.lib.active = o.id; toast(`Added “${o.name}”.`); }
+      catch (_) { toast('That text is not a GeoLab specification. Copy it again with "Copy this specification".'); return; }
+      break;
+    }
+    case 'addsieve': S.grading.rows.push({ size: '', retained: '' }); break;
+    case 'delsieve': S.grading.rows.splice(i, 1); break;
+    case 'addll': S.limits.llPoints.push({ x: '', tinNo: '', tin: '', tinWet: '', tinDry: '' }); break;
+    case 'delll': S.limits.llPoints.splice(i, 1); break;
+    case 'addpl': S.limits.plPoints.push({ tinNo: '', tin: '', tinWet: '', tinDry: '' }); break;
+    case 'delpl': S.limits.plPoints.splice(i, 1); break;
+    case 'envtoggle': S.ui.envOpen = S.ui.envOpen === i ? null : i; break;
+    case 'addenv': { const L = layers()[+btn.dataset.k]; L.envelope = L.envelope || []; L.envelope.push({ size: '', min: '', max: '' }); break; }
+    case 'delenv': layers()[+btn.dataset.k].envelope.splice(i, 1); break;
+    case 'addfd': S.field.push({ id: `FD-${String(S.field.length + 1).padStart(2, '0')}`, location: '', layer: '0', bulk: '', w: '' }); break;
+    case 'delfd': S.field.splice(i, 1); break;
+    case 'jobtoggle': {
+      const names = layers().map((L) => L.layer), cur = jobSel().length ? jobSel() : names.slice();
+      const name = names[i], next = cur.includes(name) ? cur.filter((n) => n !== name) : names.filter((n) => cur.includes(n) || n === name);
+      if (!next.length) { toast('Keep at least one layer on the job.'); return; }
+      S.job[spec().id] = next.length === names.length ? [] : next; break;
+    }
+    case 'joball': S.job[spec().id] = []; break;
+    case 'new': {
+      const keepLib = S.lib;
+      S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
+        compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
+        cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], ui: { tab: 'project', specimen: 0 }, isExample: false };
+      ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
+      toast('New sample started. Your specifications were kept.'); break;
+    }
+    case 'example': S = freshState(); S.ui.tab = 'project'; toast('Example data reloaded.'); break;
+    case 'copyjson': { const o = clone(S); delete o.ui; delete o.lib; copy(JSON.stringify(o), 'Sample data copied. Paste it into a text file to keep it.'); return; }
+    case 'loadjson': {
+      try { const o = JSON.parse($('#copybox').value); if (!o.compaction || !o.cbr) throw 0; o.ui = { tab: 'compaction', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; S = o; toast('Sample data loaded.'); }
+      catch (_) { toast('That text is not GeoLab sample data. Copy it again from "Copy sample data".'); return; }
+      break;
+    }
+    case 'copytext': copy(summaryText(), 'Results copied as text.'); return;
+    default: return;
+  }
+  render();
+});
+
+/* tooltip */
+const tip = $('#tip');
+function showTip(el, x, y) { tip.innerHTML = el.dataset.tip; tip.hidden = false; const w = tip.offsetWidth, h = tip.offsetHeight; tip.style.left = Math.min(x + 12, innerWidth - w - 8) + 'px'; tip.style.top = Math.max(8, y - h - 10) + 'px'; }
+document.addEventListener('pointermove', (e) => { const el = e.target.closest && e.target.closest('[data-tip]'); if (el) showTip(el, e.clientX, e.clientY); else tip.hidden = true; });
+document.addEventListener('focusin', (e) => { const el = e.target.closest && e.target.closest('[data-tip]'); if (el) { const r = el.getBoundingClientRect(); showTip(el, r.right, r.top); } else tip.hidden = true; });
+window.addEventListener('scroll', () => { tip.hidden = true; }, { passive: true });
+window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (TABS.some((t) => t[0] === h) && h !== S.ui.tab) { S.ui.tab = h; render(); } });
+
+render();
+})();
+</script>

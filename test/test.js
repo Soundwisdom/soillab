@@ -1,0 +1,80 @@
+const G = require('../src/core.js'); const S = require('../src/sample.js');
+const assert = require('assert'); const near = (a, b, tol, msg) => assert(Math.abs(a - b) <= tol, `${msg}: ${a} vs ${b}`);
+// 1. moisture & density basics
+near(G.moistureFromTin(30, 250, 230), 10, 1e-9, 'moisture');
+near(G.dryDensity(G.bulkDensity(6720, 4520, 1000), 10), 2.0, 1e-9, 'dry density');
+// 2. ZAV: Gs 2.65, w 10% -> 1/(1/2.65+0.1)=2.0948
+near(G.airVoidsDensity(10, 2.65, 0), 2.0948, 1e-4, 'ZAV');
+// 3. polyfit recovers exact parabola, peak at w=10, d=2.0
+const xs=[6,8,10,12,14], ys=xs.map(x=>2.0-0.002*(x-10)**2);
+const c = G.polyfit(xs, ys, 2); near(G.polyval(c,10), 2.0, 1e-9, 'poly');
+const comp = G.analyseCompaction({ mouldMass: 0, mouldVol: 1000, Gs: 2.9, fitOrder: 2,
+  points: xs.map((w,i)=>({ mouldSoil: ys[i]*(1+w/100)*1000, tin:0, tinWet:100+w, tinDry:100 }))});
+near(comp.mdd, 2.0, 1e-4, 'MDD'); near(comp.omc, 10, 0.02, 'OMC');
+// 4. CBR: linear curve, no correction, BS: 13.2 kN at 2.5 => 100%
+const lin = G.analyseCbrFace([1,2,2.5,3,4,5].map(p=>({pen:p, force:13.2*p/2.5})), 'BS', true);
+near(lin.corr.shift, 0, 1e-9, 'no shift'); near(lin.vals[0].cbr, 100, 1e-9, 'CBR2.5'); near(lin.vals[1].cbr, 132, 1e-9, 'CBR5 governs');
+// 5. concave-up curve: shift should be 0.5 mm for the sample shape
+const sp = S.cbr.specimens[0]; const top = G.analyseCbrFace(sp.readings.map(r=>({pen:r.pen, force:r.top})), 'BS', true);
+near(top.corr.shift, 0.5, 1e-6, 'origin shift');
+near(top.vals[0].cbr, 11*1.12/13.2*100, 1e-6, 'corrected CBR');
+// 6. full sample run
+const compS = G.analyseCompaction(S.compaction);
+console.log('Sample MDD', compS.mdd.toFixed(3), 'OMC', compS.omc.toFixed(2), 'R2', compS.r2.toFixed(4), compS.warnings);
+const specs = S.cbr.specimens.map(s=>G.analyseCbrSpecimen(s,'BS',compS.mdd));
+specs.forEach(s=>console.log(s.label, s.dry.toFixed(3), s.rel.toFixed(1)+'%', 'CBR', s.cbr.toFixed(1), 'swell', s.swell.toFixed(2), s.warnings));
+console.log('CBR@98', G.cbrAtCompaction(specs, 98));
+const crit=[{layer:'Subbase',minCbr:30,atPct:95,maxSwell:1,maxLL:30,maxPI:12},{layer:'Base',minCbr:80,atPct:98,maxSwell:0.5,maxLL:25,maxPI:10}];
+console.log(JSON.stringify(G.checkCompliance(crit, specs, {LL:28, PI:10}).map(r=>[r.layer,r.status,r.checks.map(k=>k.name+':'+(k.value==null?'-':k.value.toFixed(1))+(k.pass?'✓':'✗'))])));
+// 7. limits not set, and field RC
+const gha=[{layer:'Fill',atPct:93,minCbr:''},{layer:'Base',atPct:98,minCbr:80}];
+const cg=G.checkCompliance([{layer:'Fill',atPct:93,cbrPct:93,minCbr:''},gha[1]], specs, {LL:28, PI:10}); assert.strictEqual(cg[0].status,'NOLIMIT');
+assert.strictEqual(G.checkCompliance([{layer:'Fill',atPct:93,maxLL:65}], specs, {LL:28}).map(r=>r.status)[0],'PASS'); // RC alone does not ask for a CBR assert.strictEqual(cg[1].status,'FAIL');
+const fr=G.fieldCompaction([{layer:1,bulk:2.2,w:5}], 2.1, gha); near(fr[0].rc, 2.2/1.05/2.1*100, 1e-9,'RC'); assert.strictEqual(fr[0].pass, true);
+// 8. grading
+const gr = G.analyseGrading(S.grading);
+near(gr.passingAt(2), 44, 1e-6, 'P2'); near(gr.passingAt(0.063), 17, 1e-6, 'P063');
+near(gr.passingAt(Math.sqrt(2*1.18)), (44+39)/2, 1e-6, 'log interp midpoint');
+near(gr.sizeAt(44), 2, 1e-9, 'sizeAt'); assert.strictEqual(gr.sizeAt(10), null);
+console.log('grading', gr.fractions, 'D60', gr.D.D60.toFixed(2), 'GM', gr.GM.toFixed(2), 'P075', gr.key.p075.toFixed(1));
+// 9. limits
+const lm = G.analyseLimits(S.limits);
+assert.strictEqual(lm.LL, 28); assert.strictEqual(lm.PL, 21); assert.strictEqual(lm.PI, 7); near(lm.LS, 5, 1e-9, 'LS');
+const cas = G.analyseLimits({ method:'casagrande', llPoints:[[18,42],[25,40],[33,38.4]].map(([x,w])=>({x, tin:0, tinWet:100+w, tinDry:100})), plPoints:[{tin:0,tinWet:122,tinDry:100}] });
+assert.strictEqual(cas.LL, 40); assert.strictEqual(cas.PI, 18);
+// 10. classification
+assert.strictEqual(G.classifyUSCS(gr, lm).symbol, 'GC-GM'); // PI 7 on the CL-ML band
+assert.strictEqual(G.classifyUSCS(gr, {LL:28, PI:10}).symbol, 'GC');
+const aa = G.classifyAASHTO(gr, lm); assert.strictEqual(aa.group, 'A-2-4'); assert.strictEqual(aa.GI, 0);
+assert.strictEqual(G.bsPlasticity(lm).symbol, 'CL');
+assert.strictEqual(G.fineGroup(60, 40), 'CH'); assert.strictEqual(G.fineGroup(60, 20), 'MH'); assert.strictEqual(G.fineGroup(25, 5), 'CL-ML');
+// AASHTO textbook check (Das): F=58, LL=30, PI=10 -> A-4, GI = (58-35)(0.2+0)+0.01(58-15)(0) = 4.6 -> 5
+const mk = (p10,p40,p200)=>({ok:true,key:{p2:p10,p425:p40,p075:p200}});
+const a4 = G.classifyAASHTO(mk(100,90,58), {LL:30, PI:10}); assert.strictEqual(a4.group,'A-4'); assert.strictEqual(a4.GI,5);
+// A-7-6: F=86, LL=70, PI=45 (> LL-30) -> GI = 40*(0.2+0.005*20) + 0.01*40*20 = 12 + 8 = 20
+const a7 = G.classifyAASHTO(mk(100,95,86), {LL:70, PI:45}); assert.strictEqual(a7.group,'A-7-6'); assert.strictEqual(a7.GI,20);
+// USCS: clean well-graded sand
+const sw = G.classifyUSCS({ok:true, key:{p075:3, p475:90}, Cu:8, Cc:1.5}, null); assert.strictEqual(sw.symbol,'SW');
+const gpgm = G.classifyUSCS({ok:true, key:{p075:8, p475:30}, Cu:2, Cc:0.8}, {LL:20, PI:0, nonPlastic:true}); assert.strictEqual(gpgm.symbol,'GP-GM');
+// 11. envelope in compliance
+const env = [{size:0.425,min:10,max:30},{size:2,min:20,max:45}];
+const ce = G.checkCompliance([{layer:'Base', envelope: env}], specs, {LL:28, PI:10, grading: gr});
+assert.strictEqual(ce[0].status,'FAIL'); assert.strictEqual(ce[0].checks[0].rows[1].pass, true);
+// 12. GHA additions: separate CBR density, GM, max size, fines, field lots
+const g80 = { layer:'G80', atPct:98, minRc:97, minCbr:80, maxSwell:0.25, maxLL:25, maxPI:10, maxLS:5, maxPM:200, minGM:2.15, maxSize:53, maxFines:'' };
+const cb = { layer:'Backfill', atPct:93, cbrPct:95, minCbr:10 };
+const r12 = G.checkCompliance([g80, cb], specs, {LL:28, PI:10, LS:5, PM:310, grading: gr});
+const nm = (r, n) => r.checks.find(k => k.name.startsWith(n));
+assert.strictEqual(nm(r12[0],'Grading modulus').pass, false); // 2.07 < 2.15
+assert.strictEqual(nm(r12[0],'Passing 53').pass, true);
+assert.strictEqual(nm(r12[1],'CBR at 95%').pass, true);      // CBR density 95, not field RC 93
+const fr2 = G.fieldCompaction([{layer:0,bulk:2.20,w:5},{layer:0,bulk:2.16,w:5}], 2.1, [g80]);
+assert.strictEqual(fr2[1].pass, true);                      // 97.96% >= individual min 97
+const lots = G.fieldLots(fr2, [g80]); assert.strictEqual(lots[0].passMean, true); assert.strictEqual(lots[0].passMin, true); // mean 98.87
+const lots2 = G.fieldLots(G.fieldCompaction([{layer:0,bulk:2.16,w:5},{layer:0,bulk:2.16,w:5}], 2.1, [g80]), [g80]);
+assert.strictEqual(lots2[0].passMean, false); assert.strictEqual(lots2[0].passMin, true); // 97.96 each: below 98 average, above 97 minimum
+console.log('lot', lots[0].mean.toFixed(2), lots[0].low.toFixed(2));
+// Gc: normalised grading, sample has 100% passing 37.5
+const gcExp = ((G.passingAt(gr.rows,26.5) - 44) * G.passingAt(gr.rows,4.75)) / 100; near(gr.Gc, gcExp, 1e-9, 'Gc');
+assert.strictEqual(G.checkCompliance([{layer:'x',maxLS:5}], specs, {LS: lm.LS})[0].status, 'PASS'); // LS exactly at the limit passes
+console.log('ALL TESTS PASSED');
