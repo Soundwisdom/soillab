@@ -62,7 +62,7 @@
   {% if b.logo_data_uri or b.company %}
   <div class="brand">
     <div>{% if b.logo_data_uri %}<img src="{{ b.logo_data_uri }}" alt="{{ b.company or 'Logo' }}">{% elif b.company %}<b style="font-size:20px">{{ b.company }}</b>{% endif %}</div>
-    {% if b.company %}<div class="company"><b>{{ b.company }}</b>{% if b.address %}{{ b.address }}<br>{% endif %}{{ b.contact }}</div>{% endif %}
+    {% if b.company %}<div class="company">{% if b.logo_data_uri %}<b>{{ b.company }}</b>{% endif %}{% if b.address %}{{ b.address }}<br>{% endif %}{{ b.contact }}</div>{% endif %}
   </div>
   {% endif %}
   <h1>{{ title }}</h1>
