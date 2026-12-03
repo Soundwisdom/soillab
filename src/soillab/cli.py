@@ -19,8 +19,14 @@ def _load(path: str):
 def cmd_report(args) -> int:
     from .report import write_excel, write_html
 
+    from .branding import find_config, load_branding
+
     results = _load(args.input)
-    out = write_html(results, args.output, title=args.title, project=args.project)
+    config = args.config or find_config(args.input)
+    branding = load_branding(config) if config else None
+    if config:
+        print(f"Using report settings from {config}")
+    out = write_html(results, args.output, title=args.title, project=args.project, branding=branding)
     print(f"HTML report written to {out}")
     if args.excel:
         x = write_excel(results, args.excel)
@@ -46,6 +52,14 @@ def cmd_summary(args) -> int:
     return 0
 
 
+def cmd_init_config(args) -> int:
+    from .branding import write_example_config
+
+    p = write_example_config(args.output)
+    print(f"Report settings written to {p}; edit it, then run soillab report")
+    return 0
+
+
 def cmd_template(args) -> int:
     p = write_template(args.output)
     print(f"Template workbook written to {p}")
@@ -66,8 +80,9 @@ def build_parser() -> argparse.ArgumentParser:
     r.add_argument("input", help="data folder of CSV files, or an Excel workbook")
     r.add_argument("-o", "--output", default="report.html", help="HTML output path (default report.html)")
     r.add_argument("--excel", help="also write an Excel summary to this path")
-    r.add_argument("--title", default="Soil test report")
-    r.add_argument("--project", help="project name shown under the title")
+    r.add_argument("--config", help="report settings file (default: soillab.toml beside the data)")
+    r.add_argument("--title", help="report title (overrides the settings file)")
+    r.add_argument("--project", help="project name (overrides the settings file)")
     r.set_defaults(func=cmd_report)
 
     s = sub.add_parser("summary", help="print a summary table")
@@ -78,6 +93,10 @@ def build_parser() -> argparse.ArgumentParser:
     t = sub.add_parser("template", help="write a blank Excel input template")
     t.add_argument("output", nargs="?", default="soillab_template.xlsx")
     t.set_defaults(func=cmd_template)
+
+    c = sub.add_parser("init-config", help="write an example report settings file (company, logo, colours)")
+    c.add_argument("output", nargs="?", default="soillab.toml")
+    c.set_defaults(func=cmd_init_config)
     return p
 
 

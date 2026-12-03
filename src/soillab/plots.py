@@ -143,3 +143,74 @@ def compaction_chart(c: CompactionResult, title: str = ""):
         ax.set_title(title, fontsize=10, color=INK)
     _style(ax)
     return fig
+
+
+def set_accent(colour: str) -> None:
+    """Use ``colour`` for the main line/marker colour in subsequent charts."""
+    global ACCENT
+    ACCENT = colour
+
+
+def cbr_chart(cbr, title: str = ""):
+    from .cbr import STANDARD_FORCE_KN
+
+    fig, ax = plt.subplots(figsize=(6, 3.8))
+    styles = ["-o", "--s", ":^"]
+    for i, f in enumerate(cbr.faces):
+        label = (f.face or "specimen").capitalize()
+        if f.cbr is not None:
+            label += f" – CBR {f.cbr:.0f}%"
+        ax.plot(f.penetration_mm, f.force_kN, styles[i % 3], color=ACCENT if i == 0 else INK, ms=4,
+                lw=1.4, label=label)
+        x0 = f.zero_correction_mm
+        if x0 > 0:
+            # the tangent used for the zero correction, from (x0, 0) through the steepest segment
+            d = np.diff(f.force_kN) / np.diff(f.penetration_mm)
+            slope = d[np.argmax(np.where(f.penetration_mm[1:] <= 5.0, d, -np.inf))]
+            xs = np.array([x0, x0 + 2.5])
+            ax.plot(xs, slope * (xs - x0), color=MUTED, lw=0.8, ls="--")
+        for target in STANDARD_FORCE_KN:
+            at = target + x0
+            if at <= f.penetration_mm.max():
+                ax.plot([at], [np.interp(at, f.penetration_mm, f.force_kN)], "x", color="#c05621", ms=7)
+    for target in STANDARD_FORCE_KN:
+        ax.axvline(target, color=GRID, lw=1)
+    ax.set_xlim(0, None)
+    ax.set_ylim(0, None)
+    ax.set_xlabel("Penetration (mm)")
+    ax.set_ylabel("Force on plunger (kN)")
+    ax.legend(fontsize=7, frameon=False, loc="lower right")
+    if title:
+        ax.set_title(title, fontsize=10, color=INK)
+    _style(ax)
+    return fig
+
+
+def mohr_chart(tx, title: str = ""):
+    """Mohr circles at failure with the fitted envelope (effective stresses where available)."""
+    fig, ax = plt.subplots(figsize=(6, 3.8))
+    s3 = tx.sigma3_eff if tx.test_type != "UU" else tx.cell_pressure_kPa
+    s1 = s3 + tx.deviator_kPa
+    theta = np.linspace(0, np.pi, 100)
+    for a, b in zip(s3, s1):
+        c, r = (a + b) / 2, (b - a) / 2
+        ax.plot(c + r * np.cos(theta), r * np.sin(theta), color=INK, lw=1)
+    smax = float(s1.max()) * 1.05
+    if tx.test_type == "UU":
+        ax.axhline(tx.cu_mean, color=ACCENT, lw=1.4)
+        ax.text(smax * 0.02, tx.cu_mean * 1.04, f"cu = {tx.cu_mean:.0f} kPa", fontsize=8, color=ACCENT)
+    elif tx.phi_deg is not None:
+        xs = np.linspace(0, smax, 50)
+        ax.plot(xs, tx.c_kPa + xs * np.tan(np.radians(tx.phi_deg)), color=ACCENT, lw=1.4)
+        p = "′" if tx.effective else ""
+        ax.text(smax * 0.02, (tx.c_kPa + smax * np.tan(np.radians(tx.phi_deg))) * 0.92,
+                f"c{p} = {tx.c_kPa:.1f} kPa, φ{p} = {tx.phi_deg:.1f}°", fontsize=8, color=ACCENT)
+    ax.set_xlim(0, smax)
+    ax.set_ylim(0, max(float(tx.deviator_kPa.max()) / 2 * 1.6, ax.get_ylim()[1] if tx.test_type != "UU" else 0))
+    ax.set_aspect("equal", adjustable="box")
+    prime = "′" if tx.test_type != "UU" and tx.effective else ""
+    ax.set_xlabel(f"Normal stress σ{prime} (kPa)")
+    ax.set_ylabel("Shear stress τ (kPa)")
+    ax.set_title(title or f"Triaxial {tx.test_type}", fontsize=10, color=INK)
+    _style(ax)
+    return fig

@@ -3,7 +3,7 @@
 For analysing and reporting of laboratory and field test results.
 
 `soillab` reads soil test data from CSV files or an Excel workbook, does the calculations, classifies
-each sample and produces an HTML report with charts and an Excel summary.
+and describes each sample, and produces a branded HTML report with charts and an Excel summary.
 
 | Test | What is calculated |
 |---|---|
@@ -11,7 +11,11 @@ each sample and produces an HTML report with charts and an Excel summary.
 | Atterberg limits (ASTM D4318 / BS 1377-2) | Liquid limit by **Casagrande cup** (25 blows) or **fall cone** (20 mm), plastic limit, plasticity index, non-plastic |
 | Particle size distribution (ASTM D6913 / BS 1377-2) | % passing, gravel/sand/fines, D10, D30, D60, Cu, Cc |
 | Compaction / Proctor (ASTM D698, D1557 / BS 1377-4) | Dry densities, MDD and OMC from a fitted curve, 0/5/10 % air-voids lines |
+| CBR (BS 1377-4 / ASTM D1883) | CBR at 2.5 mm and 5.0 mm, zero correction for concave-up curves, top/bottom faces |
+| Triaxial UU (BS 1377-7 / ASTM D2850) | Undrained shear strength c<sub>u</sub> per specimen and mean, Mohr circles |
+| Triaxial CU / CD (BS 1377-8 / ASTM D4767, D7181) | Effective c′ and φ′ from a best-fit envelope (total-stress c, φ if no pore pressures) |
 | Classification (ASTM D2487, USCS) | Group symbol and group name, including dual symbols (e.g. SW-SM, GP-GC) |
+| Description (BS 5930 / BS EN ISO 14688) | e.g. *"Stiff brown slightly sandy CLAY of intermediate plasticity"*: plasticity class (CI, MH…), consistency from I<sub>c</sub>, density from SPT N, strength term from c<sub>u</sub> |
 | Field density (nuclear, sand replacement, core cutter) | Dry density, relative compaction against the lab MDD, moisture vs OMC, pass/fail |
 
 The report flags data problems such as an unbracketed compaction peak, points above the zero air voids
@@ -36,6 +40,9 @@ soillab summary examples/data
 
 # make a blank Excel workbook to fill in
 soillab template my_results.xlsx
+
+# make a report settings file for your company name, logo and colours
+soillab init-config soillab.toml
 ```
 
 Then open `output/report.html` in a browser; it prints cleanly to PDF. `examples/example_report.html`
@@ -48,11 +55,13 @@ of the same names. You only need the tables for the tests you ran.
 
 | File / sheet | One row per | Key columns |
 |---|---|---|
-| `samples` | sample | `sample_id`, `location`, `depth_m`, `description` |
+| `samples` | sample | `sample_id`, `location`, `depth_m`, `description` (logged), `colour`, `spt_n` |
 | `moisture` | determination | `sample_id` + moisture* |
 | `atterberg` | LL point or PL trial | `sample_id`, `test` (`LL`, `PL` or `NP`), `method` (`casagrande` / `cone`), `blows` or `penetration_mm` + moisture* |
 | `psd` | sieve | `sample_id`, `sieve_mm` (0 = pan), `mass_retained_g`, `total_dry_mass_g` (optional) |
 | `compaction` | compaction point | `sample_id`, `mould_mass_g`, `mould_soil_mass_g`, `mould_volume_cm3` (or `bulk_density_Mgm3`), `specific_gravity`, `test_type` + moisture* |
+| `cbr` | force-penetration reading | `sample_id`, `face` (`top`/`bottom`, optional), `penetration_mm`, `force_kN`, `moisture_pct`, `dry_density_Mgm3` |
+| `triaxial` | specimen at failure | `sample_id`, `test_type` (`UU`, `CU`, `CD`), `cell_pressure_kPa`, `deviator_stress_kPa`, `pore_pressure_kPa` (CU/CD) |
 | `field` | field test | `test_id`, `wet_density_Mgm3` (or `dry_density_Mgm3`), `reference_sample` (or `mdd_Mgm3` + `omc_pct`), `min_relative_compaction_pct` (default 95), `moisture_tolerance_pct` + moisture* |
 
 \*Moisture is either `moisture_pct` directly, **or** `container_mass_g`, `wet_mass_g` (container + wet soil)
@@ -63,6 +72,38 @@ sheet in the template workbook describes every column. See `examples/data/` for 
 
 For **washed** grading, enter the total dry mass before washing in `total_dry_mass_g`. Material lost
 through the 0.075 mm sieve is then counted as fines automatically.
+
+## Company branding
+
+Report settings live in a `soillab.toml` file. Make one with `soillab init-config`, then edit it:
+
+```toml
+[company]
+name = "Your Company Ltd"
+address = "Street, Town, Postcode"
+phone = "..."
+email = "..."
+website = "..."
+logo = "logo.png"           # PNG, JPG or SVG, relative to this file
+accent_colour = "#2b6cb0"   # headings, charts and highlights
+
+[report]
+title = "Laboratory and field test results"
+project = "..."
+job_number = "..."
+client = "..."
+report_number = "..."
+revision = "0"
+prepared_by = "..."
+checked_by = "..."
+approved_by = "..."
+footer = ""                 # replaces the default method notes
+```
+
+`soillab report` uses `soillab.toml` automatically if it is in the data folder or beside the workbook.
+Otherwise pass `--config path/to/soillab.toml`. The logo is embedded, so the report stays a single file.
+`--title` and `--project` override the file. Filling in `prepared_by`, `checked_by` or `approved_by` adds a
+sign-off block.
 
 ## Using it from Python
 
@@ -87,8 +128,23 @@ The calculation functions in `soillab.moisture`, `soillab.atterberg`, `soillab.p
   maximum of that curve within the tested moisture range. If the maximum falls at the end of the range,
   the report warns that the peak is not bracketed.
 - **Classification:** uses USCS (ASTM D2487) boundaries: gravel/sand at 4.75 mm and sand/fines at
-  0.075 mm. Organic soils (OL, OH, PT) cannot be identified from these tests. BS 5930 descriptions are
-  not produced.
+  0.075 mm. Organic soils (OL, OH, PT) cannot be identified from these tests.
+- **BS 5930 descriptions** use BS boundaries (2 mm, 0.063 mm; 0.075 mm if there is no 0.063 mm result).
+  A soil is described as fine (CLAY/SILT) at 35 % fines or more. CLAY or SILT comes from the A-line, and
+  plasticity is L <35, I 35–50, H 50–70, V 70–90, E >90.
+  - Secondary terms, as % of the whole sample:
+    - fines in coarse soil: *slightly* 1–5, plain 5–15, *very* 15–35
+    - other coarse fraction: *slightly* 5–20, plain 20–40, *very* >40
+  - Consistency comes from I<sub>c</sub> = (LL − w)/PI: very soft, soft, firm, stiff, very stiff.
+  - Density comes from SPT N: 0–4–10–30–50.
+  - Editions and company practice differ, so all these thresholds are constants at the top of
+    `src/soillab/bs5930.py` and can be changed. Colour and structure (fissures etc.) can't be measured.
+    Give `colour` in the samples table and read the generated description alongside the logged one.
+- **CBR:** standard forces are 13.24 kN at 2.5 mm and 19.96 kN at 5.0 mm, and the higher value is
+  reported. Where the curve is concave upwards at the start, the zero point moves to where a tangent
+  through its steepest part meets zero force.
+- **Triaxial:** c′ and φ′ come from a least-squares line through the failure points in s′–t space. Give
+  stresses at failure. Full stress-strain curves are not read.
 - Errors in one sample, such as too few points, are recorded in the report; they do not stop the run.
 - Results should be checked by a competent person before use.
 
