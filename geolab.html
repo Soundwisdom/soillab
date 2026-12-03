@@ -178,6 +178,18 @@ td select { padding: 5px 7px; min-width: 150px; }
 .kv div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px; border-bottom: 1px dotted var(--line); padding-block: 3px; }
 .kv dt { color: var(--muted); } .kv dd { margin: 0; overflow-wrap: anywhere; }
 .report h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--accent); margin-bottom: 8px; }
+.toc ol { margin: 0; padding-left: 20px; columns: 2 260px; font-size: 13px; } .toc li.app { list-style: none; margin-left: -20px; color: var(--muted); }
+.rsec { display: grid; gap: 10px; } .rsec p { margin: 0; max-width: 78ch; } .rsec ol, .rsec ul { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 90ch; }
+.report h4 { font: 600 12.5px var(--f-body); margin: 0 0 4px; color: var(--muted); }
+.field textarea { width: 100%; min-height: 80px; font: 13px var(--f-body); background: var(--sunk); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 8px; resize: vertical; }
+.hidden-box { display: none; width: 100%; min-height: 140px; margin-top: 10px; font: 12px var(--f-mono); background: var(--sunk); color: var(--ink); border: 1px solid var(--line); border-radius: 4px; padding: 8px; } .hidden-box.show { display: block; }
+@media print {
+  :root, :root[data-theme="dark"] { --bg: #fff; --surface: #fff; --sunk: #f7f8f6; --ink: #1c211f; --muted: #5b6460; --line: #d7dcd8; --line-strong: #b9c0bb; --accent: #9c3d1b; --s1: #257de0; --s2: #f47230; --s3: #0f9d84; --grid: #e6e9e6; --ref: #8a938f; --good: #1d7a3a; --good-soft: #e3f3e7; --warn: #8f5b00; --warn-soft: #fbf0d9; --crit: #c0302b; --crit-soft: #fbe5e3; color-scheme: light; }
+  body { background: #fff; } body * { visibility: hidden; } #reportDoc, #reportDoc * { visibility: visible; }
+  #reportDoc { position: absolute; left: 0; top: 0; width: 100%; border: 0; padding: 0; }
+  #reportDoc .grid2 { grid-template-columns: 1fr 1fr; gap: 14px; } #reportDoc svg.chart { max-height: 300px; }
+  .rsec.pb { break-before: page; } .rsec h3, tr, svg { break-inside: avoid; } .tbl-wrap { overflow: visible; }
+}
 .signoff { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px; padding-top: 10px; }
 .signoff div { border-top: 1px solid var(--ink); padding-top: 6px; font-size: 12px; color: var(--muted); }
 .signoff b { color: var(--ink); display: block; font-weight: 500; min-height: 1.4em; }
@@ -967,33 +979,46 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
   else root.GeoCore = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
-<script>/* Example dataset: lateritic gravel, borrow pit BP-3. Generated for demonstration only. */
+<script>/* Example datasets: two borrow-pit samples. Generated for demonstration only. */
 (function (root) {
   const r2 = (x) => Math.round(x * 100) / 100;
-  const compactionPts = [[5.8, 1.99], [7.6, 2.07], [9.3, 2.11], [11.0, 2.06], [12.7, 1.98]];
   const shape = [0, 0.10, 0.27, 0.50, 0.75, 1.0, 1.12, 1.30, 1.45, 1.70];
   const pens = [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.5];
-  const spec = (label, blows, rd, f25, swellFinal) => ({
-    label, blows, mouldMass: 6200, mouldVol: 2305, w: 9.3,
-    mouldSoil: r2(6200 + rd * 1.093 * 2305), swellInitial: 0, swellFinal, height: 127, correction: true,
-    readings: pens.map((p, k) => ({ pen: p, top: r2(f25 * shape[k]), bottom: r2(f25 * 0.95 * shape[k]) })),
+  function make(o) {
+    const spec = ([label, blows, rd, f25, swellFinal]) => ({
+      label, blows, mouldMass: 6200, mouldVol: 2305, w: o.cbrW,
+      mouldSoil: r2(6200 + rd * (1 + o.cbrW / 100) * 2305), swellInitial: 0, swellFinal, height: 127, correction: true,
+      readings: pens.map((p, k) => ({ pen: p, top: r2(f25 * shape[k]), bottom: r2(f25 * 0.95 * shape[k]) })),
+    });
+    return {
+      project: { name: 'Example: Feeder road rehabilitation, km 4+200 to 9+800', client: 'Example client', testedBy: '', checkedBy: '', date: '', ...o.project },
+      compaction: { method: 'BS-4.5', mouldMass: 4520, mouldVol: 1000, Gs: o.Gs, fitOrder: 2,
+        points: o.comp.map(([w, rd], i) => ({ mouldSoil: r2(4520 + rd * (1 + w / 100) * 1000), tinNo: `T${i + 1}`, tin: 30, tinWet: r2(230 + 2 * w), tinDry: 230 })) },
+      cbr: { method: 'BS', specimens: o.cbr.map(spec) },
+      grading: { set: 'BS', totalDry: 2500, rows: o.grading.map(([size, p], i, P) => ({ size, retained: i ? r2((P[i - 1][1] - p) * 25) : 0 })) },
+      limits: { method: 'cone', nonPlastic: false, lsInitial: 140, lsFinal: o.lsFinal,
+        llPoints: [15.2, 18.4, 21.3, 24.1].map((x, i) => { const w = o.LL + 0.6 * (x - 20); return { x, tinNo: `L${i + 1}`, tin: 15, tinWet: r2(35 + 0.2 * w), tinDry: 35 }; }),
+        plPoints: o.PL.map((w, i) => ({ tinNo: `P${i + 1}`, tin: 15, tinWet: r2(25 + 0.1 * w), tinDry: 25 })) },
+    };
+  }
+  const SIZES = [75, 63, 50, 37.5, 28, 20, 14, 10, 6.3, 5, 3.35, 2, 1.18, 0.6, 0.425, 0.3, 0.212, 0.15, 0.063];
+  const zip = (p) => SIZES.map((s, i) => [s, p[i]]);
+  const SAMPLE = make({
+    project: { sampleId: 'BP-3 / S-12', location: 'Borrow pit BP-3, ch. 6+450, 120 m RHS', depth: '0.5 – 1.5', description: 'Reddish-brown clayey sandy lateritic GRAVEL' },
+    Gs: 2.72, comp: [[5.8, 1.99], [7.6, 2.07], [9.3, 2.11], [11.0, 2.06], [12.7, 1.98]], cbrW: 9.3,
+    cbr: [['A', 62, 2.10, 11.0, 0.25], ['B', 30, 2.03, 7.4, 0.45], ['C', 10, 1.93, 3.4, 0.9]],
+    grading: zip([100, 100, 100, 100, 96, 88, 78, 70, 60, 56, 50, 44, 39, 34, 31, 28, 25, 22, 17]),
+    LL: 28, PL: [21.2, 20.9], lsFinal: 133,
   });
-  const SAMPLE = {
-    project: { name: 'Example: Feeder road rehabilitation, km 4+200 to 9+800', client: 'Example client', sampleId: 'BP-3 / S-12',
-      location: 'Borrow pit BP-3, ch. 6+450, 120 m RHS', depth: '0.5 – 1.5', description: 'Reddish-brown clayey sandy lateritic GRAVEL',
-      testedBy: '', checkedBy: '', date: '' },
-    compaction: { method: 'BS-4.5', mouldMass: 4520, mouldVol: 1000, Gs: 2.72, fitOrder: 2,
-      points: compactionPts.map(([w, rd], i) => ({ mouldSoil: r2(4520 + rd * (1 + w / 100) * 1000), tinNo: `T${i + 1}`, tin: 30, tinWet: r2(230 + 2 * w), tinDry: 230 })) },
-    cbr: { method: 'BS', specimens: [spec('A', 62, 2.10, 11.0, 0.25), spec('B', 30, 2.03, 7.4, 0.45), spec('C', 10, 1.93, 3.4, 0.9)] },
-    grading: { set: 'BS', totalDry: 2500, rows: (() => {
-      const P = [[75,100],[63,100],[50,100],[37.5,100],[28,96],[20,88],[14,78],[10,70],[6.3,60],[5,56],[3.35,50],[2,44],[1.18,39],[0.6,34],[0.425,31],[0.3,28],[0.212,25],[0.15,22],[0.063,17]];
-      return P.map(([size, p], i) => ({ size, retained: i ? r2((P[i - 1][1] - p) * 25) : 0 }));
-    })() },
-    limits: { method: 'cone', nonPlastic: false, lsInitial: 140, lsFinal: 133,
-      llPoints: [15.2, 18.4, 21.3, 24.1].map((x, i) => { const w = 28 + 0.6 * (x - 20); return { x, tinNo: `L${i + 1}`, tin: 15, tinWet: r2(35 + 0.2 * w), tinDry: 35 }; }),
-      plPoints: [21.2, 20.9].map((w, i) => ({ tinNo: `P${i + 1}`, tin: 15, tinWet: r2(25 + 0.1 * w), tinDry: 25 })) },
-  };
-  if (typeof module !== 'undefined' && module.exports) module.exports = SAMPLE; else root.GEO_SAMPLE = SAMPLE;
+  const SAMPLE2 = make({
+    project: { sampleId: 'BP-5 / S-20', location: 'Borrow pit BP-5, ch. 8+100, 60 m LHS', depth: '0.3 – 1.2', description: 'Brown silty clayey sandy GRAVEL' },
+    Gs: 2.68, comp: [[8.0, 1.90], [9.8, 1.96], [11.6, 1.99], [13.4, 1.95], [15.2, 1.88]], cbrW: 11.6,
+    cbr: [['A', 62, 1.99, 6.2, 0.55], ['B', 30, 1.92, 3.9, 0.8], ['C', 10, 1.83, 1.8, 1.3]],
+    grading: zip([100, 100, 100, 100, 98, 94, 88, 83, 76, 72, 67, 61, 56, 50, 47, 43, 39, 35, 28]),
+    LL: 38, PL: [22.3, 21.8], lsFinal: 130,
+  });
+  const out = { SAMPLE, SAMPLE2 };
+  if (typeof module !== 'undefined' && module.exports) module.exports = Object.assign(SAMPLE, { SAMPLE2 }); else { root.GEO_SAMPLE = SAMPLE; root.GEO_SAMPLE2 = SAMPLE2; }
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
 <script>/* GeoLab surface dressing design: GHA / Ministry of Road Transport Surface Dressing Manual (May 2005), Section 6 (design).
@@ -1295,6 +1320,10 @@ const blankSd = () => ({ include: false, treatment: 'single', binder: 'AC10', ps
   sprayTemp: '165', length: '', width: '' });
 const EXAMPLE_SD = (() => { const d = blankSd(); Object.assign(d, { include: true, treatment: 'single', aadt: '760', lanes: '2', hv: '20', sandD: ['168', '172', '169', '171'], ballPen: '3', length: '2000', width: '7.3' });
   d.layers = [sdLayer(10), sdLayer(7)]; d.layers[0].counts = ['0', '12', '40', '38', '10', '0', '0', '0', '0', '0']; d.layers[1].counts = ['2', '40', '50', '8', '0', '0', '0', '0', '0', '0']; return d; })();
+const SAMPLE_KEYS = ['project', 'grading', 'limits', 'compaction', 'cbr', 'hyd'];
+const pickSample = (o) => clone(Object.fromEntries(SAMPLE_KEYS.map((k) => [k, o[k]])));
+const sampleIdOf = (d) => ((d && d.project && d.project.sampleId) || '').trim();
+const blankReport = () => ({ title: '', ref: '', consultant: '', date: '', preparedBy: '', checkedBy: '', approvedBy: '', intro: '', notes: '' });
 const HYD_TIMES = [0.5, 1, 2, 4, 8, 15, 30, 60, 120, 240, 480, 1440];
 const blankHyd = () => ({ on: false, type: 'BS', mass: '50', Gs: '', sievePassing: '', cm: '0.5', zero: '', cal: { r1: '', h1: '', r2: '', h2: '' }, readings: HYD_TIMES.map((t) => ({ t: String(t), R: '', T: '', zero: '' })) });
 const EXAMPLE_HYD = {"type":"BS","mass":"50","Gs":"2.72","sievePassing":"","cm":"0.5","zero":"2.5","cal":{"r1":"0","h1":"175","r2":"30","h2":"70"},"readings":[{"t":"0.5","R":"14.5","T":"26"},{"t":"1","R":"13.5","T":"26"},{"t":"2","R":"12.5","T":"26"},{"t":"4","R":"11.5","T":"26"},{"t":"8","R":"11.0","T":"26.5"},{"t":"15","R":"10.5","T":"26.5"},{"t":"30","R":"9.5","T":"27"},{"t":"60","R":"9.0","T":"27"},{"t":"120","R":"8.5","T":"27.5"},{"t":"240","R":"8.0","T":"27.5"},{"t":"480","R":"7.5","T":"27"},{"t":"1440","R":"6.5","T":"25.5"}],"on":true};
@@ -1303,7 +1332,7 @@ const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands
 const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
 const blankDcpPoint = (n) => ({ id: `DCP-${String(n).padStart(2, '0')}`, chainage: '', offset: '', zero: '', readings: [{ blows: '0', reading: '' }, ...Array.from({ length: 9 }, (_, k) => ({ blows: String((k + 1) * 5), reading: '' }))] });
 const TABS = [
-  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification check'], ['dcp', 'DCP survey'], ['seal', 'Surface dressing'], ['summary', 'Summary'],
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['seal', 'Surface dressing'], ['summary', 'Summary'], ['report', 'Report'],
 ];
 const STORE = 'geolab-draft-v1', LIBSTORE = 'geolab-specs-v1';
 
@@ -1314,7 +1343,10 @@ function freshState() {
   s.dcp = clone(EXAMPLE_DCP);
   s.hyd = clone(EXAMPLE_HYD);
   s.sd = clone(EXAMPLE_SD);
-  s.job = { 'gha-nat': ['Subgrade, top 300 mm below formation', 'Subbase G60', 'Base G80'] };
+  const s2 = clone(window.GEO_SAMPLE2); s2.cbr.loadUnit = 'kN'; s2.cbr.ringFactor = 0.0222; s2.hyd = blankHyd();
+  s.register = [{ data: pickSample(s), saved: Date.now() }, { data: s2, saved: Date.now() }];
+  s.report = Object.assign(blankReport(), { ref: 'GL/EX/2026/001', consultant: 'Example Consulting Engineers' });
+  s.job = { 'gha-nat': ['Embankment fill (below top 300 mm)', 'Subgrade, top 300 mm below formation', 'Subbase G60', 'Base G80'] };
   s.cbr.loadUnit = 'kN'; s.cbr.ringFactor = 0.0222;
   s.ui = { tab: 'grading', specimen: 0, envLayer: '' };
   s.isExample = true;
@@ -1331,6 +1363,7 @@ S.ui = S.ui || { tab: 'compaction', specimen: 0 };
 S.lib = loadLib(); delete S.criteria; delete S.index; S.field = S.field || []; S.job = S.job || {};
 if (!S.grading) S.grading = S.isExample ? clone(window.GEO_SAMPLE.grading) : blankGrading('BS');
 if (!S.limits) S.limits = S.isExample ? clone(window.GEO_SAMPLE.limits) : blankLimits();
+S.register = S.register || []; S.report = Object.assign(blankReport(), S.report || {});
 if (!S.sd) S.sd = S.isExample ? clone(EXAMPLE_SD) : blankSd();
 if (!S.hyd) S.hyd = S.isExample ? clone(EXAMPLE_HYD) : blankHyd();
 if (!S.dcp) S.dcp = S.isExample ? clone(EXAMPLE_DCP) : blankDcp();
@@ -1772,11 +1805,17 @@ function renderProject() {
         ${field('Checked by', 'project.checkedBy')}
         ${field('Date tested', 'project.date', { ph: 'dd/mm/yyyy' })}
       </div>
-      <div class="btns"><button class="btn" data-act="new">Start a new sample</button><button class="btn" data-act="example">Reload example data</button></div>
+      <div class="btns"><button class="btn" data-act="example">Reload example data</button></div>
     </div>
-    <div class="sheet"><h2>Save and share data</h2><p class="sub">Your entries are kept in this browser while you work. To move a sample to another computer or keep a record, copy the data and paste it back in later.</p>
+    <div class="sheet"><h2>Samples in this project</h2><p class="sub">Save each sample here once its tests are entered. The report covers every saved sample. Opening another sample saves the one you are working on first.</p>
+      <div id="registerOut">${registerOut()}</div>
+      <div class="btns"><button class="btn primary" data-act="savesample">Save this sample to the project</button><button class="btn" data-act="new">Start a new sample</button>
+        ${S.ui.confirmNewProject ? '<button class="btn" style="color:var(--crit)" data-act="newprojectok">Clear the whole project</button><button class="btn" data-act="newprojectno">Cancel</button>' : '<button class="btn" data-act="newproject">Start a new project</button>'}</div>
+      ${S.ui.confirmNewProject ? '<ul class="notes"><li class="note">This clears every saved sample, the field tests, DCP survey, surface dressing design and report details. Copy the project data first if you need to keep them. Your specifications are kept.</li></ul>' : ''}
+    </div>
+    <div class="sheet"><h2>Save and share data</h2><p class="sub">Your entries are kept in this browser while you work. To move the project to another computer or keep a record, copy the data and paste it back in later. This includes every saved sample.</p>
       <textarea id="copybox" placeholder="Paste sample data here, then choose Load pasted data."></textarea>
-      <div class="btns"><button class="btn" data-act="copyjson">Copy sample data</button><button class="btn" data-act="loadjson">Load pasted data</button></div>
+      <div class="btns"><button class="btn" data-act="copyjson">Copy project data</button><button class="btn" data-act="loadjson">Load pasted data</button></div>
     </div>
   </section>`;
 }
@@ -2007,6 +2046,217 @@ function renderDcp() {
   </section>`;
 }
 
+/* ---------- project sample register ---------- */
+function upsertCurrent() {
+  const id = sampleIdOf(S); if (!id) return false;
+  const i = S.register.findIndex((r) => sampleIdOf(r.data).toLowerCase() === id.toLowerCase());
+  const rec = { data: pickSample(S), saved: Date.now() };
+  if (i === -1) S.register.push(rec); else S.register[i] = rec;
+  return true;
+}
+const currentInRegister = () => { const id = sampleIdOf(S).toLowerCase(); return id ? S.register.findIndex((r) => sampleIdOf(r.data).toLowerCase() === id) : -1; };
+function reportSamples() {
+  const k = currentInRegister();
+  const list = S.register.map((r, i) => ({ data: i === k ? pickSample(S) : r.data, live: i === k, saved: true }));
+  if (k === -1 && sampleIdOf(S)) list.push({ data: pickSample(S), live: true, saved: false });
+  return list;
+}
+// run fn with the worksheet temporarily switched to another sample's data
+function withSample(data, fn) {
+  const keep = Object.fromEntries(SAMPLE_KEYS.map((k) => [k, S[k]])), keepR = R;
+  SAMPLE_KEYS.forEach((k) => { S[k] = data[k] || (k === 'hyd' ? blankHyd() : S[k]); });
+  try { compute(); return fn(R); } finally { Object.assign(S, keep); R = keepR; }
+}
+function registerOut() {
+  const k = currentInRegister();
+  const rows = S.register.map((r, i) => { const p = r.data.project || {}; return `<tr><td>${esc(sampleIdOf(r.data) || '—')}${i === k ? ' <span class="unit">(open)</span>' : ''}</td><td style="text-align:left">${esc(p.location || '')}</td><td style="text-align:left;white-space:normal">${esc(p.description || '')}</td>
+    <td>${i === k ? '' : `<button class="btn" style="padding:3px 8px;font-size:12px" data-act="opensample" data-i="${i}">Open</button>`}</td>
+    <td>${S.ui.confirmRm === i ? `<button class="btn" style="padding:3px 8px;font-size:12px;color:var(--crit)" data-act="rmsampleok" data-i="${i}">Remove</button> <button class="btn" style="padding:3px 8px;font-size:12px" data-act="rmsampleno">Keep</button>` : `<button class="rowx" data-act="rmsample" data-i="${i}" aria-label="Remove sample">×</button>`}</td></tr>`; }).join('');
+  return `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Sample ID</th><th style="text-align:left">Location</th><th style="text-align:left">Description</th><th></th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="5" style="text-align:left">No samples saved yet.</td></tr>'}</tbody></table></div>
+    ${k === -1 ? `<ul class="notes"><li class="note">The open sample${sampleIdOf(S) ? ` (${esc(sampleIdOf(S))})` : ''} is not saved to the project yet. ${sampleIdOf(S) ? 'The report includes it anyway.' : 'Give it a Sample ID to include it in the report.'}</li></ul>` : ''}`;
+}
+
+/* ---------- full report ---------- */
+const P_ = (t) => String(t || '').split(/\n\s*\n/).map((x) => x.trim()).filter(Boolean);
+function buildReport() {
+  const Rp = S.report, proj = S.project, specName = spec().name;
+  const jobLayers = layers().filter((_, k) => inJob(k)).map((L) => L.layer);
+  const samples = reportSamples().map((x) => withSample(x.data, (r) => {
+    const d = x.data, id = sampleIdOf(d) || 'Unnamed sample';
+    const targets = targetsOf().map((t) => ({ t, r: G.cbrAtCompaction(r.specs, t) }));
+    const sw = r.specs.map((q) => q.swell).filter((v) => v != null);
+    return { id, live: x.live, saved: x.saved, p: clone(d.project), gr: r.gr, lim: r.lim, PM: r.PM, comp: r.comp, specs: r.specs, uscs: r.uscs, aashto: r.aashto, bs: r.bs, comply: r.comply,
+      hydOk: !!(r.hyd && r.hyd.ok), targets, swell: sw.length ? [Math.min(...sw), Math.max(...sw)] : null,
+      has: { grading: r.gr.ok, hyd: !!(r.hyd && r.hyd.ok), limits: r.lim.LL != null || r.lim.nonPlastic, comp: r.comp.mdd != null, cbr: r.specs.some((q) => q.cbr != null) },
+      methods: { grading: G.SIEVE_SETS[d.grading.set].label, hyd: r.hyd && r.hyd.ok ? G.HYDROMETER_TYPES[d.hyd.type].label : null, limits: G.LIMIT_METHODS[d.limits.method].label,
+        comp: G.COMPACTION_METHODS[d.compaction.method].label, cbr: G.CBR_METHODS[d.cbr.method].label },
+      charts: { grading: gradingChart(r.gr, true), plast: plasticityChart(r.lim, true), comp: compactionChart(r.comp, true), cbr: cbrDensityChart(r.specs, true) } };
+  }));
+  const allTargets = [...new Set(samples.flatMap((x) => x.targets.map((t) => t.t)))].sort((a, b) => a - b);
+  // conclusions
+  const con = [], recs = [];
+  samples.forEach((x) => {
+    const pass = x.comply.filter((c) => c.status === 'PASS').map((c) => c.layer);
+    const cls = [x.uscs && x.uscs.symbol, x.aashto && x.aashto.group ? `${x.aashto.group} (${x.aashto.GI})` : null].filter(Boolean).join(' / ');
+    let t = `${x.id}${x.p.location ? ` (${x.p.location})` : ''}: ${x.p.description || 'material'}${cls ? `, classified ${cls}` : ''}. `;
+    t += pass.length ? `Meets the requirements for ${pass.join(', ')}.` : 'Does not meet the requirements for any layer on this job.';
+    const best = pass.length ? x.comply.findIndex((c) => c.layer === pass[pass.length - 1]) : -1;
+    const next = x.comply.slice(best + 1).find((c) => c.status === 'FAIL');
+    if (next) { const why = next.checks.filter((k) => k.pass === false).map((k) => `${k.name.replace(/ \(%\)$/, '')} ${fmtCheck(k)} against ${k.limit}`); if (why.length) t += ` For ${next.layer} it fails on ${why.join('; ')}.`; }
+    if (x.comply.some((c) => c.status === 'INCOMPLETE')) t += ' Some checks could not be made because test data are missing.';
+    con.push(t);
+  });
+  jobLayers.forEach((L) => { if (!samples.some((x) => x.comply.some((c) => c.layer === L && c.status === 'PASS'))) recs.push(`No sample tested meets the requirements for ${L}. Further borrow sources should be investigated, or the material improved (for example by mechanical or chemical stabilisation) and retested.`); });
+  if (R.field.length) {
+    const f2 = R.field.filter((r) => r.pass !== null), bad = f2.filter((r) => !r.pass);
+    con.push(`Field compaction: ${f2.length} density test${f2.length === 1 ? '' : 's'} assessed against MDD ${f(R.comp.mdd, 3)} Mg/m³ (sample ${sampleIdOf(S)}). ${bad.length ? `${bad.length} did not reach the required relative compaction (${bad.map((r) => `${r.id} ${f(r.rc, 1)}%`).join(', ')}).` : 'All reached the required relative compaction.'}`);
+    if (bad.length) recs.push(`Rework and retest the areas represented by field tests ${bad.map((r) => r.id).join(', ')} before the next layer is placed.`);
+    R.lots.filter((l) => l.pass === false).forEach((l) => recs.push(`${l.layer}: the lot mean relative compaction ${f(l.mean, 1)}% is below the ${l.required}% required. The lot should be rejected or reworked.`));
+  }
+  if (R.dcpHas) {
+    R.dcpStats.forEach((b) => { if (b.minCbr != null && b.n) con.push(`DCP survey, ${b.name} (${b.from}–${b.to} mm): ${b.n} points, mean in-situ CBR ${fcbr(b.mean)}, 10th percentile ${fcbr(b.p10)}${b.below ? `; ${b.below} point${b.below === 1 ? '' : 's'} below the minimum of ${b.minCbr}` : ''}.`); });
+    const sb = R.dcpStats[Math.min(+S.dcp.sectionBand || 0, R.dcpStats.length - 1)];
+    if (sb && R.dcpSec.sections.length > 1) con.push(`The ${sb.name.toLowerCase()} divides into ${R.dcpSec.sections.length} uniform sections: ${R.dcpSec.sections.map((x) => `${G.fmtChainage(x.from)}–${G.fmtChainage(x.to)} (10th percentile CBR ${fcbr(x.p10)})`).join(', ')}.`);
+    if (sb && sb.minCbr != null) R.dcpSec.sections.filter((x) => x.p10 < sb.minCbr).forEach((x) => recs.push(`Between ${G.fmtChainage(x.from)} and ${G.fmtChainage(x.to)} the ${sb.name.toLowerCase()} 10th-percentile in-situ CBR (${fcbr(x.p10)}) is below the ${sb.minCbr} set for design. Design this section separately or improve the ${sb.name.toLowerCase()}.`));
+  }
+  if (S.sd.include) recs.push(sdSentence());
+  recs.push(...P_(Rp.notes));
+  return { Rp, proj, specName, jobLayers, samples, allTargets, con, recs,
+    title: Rp.title || `Materials investigation report: ${proj.name || 'project'}`,
+    intro: P_(Rp.intro).length ? P_(Rp.intro) : [`${Rp.consultant || 'The laboratory'} was engaged by ${proj.client || 'the client'} to test materials for ${proj.name || 'the project'}. This report presents the results of laboratory tests on ${samples.length} sample${samples.length === 1 ? '' : 's'}${R.field.length ? `, ${R.field.length} field density tests` : ''}${R.dcpHas ? ` and a DCP survey of ${S.dcp.points.length} points` : ''}. The materials are assessed against ${specName}, and conclusions and recommendations are given.`] };
+}
+const yes = (b) => (b ? '✓' : '—');
+function reportHtml(M) {
+  const secs = [];
+  const add = (title, body, cls) => secs.push({ title, body, cls });
+  add('Introduction', M.intro.map((t) => `<p>${esc(t)}</p>`).join(''));
+  add('Scope of testing', `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Sample</th><th style="text-align:left">Location</th><th>Depth (m)</th><th>Grading</th><th>Hydrometer</th><th>Limits</th><th>Compaction</th><th>CBR</th></tr></thead><tbody>
+    ${M.samples.map((x) => `<tr><td style="text-align:left">${esc(x.id)}</td><td style="text-align:left">${esc(x.p.location || '')}</td><td>${esc(x.p.depth || '')}</td><td>${yes(x.has.grading)}</td><td>${yes(x.has.hyd)}</td><td>${yes(x.has.limits)}</td><td>${yes(x.has.comp)}</td><td>${yes(x.has.cbr)}</td></tr>`).join('')}</tbody></table></div>
+    <p>${[R.field.length ? `${R.field.length} field density tests` : '', R.dcpHas ? `DCP survey of ${S.dcp.points.length} points` : '', S.sd.include ? 'surface dressing design' : ''].filter(Boolean).join('; ') || 'No field testing is reported.'}${R.field.length || R.dcpHas || S.sd.include ? '.' : ''}</p>`);
+  const meth = new Set(); M.samples.forEach((x) => Object.values(x.methods).forEach((v) => v && meth.add(v)));
+  ['Classification: ASTM D2487 (USCS), AASHTO M 145, BS 5930 plasticity', `Specification: ${M.specName}`].forEach((v) => meth.add(v));
+  if (R.field.length) meth.add('Field compaction: relative compaction = field dry density ÷ laboratory MDD');
+  if (R.dcpHas) meth.add(`DCP: ${G.DCP_CORRELATIONS[S.dcp.correlation].label}`);
+  if (S.sd.include) meth.add('Surface dressing: GHA Surface Dressing Manual (Ministry of Road Transport, 2005), Section 6');
+  add('Test methods and standards', `<ul>${[...meth].map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`);
+  const row = (label, fn) => `<tr><td style="text-align:left">${label}</td>${M.samples.map((x) => `<td class="num">${fn(x)}</td>`).join('')}</tr>`;
+  const fr = (x) => x.gr.fractions || {};
+  add('Laboratory test results', `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Property</th>${M.samples.map((x) => `<th>${esc(x.id)}</th>`).join('')}</tr></thead><tbody>
+    ${row('Description', (x) => `<span style="white-space:normal">${esc(x.p.description || '—')}</span>`)}
+    ${row('Gravel / sand / fines (%)', (x) => `${f(fr(x).gravel, 0)} / ${f(fr(x).sand, 0)} / ${f(fr(x).fines, 0)}`)}
+    ${M.samples.some((x) => x.gr.hasFine) ? row('Silt / clay (%)', (x) => (x.gr.hasFine ? `${f(fr(x).silt, 0)} / ${f(fr(x).clay, 0)}` : '—')) : ''}
+    ${row('Liquid limit (%)', (x) => x.lim.LL ?? '—')}${row('Plastic limit (%)', (x) => (x.lim.nonPlastic ? 'NP' : x.lim.PL ?? '—'))}${row('Plasticity index (%)', (x) => (x.lim.nonPlastic ? 'NP' : x.lim.PI ?? '—'))}
+    ${row('Linear shrinkage (%)', (x) => f(x.lim.LS, 1))}${row('Plasticity modulus', (x) => x.PM ?? '—')}${row('Grading modulus', (x) => f(x.gr.GM, 2))}
+    ${row('USCS', (x) => esc((x.uscs && x.uscs.symbol) || '—'))}${row('AASHTO (group index)', (x) => (x.aashto && x.aashto.group ? `${x.aashto.group} (${x.aashto.GI})` : '—'))}
+    ${row('MDD (Mg/m³)', (x) => f(x.comp.mdd, 3))}${row('OMC (%)', (x) => f(x.comp.omc, 1))}
+    ${M.allTargets.map((t) => row(`CBR at ${t}% MDD (%)`, (x) => { const q = x.targets.find((y) => y.t === t); return q && q.r ? `${fc(q.r.cbr)}${q.r.extrapolated ? '*' : ''}` : '—'; })).join('')}
+    ${row('Swell, all specimens (%)', (x) => (x.swell ? `${f(x.swell[0], 2)} – ${f(x.swell[1], 2)}` : '—'))}
+  </tbody></table></div>${M.samples.some((x) => x.targets.some((q) => q.r && q.r.extrapolated)) ? '<p class="sub">* extrapolated beyond the tested densities</p>' : ''}`);
+  const jl = M.jobLayers;
+  add(`Assessment against ${esc(M.specName)}`, `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Sample</th>${jl.map((L) => `<th style="text-align:left;white-space:normal">${esc(L)}</th>`).join('')}</tr></thead><tbody>
+    ${M.samples.map((x) => `<tr><td style="text-align:left">${esc(x.id)}</td>${jl.map((L) => { const c = x.comply.find((y) => y.layer === L); return `<td style="text-align:left">${c ? pill(c.status) : '—'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th style="text-align:left">Sample</th><th style="text-align:left">Layer</th><th style="text-align:left">Checks not met</th></tr></thead><tbody>
+    ${M.samples.flatMap((x) => x.comply.filter((c) => c.status === 'FAIL').map((c) => `<tr><td style="text-align:left">${esc(x.id)}</td><td style="text-align:left">${esc(c.layer)}</td><td style="text-align:left;white-space:normal">${c.checks.filter((k) => k.pass === false).map((k) => `${esc(k.name)} ${fmtCheck(k)} (${esc(k.limit)})`).join('; ')}</td></tr>`)).join('') || '<tr><td colspan="3" style="text-align:left">All checks met.</td></tr>'}</tbody></table></div>`);
+  if (R.field.length) add('Field compaction control', `<p>Relative compaction against MDD ${f(R.comp.mdd, 3)} Mg/m³ from sample ${esc(sampleIdOf(S))}.</p><div class="tbl-wrap"><table><thead><tr><th>Test</th><th style="text-align:left">Location</th><th style="text-align:left">Layer</th><th>Dry density (Mg/m³)</th><th>RC (%)</th><th>Required (%)</th><th style="text-align:left">Result</th></tr></thead><tbody>
+    ${R.field.map((r) => `<tr><td>${esc(r.id)}</td><td style="text-align:left">${esc(r.location)}</td><td style="text-align:left">${esc(r.layer)}</td><td class="num">${f(r.dry, 3)}</td><td class="num">${f(r.rc, 1)}</td><td class="num">${r.required ?? '—'}${r.minRc != null ? ` / ${r.minRc}` : ''}</td><td style="text-align:left">${fieldPass(r)}</td></tr>`).join('')}</tbody></table></div>
+    ${R.lots.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th style="text-align:left">Layer (lot)</th><th>Tests</th><th>Mean RC (%)</th><th>Lowest (%)</th><th>Required mean / min (%)</th><th style="text-align:left">Result</th></tr></thead><tbody>
+    ${R.lots.map((l) => `<tr><td style="text-align:left">${esc(l.layer)}</td><td class="num">${l.n}</td><td class="num">${f(l.mean, 1)}</td><td class="num">${f(l.low, 1)}</td><td class="num">${l.required ?? '—'} / ${l.minRc ?? '—'}</td><td style="text-align:left">${fieldPass(l)}</td></tr>`).join('')}</tbody></table></div>` : ''}`);
+  if (R.dcpHas) add('DCP survey', `<p>${S.dcp.points.length} test points. ${esc(G.DCP_CORRELATIONS[S.dcp.correlation].label)}. Values are in situ, at the moisture content on the day of testing.</p>${dcpLegend()}${dcpChainageChart()}${dcpStatsTable()}${dcpSectionsTable()}`);
+  if (S.sd.include) add('Surface dressing design', `<p>${esc(SD_TREAT[S.sd.treatment])} to the GHA Surface Dressing Manual (2005).</p>${sdOut()}`);
+  add('Conclusions', `<ol>${M.con.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>`);
+  add('Recommendations', `<ol>${M.recs.map((t) => `<li>${esc(t)}</li>`).join('')}</ol><p class="sub">Conclusions and recommendations are drafted from the test data. The responsible engineer must review and edit them before the report is issued.</p>`);
+  const Rp = M.Rp;
+  const cover = `<div class="report-head"><div><h2>${esc(M.title)}</h2><div style="color:var(--muted)">${esc(M.proj.name)}</div></div><div class="doc">${esc(Rp.ref || 'Ref. not entered')}<br>${esc(Rp.date || 'Date not entered')}</div></div>
+    <dl class="kv"><div><dt>Client</dt><dd>${esc(M.proj.client)}</dd></div><div><dt>Prepared by</dt><dd>${esc(Rp.consultant)}</dd></div><div><dt>Samples</dt><dd>${M.samples.map((x) => esc(x.id)).join(', ')}</dd></div><div><dt>Specification</dt><dd>${esc(M.specName)}</dd></div></dl>
+    <div class="toc"><h3>Contents</h3><ol>${secs.map((x) => `<li>${x.title}</li>`).join('')}<li class="app">Appendix A: Test results for each sample</li></ol></div>`;
+  const sign = `<div class="signoff"><div><b>${esc(Rp.preparedBy)}</b>Prepared by</div><div><b>${esc(Rp.checkedBy)}</b>Checked by</div><div><b>${esc(Rp.approvedBy)}</b>Approved by (engineer)</div></div>`;
+  secs[secs.length - 1].body += sign;
+  const body = secs.map((x, i) => `<section class="rsec"><h3>${i + 1}. ${x.title}</h3>${x.body}</section>`).join('');
+  const app = M.samples.map((x, i) => `<section class="rsec pb"><h3>${i ? '' : 'Appendix A: Test results for each sample<br>'}A${i + 1}. Sample ${esc(x.id)}</h3>
+    <dl class="kv"><div><dt>Location</dt><dd>${esc(x.p.location || '')}</dd></div><div><dt>Depth (m)</dt><dd>${esc(x.p.depth || '')}</dd></div><div><dt>Description</dt><dd>${esc(x.p.description || '')}</dd></div><div><dt>Tested</dt><dd>${esc([x.p.testedBy, x.p.date].filter(Boolean).join(', ') || '—')}</dd></div></dl>
+    <div class="grid2"><div><h4>Particle size distribution</h4>${x.charts.grading}</div><div><h4>Plasticity chart</h4>${x.charts.plast}</div></div>
+    <div class="grid2"><div><h4>Compaction (${esc(x.methods.comp)})</h4>${x.charts.comp}</div><div><h4>CBR against density</h4>${x.charts.cbr}</div></div>
+    <div class="tbl-wrap"><table><thead><tr><th>CBR specimen</th><th>Blows</th><th>Dry density (Mg/m³)</th><th>% MDD</th><th>Swell (%)</th><th>CBR (%)</th></tr></thead><tbody>${x.specs.map((q) => `<tr><td>${esc(q.label)}</td><td class="num">${esc(q.blows)}</td><td class="num">${f(q.dry, 3)}</td><td class="num">${f(q.rel, 1)}</td><td class="num">${f(q.swell, 2)}</td><td class="num">${fc(q.cbr)}</td></tr>`).join('')}</tbody></table></div>
+    ${x.gr.ok ? `<p class="sub" style="margin-top:8px">Percentage passing: ${x.gr.rows.filter((r) => !r.hydro).map((r) => `${r.size} mm ${f(r.passing, 0)}`).join(', ')}${x.gr.hasFine ? `. Hydrometer: ${x.gr.rows.filter((r) => r.hydro).map((r) => `${f(r.size, 4)} mm ${f(r.passing, 1)}`).join(', ')}` : ''}.</p>` : ''}
+  </section>`).join('');
+  return `${cover}${body}${app}<p class="foot">Results are computed from the entered readings. The responsible engineer must check all results, conclusions and recommendations before the report is issued.</p>`;
+}
+function reportText(M) {
+  const L = [M.title.toUpperCase(), M.proj.name, `Client: ${M.proj.client}`, `Prepared by: ${M.Rp.consultant}`, `Reference: ${M.Rp.ref}   Date: ${M.Rp.date}`, ''];
+  let n = 0; const H = (t) => L.push('', `${++n}. ${t.toUpperCase()}`);
+  H('Introduction'); M.intro.forEach((t) => L.push(t));
+  H('Scope of testing'); M.samples.forEach((x) => L.push(`${x.id}, ${x.p.location || ''}, depth ${x.p.depth || '-'} m: ${['grading', 'hyd', 'limits', 'comp', 'cbr'].filter((k) => x.has[k]).map((k) => ({ grading: 'grading', hyd: 'hydrometer', limits: 'Atterberg limits', comp: 'compaction', cbr: 'CBR' })[k]).join(', ')}`));
+  H('Laboratory test results');
+  M.samples.forEach((x) => { const fr = x.gr.fractions || {};
+    L.push(`${x.id}: ${x.p.description || ''}`, `  Gravel/sand/fines ${f(fr.gravel, 0)}/${f(fr.sand, 0)}/${f(fr.fines, 0)}%${x.gr.hasFine ? `, silt ${f(fr.silt, 0)}%, clay ${f(fr.clay, 0)}%` : ''}; LL ${x.lim.LL ?? '-'}, PI ${x.lim.nonPlastic ? 'NP' : x.lim.PI ?? '-'}, LS ${f(x.lim.LS, 1)}, PM ${x.PM ?? '-'}, GM ${f(x.gr.GM, 2)}`,
+      `  USCS ${(x.uscs && x.uscs.symbol) || '-'}, AASHTO ${x.aashto && x.aashto.group ? `${x.aashto.group} (${x.aashto.GI})` : '-'}; MDD ${f(x.comp.mdd, 3)} Mg/m3, OMC ${f(x.comp.omc, 1)}%; ${x.targets.map((q) => `CBR at ${q.t}% ${q.r ? fc(q.r.cbr) : '-'}`).join(', ')}`); });
+  H(`Assessment against ${M.specName}`); M.samples.forEach((x) => L.push(`${x.id}: ${x.comply.map((c) => `${c.layer} ${STATUS_LABEL[c.status]}`).join('; ')}`));
+  if (R.field.length) { H('Field compaction control'); R.field.forEach((r) => L.push(`${r.id} ${r.location} (${r.layer}): RC ${f(r.rc, 1)}% (required ${r.required ?? '-'}%) ${r.pass === null ? '' : r.pass ? 'PASS' : 'FAIL'}`)); }
+  if (R.dcpHas) { H('DCP survey'); R.dcpStats.forEach((b) => L.push(`${b.name} (${b.from}-${b.to} mm): mean CBR ${fcbr(b.mean)}, 10th percentile ${fcbr(b.p10)}, lowest ${fcbr(b.min)}`)); }
+  if (S.sd.include) { H('Surface dressing design'); sdSummaryText().forEach((l) => L.push(l.trim())); }
+  H('Conclusions'); M.con.forEach((t, i) => L.push(`${i + 1}. ${t}`));
+  H('Recommendations'); M.recs.forEach((t, i) => L.push(`${i + 1}. ${t}`));
+  L.push('', `Prepared by: ${M.Rp.preparedBy}   Checked by: ${M.Rp.checkedBy}   Approved by: ${M.Rp.approvedBy}`);
+  return L.join('\n');
+}
+function renderReport() {
+  const M = buildReport();
+  return `<section class="panel">
+    <div class="sheet noprint"><h2>Report details</h2><p class="sub">The report draws on every sample saved to the project (Sample tab), the field compaction tests, the DCP survey and the surface dressing design. ${M.samples.length} sample${M.samples.length === 1 ? '' : 's'} included: ${M.samples.map((x) => esc(x.id) + (x.saved ? '' : ' (not saved)')).join(', ')}.</p>
+      <div class="fields">${field('Report title', 'report.title', { wide: true, ph: M.title })}${field('Reference no.', 'report.ref')}${field('Date of issue', 'report.date', { ph: 'dd/mm/yyyy' })}
+        ${field('Consultant / laboratory', 'report.consultant', { wide: true })}${field('Prepared by', 'report.preparedBy')}${field('Checked by', 'report.checkedBy')}${field('Approved by', 'report.approvedBy')}</div>
+      <div class="fields" style="margin-top:12px"><div class="field wide"><label for="f-report.intro">Introduction <span class="unit">(leave blank for the standard text; blank line between paragraphs)</span></label><textarea id="f-report.intro" data-bind="report.intro" placeholder="${esc(M.intro.join('\n\n'))}">${esc(S.report.intro)}</textarea></div>
+        <div class="field wide"><label for="f-report.notes">Further recommendations <span class="unit">(added to the list)</span></label><textarea id="f-report.notes" data-bind="report.notes" placeholder="For example: Material from BP-3 may be used for subgrade between ch. 6+000 and 7+500.">${esc(S.report.notes)}</textarea></div></div>
+      <div class="btns"><button class="btn primary" data-act="copyreport">Copy report for Word</button><button class="btn" data-act="copyreporttext">Copy as plain text</button><button class="btn" data-act="printreport">Print or save as PDF</button></div>
+      <textarea id="reportbox" class="hidden-box" aria-label="Report text" readonly></textarea>
+    </div>
+    <article class="report" id="reportDoc">${reportHtml(M)}</article>
+  </section>`;
+}
+// copy the report as rich HTML, with charts turned into images, so it pastes into Word with tables and figures
+const SVG_PROPS = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-opacity', 'opacity', 'font-size', 'font-family', 'font-weight', 'letter-spacing', 'text-anchor', 'display'];
+function svgToPng(svg) {
+  return new Promise((resolve) => {
+    const vb = svg.viewBox.baseVal, w = vb.width || 520, h = vb.height || 300;
+    const cl = svg.cloneNode(true), src = svg.querySelectorAll('*'), dst = cl.querySelectorAll('*');
+    src.forEach((el, i) => { const cs = getComputedStyle(el); dst[i].setAttribute('style', SVG_PROPS.map((p) => `${p}:${cs.getPropertyValue(p)}`).join(';')); });
+    dst.forEach((el) => { if (el.getAttribute('fill') === 'transparent') el.remove(); });
+    cl.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); cl.setAttribute('width', w); cl.setAttribute('height', h);
+    const cs = getComputedStyle(svg); cl.setAttribute('style', `font-family:${cs.fontFamily};font-size:${cs.fontSize};background:#fff`);
+    const img = new Image();
+    img.onload = () => { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+      try { resolve({ src: c.toDataURL('image/png'), w, h }); } catch (_) { resolve(null); } };
+    img.onerror = () => resolve(null);
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(cl));
+  });
+}
+async function reportForWord() {
+  const root = document.documentElement, prev = root.getAttribute('data-theme');
+  root.setAttribute('data-theme', 'light');
+  try {
+    const doc = $('#reportDoc'), cl = doc.cloneNode(true);
+    const svgs = [...doc.querySelectorAll('svg.chart')], cls = [...cl.querySelectorAll('svg.chart')];
+    for (let i = 0; i < svgs.length; i++) { const p = await svgToPng(svgs[i]); if (p) { const im = document.createElement('img'); im.src = p.src; im.width = Math.min(p.w, 560); im.height = Math.round((im.width * p.h) / p.w); cls[i].replaceWith(im); } else cls[i].remove(); }
+    cl.querySelectorAll('.legend').forEach((e) => { e.setAttribute('style', 'font-size:9pt;color:#555'); e.querySelectorAll('i').forEach((i) => i.remove()); e.innerHTML = 'Key: ' + [...e.children].map((c) => c.textContent).join(' · '); });
+    cl.querySelectorAll('table').forEach((t) => { t.setAttribute('border', '1'); t.setAttribute('cellpadding', '4'); t.setAttribute('style', 'border-collapse:collapse;font-family:Arial,sans-serif;font-size:9pt'); });
+    cl.querySelectorAll('.pill').forEach((p) => { p.outerHTML = `<b style="color:${p.classList.contains('PASS') ? '#1d7a3a' : p.classList.contains('FAIL') ? '#c0302b' : '#8f5b00'}">${p.textContent}</b>`; });
+    cl.querySelectorAll('.kv div').forEach((d) => { d.outerHTML = `<p style="margin:2px 0"><b>${d.querySelector('dt').textContent}:</b> ${d.querySelector('dd').textContent}</p>`; });
+    cl.querySelectorAll('h3').forEach((h) => h.setAttribute('style', 'font-family:Arial,sans-serif;font-size:13pt;color:#9c3d1b;margin-top:14pt'));
+    cl.querySelectorAll('.result').forEach((r) => { r.outerHTML = `<p style="margin:2px 0">${[...r.children].map((c) => c.textContent.trim()).join(' ')}</p>`; });
+    cl.querySelectorAll('.rsec.pb').forEach((s) => s.setAttribute('style', 'page-break-before:always'));
+    const html = `<html><head><meta charset="utf-8"></head><body style="font-family:Arial,sans-serif;font-size:10.5pt">${cl.innerHTML}</body></html>`;
+    return html;
+  } finally { if (prev === null) root.removeAttribute('data-theme'); else root.setAttribute('data-theme', prev); }
+}
+async function copyReport() {
+  const text = reportText(buildReport());
+  try {
+    const html = await reportForWord();
+    await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]);
+    toast('Report copied with tables and charts. Paste it into Word.');
+  } catch (e) { const box = $('#reportbox'); box.value = text; box.classList.add('show'); box.select(); toast('Copying with formatting was blocked here. The plain text is selected below. Press Ctrl+C.'); }
+}
+
 /* ---------- surface dressing ---------- */
 const sel = (key, opts, cur, label, wide) => `<div class="field${wide ? ' wide' : ''}"><label for="f-${key}">${label}</label><select id="f-${key}" data-act="set" data-key="${key}">${Object.entries(opts).map(([k, v]) => `<option value="${k}" ${String(k) === String(cur) ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>`;
 const chk = (key, label) => `<label class="check"><input type="checkbox" data-act="set" data-key="${key}" ${getPath(key) ? 'checked' : ''}> ${label}</label>`;
@@ -2118,6 +2368,14 @@ function renderSeal() {
       ${seal ? `<div class="sheet"><h2>Voids factor</h2><p class="sub">Figure 5.1 of the manual. The design voids factor must sit between the bleeding and stripping limits.</p><div id="sdChart">${sdVoidsChart(r.seal)}</div></div>` : ''}</div>
     <div class="sheet">${chk('sd.include', 'Include this surface dressing design in the summary sheet')}</div>
   </section>`;
+}
+function sdSentence() {
+  const D = S.sd, r = R.sd, tail = ' Confirm the rates on a trial section before full production.';
+  if (D.treatment === 'prime') return `Prime with ${r.prime.grade} at ${r.prime.range[0]}–${r.prime.range[1]} L/m².${tail}`;
+  if (D.treatment === 'primerseal') return `Primerseal with ${r.ps.binderLabel.toLowerCase()} at ${fr2(r.ps.design)} L/m² (${fr2(r.ps.design * sdHot())} L/m² at ${r.temp} °C) and ${D.psSize} mm chippings at ${r.ps.chip[0]}–${r.ps.chip[1]} m²/m³.${tail}`;
+  const em = D.binder === 'emulsion';
+  const parts = r.seal.layers.filter((L) => L.BD != null).map((L) => `${r.seal.layers.length > 1 ? `layer ${L.i + 1}: ` : ''}${L.size} mm chippings (ALD ${L.ald} mm) at ${Math.round(L.F)} m²/m³ with ${fr2(L.BD)} L/m² residual bitumen (${fr2((em ? L.emulsionRate : L.BD) * sdHot())} L/m² ${em ? 'emulsion' : 'hot'} at ${r.temp} °C)`);
+  return `Surface dressing: ${SD_TREAT[D.treatment].toLowerCase()} in ${SD_BINDER[D.binder]}, ${parts.join('; ')}.${tail}`;
 }
 function sdSummaryText() {
   const D = S.sd, r = R.sd, out = [`Surface dressing design (GHA Surface Dressing Manual 2005): ${SD_TREAT[D.treatment]}`];
@@ -2281,7 +2539,7 @@ function summaryText() {
   return lines.join('\n');
 }
 
-const RENDER = { project: renderProject, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary };
+const RENDER = { project: renderProject, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
 function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
@@ -2306,6 +2564,10 @@ function refresh() {
     $('#specOut').innerHTML = specOut(); $('#propsOut').innerHTML = propsOut();
     R.field.forEach((r, i) => { const d = $('#fd' + i); if (d) { d.textContent = f(r.dry, 3); $('#fr' + i).textContent = f(r.rc, 1); $('#fq' + i).textContent = `${r.required ?? '—'}${r.minRc != null ? ` / ${r.minRc}` : ''}`; $('#fp' + i).innerHTML = fieldPass(r); } });
     $('#fdLots').innerHTML = lotsOut();
+  } else if (t === 'report') {
+    $('#reportDoc').innerHTML = reportHtml(buildReport());
+  } else if (t === 'project') {
+    $('#registerOut').innerHTML = registerOut();
   } else if (t === 'seal') {
     $('#sdOut').innerHTML = sdOut(); if ($('#sdChart')) $('#sdChart').innerHTML = sdVoidsChart(R.sd.seal);
     R.sd.alds.forEach((a, i) => { const n = $('#sdn' + i); if (n) { n.textContent = a.n || '—'; $('#sda' + i).textContent = a.ald ?? '—'; } });
@@ -2418,22 +2680,43 @@ document.addEventListener('click', (e) => {
       if (p.zero === '' && rows[0][0] === 0) p.zero = String(rows[0][1]);
       toast(`${rows.length} readings loaded for ${p.id}.`); break;
     }
+    case 'savesample': if (upsertCurrent()) toast(`${sampleIdOf(S)} saved to the project.`); else { toast('Enter a Sample ID first.'); return; } break;
+    case 'opensample': { const had = upsertCurrent(); const d = clone(S.register[i].data); SAMPLE_KEYS.forEach((k) => { S[k] = d[k] || (k === 'hyd' ? blankHyd() : S[k]); }); S.ui.specimen = 0;
+      toast(`Opened ${sampleIdOf(S)}.${had ? '' : ' The previous sample had no ID and was not saved.'}`); break; }
+    case 'rmsample': S.ui.confirmRm = i; break;
+    case 'rmsampleno': S.ui.confirmRm = null; break;
+    case 'rmsampleok': { const id = sampleIdOf(S.register[i].data); S.register.splice(i, 1); S.ui.confirmRm = null; toast(`${id} removed from the project.`); break; }
+    case 'newproject': S.ui.confirmNewProject = true; break;
+    case 'newprojectno': S.ui.confirmNewProject = false; break;
     case 'new': {
+      const saved = upsertCurrent();
+      const keep = { name: S.project.name, client: S.project.client };
+      S.project = { name: keep.name, client: keep.client, sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' };
+      S.compaction = { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) };
+      S.cbr = { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }; S.grading = blankGrading('BS'); S.limits = blankLimits(); S.hyd = blankHyd(); S.ui.specimen = 0;
+      ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
+      toast(saved ? 'Previous sample saved to the project. New sample started.' : 'New sample started. The previous sample had no ID, so it was not saved.'); break;
+    }
+    case 'newprojectok': {
       const keepLib = S.lib;
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
         cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), sd: blankSd(), ui: { tab: 'project', specimen: 0 }, isExample: false };
+      S.register = []; S.report = blankReport();
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
-      toast('New sample started. Your specifications were kept.'); break;
+      toast('New project started. Your specifications were kept.'); break;
     }
     case 'example': S = freshState(); S.ui.tab = 'project'; toast('Example data reloaded.'); break;
     case 'copyjson': { const o = clone(S); delete o.ui; delete o.lib; copy(JSON.stringify(o), 'Sample data copied. Paste it into a text file to keep it.'); return; }
     case 'loadjson': {
-      try { const o = JSON.parse($('#copybox').value); if (!o.compaction || !o.cbr) throw 0; o.ui = { tab: 'compaction', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.dcp = o.dcp || blankDcp(); o.hyd = o.hyd || blankHyd(); o.sd = o.sd || blankSd(); o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; S = o; toast('Sample data loaded.'); }
+      try { const o = JSON.parse($('#copybox').value); if (!o.compaction || !o.cbr) throw 0; o.ui = { tab: 'compaction', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.dcp = o.dcp || blankDcp(); o.hyd = o.hyd || blankHyd(); o.sd = o.sd || blankSd(); o.register = o.register || []; o.report = Object.assign(blankReport(), o.report || {}); o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; S = o; toast('Sample data loaded.'); }
       catch (_) { toast('That text is not GeoLab sample data. Copy it again from "Copy sample data".'); return; }
       break;
     }
     case 'copytext': copy(summaryText(), 'Results copied as text.'); return;
+    case 'copyreport': copyReport(); return;
+    case 'copyreporttext': { const box = $('#reportbox'); copy(reportText(buildReport()), 'Report copied as plain text.', box); if (box) box.classList.add('show'); return; }
+    case 'printreport': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
     default: return;
   }
   render();

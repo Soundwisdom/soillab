@@ -16,7 +16,8 @@ GeoLab is a prototype. A competent engineer must check all results before they a
 | Specification check | Built-in GHA 2007 specifications plus your own | Pass/fail per layer, grading envelopes, field compaction (per test and per lot) |
 | DCP survey | TRL ORN 8, ASTM D6951 | In-situ CBR per layer band, layers found from the penetration curve, DSN800, CBR along the road, 10th percentiles, uniform sections (AASHTO 1993 cumulative difference) |
 | Surface dressing | GHA Surface Dressing Manual (2005), Section 6 | Prime, primerseal, single, double and delayed double seals: voids factor (Fig 5.1), texture (Table 5.9), embedment (Fig 5.2), ALD from stone counts, sand patch, emulsion rates, spray rates at temperature, binder and chipping quantities |
-| Summary sheet | | Report page, plus results as text to paste into Word |
+| Summary sheet | | One-sample result sheet, plus results as text |
+| Report | | Full report for the project: introduction, scope, methods, results for every sample, assessment against the specification, field compaction, DCP survey, surface dressing, drafted conclusions and recommendations, sign-off and an appendix of charts per sample. Copy into Word with tables and charts, copy as text, or print / save as PDF |
 
 ### Built-in GHA specifications
 Taken from the *GHA Standard Specification for Road and Bridge Works (2007, v1.1)*. Each layer's note gives the clause or table its values came from.
@@ -50,7 +51,7 @@ node test/seal.test.js   # prints SEAL TESTS PASSED
 node build.js        # writes geolab.html
 ```
 
-Open `geolab.html` in any modern browser. Data is kept in that browser's local storage. Use **Copy sample data** and **Copy this specification** to move work between computers.
+Open `geolab.html` in any modern browser. Save each sample to the project on the Sample tab; the report covers every saved sample. Data is kept in that browser's local storage. Use **Copy sample data** and **Copy this specification** to move work between computers.
 
 ### Surface dressing chart readings
 Figures 5.1 (basic voids factor) and 5.2 (embedment allowance) are charts in the manual. GeoLab uses values read from them, and reproduces the manual's worked examples (cl. 6.6). The basic voids factor is rounded to 0.01, as in those examples. Each reading can be overridden on the page.
