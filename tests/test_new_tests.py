@@ -228,3 +228,11 @@ def test_cli_init_config_and_autodetect(tmp_path, capsys):
     assert main(["init-config", str(tmp_path / "soillab.toml")]) == 0
     assert main(["report", str(EXAMPLES), "-o", str(tmp_path / "r.html")]) == 0
     assert "Using report settings" in capsys.readouterr().out
+
+
+def test_company_name_shown_once_without_logo(results):
+    from soillab.branding import Branding
+
+    html = render_html(results, branding=Branding(company="Acme Geo", address="1 Road"))
+    header = html.split("</header>")[0]
+    assert header.count("Acme Geo") == 1
