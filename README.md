@@ -15,6 +15,7 @@ GeoLab is a prototype. A competent engineer must check all results before they a
 | CBR | BS 1377-4 / ASTM D1883 | CBR per specimen, with origin correction and swell; CBR at any % of MDD |
 | Specification check | Built-in GHA 2007 specifications plus your own | Pass/fail per layer, grading envelopes, field compaction (per test and per lot) |
 | DCP survey | TRL ORN 8, ASTM D6951 | In-situ CBR per layer band, layers found from the penetration curve, DSN800, CBR along the road, 10th percentiles, uniform sections (AASHTO 1993 cumulative difference) |
+| Surface dressing | GHA Surface Dressing Manual (2005), Section 6 | Prime, primerseal, single, double and delayed double seals: voids factor (Fig 5.1), texture (Table 5.9), embedment (Fig 5.2), ALD from stone counts, sand patch, emulsion rates, spray rates at temperature, binder and chipping quantities |
 | Summary sheet | | Report page, plus results as text to paste into Word |
 
 ### Built-in GHA specifications
@@ -31,10 +32,12 @@ Not checked yet: stone tests (LAA, 10% FACT, flakiness, water absorption), organ
 ```
 src/core.js     calculation engine (no DOM); used by the page and the tests
 src/sample.js   example dataset (made up, for demonstration)
+src/seal.js     surface dressing design (GHA Surface Dressing Manual 2005)
 src/app.html    the page: layout, charts, specification library
 build.js        inlines core.js and sample.js into app.html to produce geolab.html
 geolab.html     built single-file app; open it in a browser
 test/test.js    calculation checks against hand-worked values
+test/seal.test.js  surface dressing checks against the manual's worked examples
 ```
 
 ## Build and test
@@ -42,8 +45,12 @@ test/test.js    calculation checks against hand-worked values
 Requires Node.js 18 or later. There are no dependencies.
 
 ```
-node test/test.js    # prints ALL TESTS PASSED
+node test/test.js        # prints ALL TESTS PASSED
+node test/seal.test.js   # prints SEAL TESTS PASSED
 node build.js        # writes geolab.html
 ```
 
 Open `geolab.html` in any modern browser. Data is kept in that browser's local storage. Use **Copy sample data** and **Copy this specification** to move work between computers.
+
+### Surface dressing chart readings
+Figures 5.1 (basic voids factor) and 5.2 (embedment allowance) are charts in the manual. GeoLab uses values read from them, and reproduces the manual's worked examples (cl. 6.6). The basic voids factor is rounded to 0.01, as in those examples. Each reading can be overridden on the page.

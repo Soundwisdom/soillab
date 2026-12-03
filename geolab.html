@@ -53,6 +53,7 @@ main { padding-block: 20px 48px; }
 .sheet > h2 { font-size: 15px; margin-bottom: 4px; }
 .sheet > .sub { color: var(--muted); font-size: 12.5px; margin: 0 0 14px; max-width: 70ch; }
 .grid2 { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.grid1 { display: grid; grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 900px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
 
 /* form fields */
@@ -130,6 +131,8 @@ td select { padding: 5px 7px; min-width: 150px; }
 .pill.PASS::before { content: "✓"; } .pill.FAIL::before { content: "✕"; } .pill.INCOMPLETE::before { content: "?"; }
 
 /* specimen chips */
+.calcsheet tr.grp td { background: var(--sunk); padding-top: 10px; }
+.calcsheet tr.tot td { border-top: 1.5px solid var(--line-strong); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
 .chip { font: 600 13px var(--f-body); padding: 6px 12px; border-radius: 4px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
 .chip .num { font-size: 12px; color: var(--muted); }
@@ -993,10 +996,212 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
   if (typeof module !== 'undefined' && module.exports) module.exports = SAMPLE; else root.GEO_SAMPLE = SAMPLE;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
+<script>/* GeoLab surface dressing design: GHA / Ministry of Road Transport Surface Dressing Manual (May 2005), Section 6 (design).
+   Pure functions, no DOM. Exposed as module.exports (Node) or window.GeoSeal (browser). */
+(function (root) {
+  'use strict';
+  const num = (v) => (v === '' || v === null || v === undefined || isNaN(+v) ? null : +v);
+  const interp = (pts, x) => {
+    if (x <= pts[0][0]) return pts[0][1];
+    for (let i = 0; i < pts.length - 1; i++) if (x <= pts[i + 1][0]) { const [a, ya] = pts[i], [b, yb] = pts[i + 1]; return ya + ((x - a) / (b - a)) * (yb - ya); }
+    return pts[pts.length - 1][1];
+  };
+  const r2 = (v) => Math.round(v * 100) / 100;
+
+  // Figures 5.1a and 5.1b, read from the manual: basic voids factor Vf (L/m²/mm) against traffic (vehicles/lane/day).
+  const VF_MID = [[10, 0.284], [25, 0.255], [50, 0.233], [75, 0.220], [100, 0.212], [150, 0.202], [200, 0.195], [250, 0.191], [300, 0.187], [350, 0.184], [400, 0.180], [450, 0.177], [500, 0.174],
+    [1000, 0.160], [1500, 0.150], [2500, 0.142], [3500, 0.136], [4500, 0.132], [5500, 0.128], [6500, 0.125], [7500, 0.123], [8500, 0.121], [9500, 0.119], [10000, 0.118]];
+  const VF_BLEED = [[10, 0.300], [25, 0.275], [50, 0.258], [100, 0.235], [150, 0.224], [200, 0.217], [300, 0.207], [400, 0.199], [500, 0.193],
+    [1000, 0.175], [1500, 0.165], [2500, 0.158], [3500, 0.151], [4500, 0.145], [5500, 0.141], [6500, 0.138], [7500, 0.135], [8500, 0.133], [9500, 0.131], [10000, 0.130]];
+  const VF_STRIP = [[10, 0.265], [25, 0.235], [50, 0.213], [100, 0.193], [150, 0.180], [200, 0.172], [300, 0.163], [400, 0.157], [500, 0.150],
+    [1000, 0.132], [1500, 0.124], [2500, 0.115], [3500, 0.108], [4500, 0.103], [5500, 0.100], [6500, 0.098], [7500, 0.096], [8500, 0.094], [9500, 0.091], [10000, 0.090]];
+  const voidsFactor = (vld) => ({ mid: interp(VF_MID, vld), bleed: interp(VF_BLEED, vld), strip: interp(VF_STRIP, vld) });
+
+  // Table 5.7 chipping shape adjustment Va
+  const SHAPES = {
+    flaky: { label: 'Flaky (FI 26–35%)', va: -0.01 },
+    angAvg: { label: 'Angular average (FI 15–25%)', va: 0 },
+    angGood: { label: 'Angular good', va: 0.005 },
+    cubic: { label: 'Cubic (FI < 15%)', va: 0.01 },
+  };
+  // Table 5.8 traffic adjustment Vt
+  function trafficAdjust(hv, climbing, overtaking) {
+    let vt = hv > 30 ? (climbing ? -0.03 : -0.02) : hv > 15 ? (climbing ? -0.02 : -0.01) : 0;
+    if (overtaking && !climbing) vt += 0.01;
+    return vt;
+  }
+  // Table 5.10 Vm for the first layer of a double seal
+  const doubleVm = (vld) => (vld < 500 ? 0.75 : vld <= 1000 ? 0.8 : vld <= 2000 ? 0.85 : 0.9);
+
+  // Table 5.9 surface texture allowance. Rows: existing size -> conditions [name, texture depth mm, {5,7,10,14}]; 'A' specialised treatment, 'NR' consider alternatives.
+  const T59 = {
+    5: [['Bleeding', null, ['A', -0.2, -0.2, -0.2]], ['Flushed', 0.7, ['A', -0.1, 0, 0]], ['Smooth', 0.9, [0, 0, 0, 0]], ['Matt', 1.0, [0, 0.1, 0.1, 0.1]], ['Hungry', 1.4, [0.2, 0.2, 0.2, 0.2]], ['Very hungry', 1.8, [0.3, 0.3, 0.3, 0.3]]],
+    7: [['Bleeding', null, ['A', -0.2, -0.2, -0.2]], ['Flushed', 0.7, [-0.1, -0.1, -0.1, 0]], ['Smooth', 1.0, [0, 0, 0, 0]], ['Matt', 1.2, [0, 0.1, 0.15, 0.2]], ['Hungry', 1.7, [0.2, 0.2, 0.25, 0.3]], ['Very hungry', 2.0, [0.3, 0.3, 0.35, 0.4]]],
+    10: [['Bleeding', null, [-0.3, -0.2, -0.2, -0.2]], ['Flushed', 0.7, [-0.1, -0.1, -0.1, 0]], ['Smooth', 1.0, [0, 0, 0.1, 0.1]], ['Matt', 1.4, [0.1, 0.2, 0.3, 0.3]], ['Hungry', 1.9, [0.2, 0.3, 0.35, 0.4]], ['Very hungry', 2.2, [0.3, 0.4, 0.4, 'NR']]],
+    14: [['Bleeding', null, ['A', -0.3, -0.3, -0.3]], ['Flushed', 0.7, [-0.2, -0.1, -0.1, -0.1]], ['Smooth', 1.0, [0, 0, 0.1, 0.1]], ['Matt', 1.6, [0.1, 0.15, 0.2, 0.25]], ['Hungry', 2.4, [0.2, 0.25, 0.3, 0.35]], ['Very hungry', 3.2, [0.3, 0.35, 0.4, 0.4]]],
+    20: [['Bleeding', null, ['A', -0.3, -0.3, -0.3]], ['Flushed', 0.7, ['A', -0.1, -0.1, -0.1]], ['Smooth', 1.0, [0, 0, 0.1, 0.2]], ['Matt', 1.8, [0.1, 0.15, 0.2, 0.35]], ['Hungry', 2.9, [0.2, 0.25, 0.3, 0.4]], ['Very hungry', 3.5, [0.3, 0.35, 0.4, 'NR']]],
+  };
+  const PROPOSED = [5, 7, 10, 14];
+  // condition from texture depth: below 0.7 flushed; above the very-hungry depth very hungry; otherwise the nearest tabulated depth
+  function textureCondition(existing, T) {
+    const rows = T59[existing]; if (!rows || T === null) return null;
+    if (T < 0.7) return 'Flushed';
+    if (T >= rows[5][1]) return 'Very hungry';
+    let best = rows[2], d = Infinity;
+    rows.slice(2, 5).forEach((r) => { if (Math.abs(T - r[1]) < d) { d = Math.abs(T - r[1]); best = r; } });
+    return best[0];
+  }
+  function textureAllowance(existing, condition, proposed) {
+    const rows = T59[existing], k = PROPOSED.indexOf(+proposed);
+    if (!rows || k < 0 || !condition) return null;
+    const row = rows.find((r) => r[0] === condition);
+    return row ? row[2][k] : null;
+  }
+
+  // Figure 5.2 embedment allowance: boundary traffic (v/l/d) at each ball penetration (mm) for -0.1, -0.2, -0.3, -0.4 L/m².
+  const AE_BOUNDS = [
+    [[1, 1280], [1.5, 1010], [2, 780], [2.5, 560], [3, 410], [4, 275], [5, 230], [6, 200], [8, 180]],
+    [[1, 2520], [1.5, 2120], [2, 1800], [3, 1325], [4, 965], [5, 725], [6, 610], [8, 565]],
+    [[1.9, 5000], [2, 4400], [2.2, 3600], [2.5, 2900], [3, 2380], [3.5, 2080], [4, 1870], [5, 1545], [6, 1360], [8, 1260]],
+    [[4.15, 5000], [4.2, 4260], [4.3, 3830], [4.5, 3390], [5, 2920], [6, 2540], [8, 2450]],
+  ];
+  function embedmentAllowance(ballPen, vld) {
+    if (ballPen === null || vld === null) return null;
+    let n = 0;
+    AE_BOUNDS.forEach((curve) => { if (ballPen < curve[0][0]) return; if (vld >= interp(curve, Math.min(ballPen, 8))) n++; });
+    return -0.1 * n;
+  }
+
+  // Table 5.15 ALD from counts in 2 mm classes (0–2 ... 18–20), class mid-points 1, 3, ... 19
+  function aldFromCounts(counts) {
+    let n = 0, s = 0;
+    (counts || []).forEach((c, k) => { const v = num(c) || 0; n += v; s += v * (2 * k + 1); });
+    return n ? { n, ald: Math.round((s / n) * 10) / 10 } : { n: 0, ald: null };
+  }
+  // Sand patch: T = 1273 V / D², V in cm³, D mean diameter in mm
+  function sandTexture(V, diameters) {
+    const d = (diameters || []).map(num).filter((x) => x > 0), v = num(V);
+    if (!d.length || !v) return null;
+    const D = d.reduce((a, b) => a + b, 0) / d.length;
+    return { D, T: (1273 * v) / (D * D) };
+  }
+  // Table 2.4: hot bitumen volume from volume at 15 °C (linear fit to the table, 1.0922 at 150 °C)
+  const bitumenHotFactor = (T) => 1 + 0.000683 * (T - 15);
+  // Table 3.2 minimum ALD for one-sized chippings
+  const MIN_ALD = { 14: 7.0, 10: 5.0, 7: 3.5, 5: 2.5 };
+
+  // ---------- Prime (Tables 5.1, 5.2) ----------
+  const PRIME = {
+    tight: { label: 'Tightly bonded: hard and dense, rings when struck', grade: 'Light primer AMC00 (56% cutter), or field mix 50%', dry: [0.6, 1.1], damp: [0.5, 0.8] },
+    fine: { label: 'Fine: firm but does not ring, not tight and resilient', grade: 'Medium primer AMC0 (44% cutter), or field mix 40%', dry: [0.8, 1.1], damp: [0.5, 0.8] },
+    coarse: { label: 'Coarse: very porous, open grained, little binding material', grade: 'Heavy primer AMC1 (34% cutter), or field mix 30%', dry: [0.9, 1.3], damp: [0.5, 0.8] },
+  };
+  function designPrime(surface, condition) {
+    const p = PRIME[surface] || PRIME.fine, range = condition === 'damp' ? p.damp : p.dry;
+    return { grade: p.grade, range, notes: ['Prime is designed to penetrate 5–10 mm. Confirm the rate on a trial area: the result should be a hard, dry, black surface.',
+      'Normal rates are 0.8–1.3 L/m². Below 0.8 L/m² the surface is not adequately primed. Above 1.5 L/m² the pavement is unsuitable for priming: use a primerseal.',
+      'Dampen the swept surface slightly (not wet) just before priming. Use 1% adhesion agent.'] };
+  }
+
+  // ---------- Primerseal (Tables 5.4, 5.5, 5.14) ----------
+  const PS_CUTBACK = { 7: [1.3, 1.2, 1.1], 10: [1.4, 1.3, 1.2], 14: [1.5, 1.4, 1.3] };
+  const PS_EMULSION = { 7: [1.55, 1.45, 1.30], 10: [1.70, 1.55, 1.45], 14: [1.80, 1.70, 1.55] };
+  const PS_CHIP = { 7: [150, 190], 10: [120, 150], 14: [90, 110] };
+  const PS_SURFACE = {
+    tight: { label: 'Tightly bonded surface', range: [0, 0.1], def: 0.05 },
+    fine: { label: 'Fine surface', range: [0.1, 0.1], def: 0.1 },
+    coarse: { label: 'Coarse surface', range: [0.2, 0.2], def: 0.2 },
+    crushed: { label: 'Crushed rock, no surface finishing', range: [0.2, 0.4], def: 0.3 },
+  };
+  function designPrimerseal(o) {
+    const size = +o.size || 10, vld = num(o.vld), k = vld === null ? 1 : vld < 300 ? 0 : vld <= 2000 ? 1 : 2;
+    const emulsion = o.binder === 'emulsion';
+    const basic = (emulsion ? PS_EMULSION : PS_CUTBACK)[size][k];
+    const allow = num(o.allowance) ?? PS_SURFACE[o.surface || 'fine'].def;
+    const design = basic + allow;
+    const residual = emulsion ? (design * (num(o.bitumenPct) || 70)) / 100 : (design * (100 - 16)) / 100;
+    return { basic, allow, design, residual, chip: PS_CHIP[size], trafficBand: ['< 300', '300–2000', '> 2000'][k],
+      binderLabel: emulsion ? `Cationic rapid-setting emulsion (${num(o.bitumenPct) || 70}% bitumen)` : 'Cutback bitumen AMC4 (16% cutter)' };
+  }
+
+  // ---------- Seals (cl. 6.4, 6.5) ----------
+  /* o: { kind: 'single'|'double'|'delayed', binder: 'AC10'|'emulsion'|'PMB', ef, bitumenPct, vld, hv, climbing, overtaking, channelled,
+          surface: 'primerseal'|'seal'|'prime'|'asphalt'|'concrete', existingSize, texture (mm), condition (optional override), primeAllowance,
+          embed (true for seals on new surfaces; reseals false), ballPen, aba, layers: [{size, shape, ald}], vfOverride, atOverride, aeOverride } */
+  function designSeal(o) {
+    const vld = num(o.vld), warnings = [];
+    if (vld === null || vld <= 0) return { ok: false, warnings: ['Enter the traffic volume.'], layers: [] };
+    const emulsion = o.binder === 'emulsion', ef = emulsion ? num(o.ef) ?? 1.1 : 1, B = num(o.bitumenPct) || 70;
+    const vfC = voidsFactor(vld), vfAuto = r2(vfC.mid), vf = num(o.vfOverride) ?? vfAuto;
+    const vt = trafficAdjust(num(o.hv) || 0, !!o.climbing, !!o.overtaking) + (o.channelled ? -0.01 : 0);
+    const nLayers = o.kind === 'single' ? 1 : 2;
+    const layers = (o.layers || []).slice(0, nLayers).map((L, i) => {
+      const size = +L.size, ald = num(L.ald), sh = SHAPES[L.shape] || SHAPES.angAvg;
+      const r = { i, size, ald, shape: sh.label, vf, va: sh.va, vt, rows: [] };
+      if (ald === null) { r.missing = true; return r; }
+      if (MIN_ALD[size] && ald < MIN_ALD[size]) warnings.push(`Layer ${i + 1}: ALD ${ald} mm is below the ${MIN_ALD[size]} mm minimum for ${size} mm chippings (Table 3.2).`);
+      let VF = vf + sh.va + vt;
+      r.VFraw = VF;
+      if (VF > vfC.bleed + 1e-9) { VF = r2(vfC.bleed); r.limited = 'bleeding'; } else if (VF < vfC.strip - 1e-9) { VF = r2(vfC.strip); r.limited = 'stripping'; }
+      r.VF = VF;
+      r.vm = o.kind === 'double' && i === 0 ? doubleVm(vld) : 1;
+      r.A = ald * VF * r.vm * ef;
+      const first = i === 0;
+      // allowances: first (or only) layer only; the second layer of a double seal gets ABA only
+      let at = 0, atNote = 'not applied to the second layer';
+      if (first) {
+        const ov = num(o.atOverride);
+        if (ov !== null) { at = ov; atNote = 'entered'; }
+        else if (['primerseal', 'seal'].includes(o.surface)) {
+          const cond = o.condition || textureCondition(+o.existingSize, num(o.texture));
+          const v = textureAllowance(+o.existingSize, cond, size);
+          r.condition = cond;
+          if (v === 'A') { warnings.push(`Table 5.9: a ${size} mm seal over a ${cond.toLowerCase()} ${o.existingSize} mm surface needs specialised treatment.`); at = null; }
+          else if (v === 'NR') { warnings.push(`Table 5.9: ${size} mm chippings over a very hungry ${o.existingSize} mm surface is not recommended. Consider another treatment or smaller chippings.`); at = null; }
+          else { at = v; atNote = cond ? `${o.existingSize} mm ${cond.toLowerCase()}${num(o.texture) !== null && !o.condition ? `, T = ${num(o.texture).toFixed(2)} mm` : ''}` : 'enter texture depth'; }
+        } else {
+          const def = { prime: 0.1, asphalt: 0.15, concrete: 0.25 }[o.surface] ?? 0;
+          at = num(o.primeAllowance) ?? def; atNote = { prime: 'prime: 0.0 to +0.2', asphalt: 'asphalt: 0.0 to +0.3', concrete: 'concrete: +0.2 to +0.3' }[o.surface] || '';
+        }
+      }
+      r.at = at; r.atNote = atNote;
+      r.aba = num(o.aba) ?? 0;
+      let ae = 0, aeNote = first ? 'reseal: not applied' : 'not applied to the second layer';
+      if (first && o.embed) {
+        const ov = num(o.aeOverride);
+        if (ov !== null) { ae = ov; aeNote = 'entered'; }
+        else { ae = embedmentAllowance(num(o.ballPen), vld); aeNote = ae === null ? 'enter ball penetration' : `ball penetration ${num(o.ballPen)} mm`; ae = ae ?? 0; }
+        if (ae <= -0.4 + 1e-9) warnings.push('Ball penetration and traffic are both high. The manual advises considering alternative treatments.');
+      }
+      r.ae = ae; r.aeNote = aeNote;
+      if (o.kind === 'delayed' && i === 1) { r.at = 0; r.ae = 0; r.aba = 0; r.atNote = r.aeNote = 'delayed second layer: basic rate only'; }
+      r.BD = r.at === null ? null : r.A + r.at + r.aba + r.ae;
+      if (o.kind === 'double' && first && r.BD !== null && r.BD < 0.1 * ald - 1e-9) warnings.push(`First layer rate ${r2(r.BD)} L/m² is less than 0.1 × ALD (${r2(0.1 * ald)}). Check the design.`);
+      // chippings: Table 5.11 basic spread rate, Table 5.12 factor
+      const k = o.binder === 'PMB' ? (vld <= 750 ? 750 : 800) : emulsion ? 800 : 900;
+      r.I = o.kind === 'double' && first ? 1.1 : o.kind === 'delayed' && !first ? 1.3 : 1;
+      r.F = (k / ald) * r.I; r.Fk = k;
+      if (emulsion && r.BD !== null) {
+        r.emulsionRate = (r.BD * 100) / B;
+        const max = B < 65 ? 1.7 : 2.5;
+        if (r.emulsionRate > max + 1e-9) warnings.push(`Layer ${i + 1}: emulsion rate ${r2(r.emulsionRate)} L/m² exceeds ${max} L/m². Run-off is likely; consider another treatment.`);
+      }
+      return r;
+    });
+    if (layers.some((L) => L.limited)) warnings.push('The design voids factor was outside the bleeding/stripping limits of Figure 5.1 and has been set to the nearest limit.');
+    if (o.kind !== 'single' && layers[1] && layers[0] && layers[1].size > layers[0].size / 2 + 3) warnings.push('Second-layer chippings are usually about half the size of the first (10 mm allowed where 7 mm is not available).');
+    return { ok: layers.length && layers.every((L) => !L.missing), vld, vfC, vfAuto, vf, vt, ef, B, layers, warnings };
+  }
+
+  const api = { voidsFactor, VF_MID, VF_BLEED, VF_STRIP, SHAPES, trafficAdjust, doubleVm, T59, textureCondition, textureAllowance, embedmentAllowance,
+    aldFromCounts, sandTexture, bitumenHotFactor, MIN_ALD, PRIME, designPrime, PS_SURFACE, PS_CHIP, designPrimerseal, designSeal };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GeoSeal = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
 <script>
 (function () {
 'use strict';
-const G = window.GeoCore;
+const G = window.GeoCore, SD = window.GeoSeal;
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -1083,6 +1288,13 @@ const EXAMPLE_FIELD = [
   { id: 'FD-03', location: 'ch. 6+500, CL', layer: '8', bulk: '2.24', w: '7.9' },
   { id: 'FD-04', location: 'ch. 6+600, CL', layer: '8', bulk: '2.23', w: '8.1' },
 ];
+const sdLayer = (size) => ({ size: String(size), shape: 'angAvg', ald: '', counts: Array(10).fill('') });
+const blankSd = () => ({ include: false, treatment: 'single', binder: 'AC10', psBinder: 'cutback', ef: '1.1', bitumenPct: '70', aadt: '', lanes: '2', vld: '', hv: '', climbing: false, overtaking: false, channelled: false,
+  surface: 'primerseal', existingSize: '10', texture: '', sandV: '31.8', sandD: ['', '', '', ''], condition: '', ballPen: '', embed: true, aba: '', primeAllowance: '',
+  vfOverride: '', atOverride: '', aeOverride: '', layers: [sdLayer(14), sdLayer(10)], primeSurface: 'fine', primeCond: 'dry', psSize: '10', psSurface: 'fine', psAllow: '',
+  sprayTemp: '165', length: '', width: '' });
+const EXAMPLE_SD = (() => { const d = blankSd(); Object.assign(d, { include: true, treatment: 'single', aadt: '760', lanes: '2', hv: '20', sandD: ['168', '172', '169', '171'], ballPen: '3', length: '2000', width: '7.3' });
+  d.layers = [sdLayer(10), sdLayer(7)]; d.layers[0].counts = ['0', '12', '40', '38', '10', '0', '0', '0', '0', '0']; d.layers[1].counts = ['2', '40', '50', '8', '0', '0', '0', '0', '0', '0']; return d; })();
 const HYD_TIMES = [0.5, 1, 2, 4, 8, 15, 30, 60, 120, 240, 480, 1440];
 const blankHyd = () => ({ on: false, type: 'BS', mass: '50', Gs: '', sievePassing: '', cm: '0.5', zero: '', cal: { r1: '', h1: '', r2: '', h2: '' }, readings: HYD_TIMES.map((t) => ({ t: String(t), R: '', T: '', zero: '' })) });
 const EXAMPLE_HYD = {"type":"BS","mass":"50","Gs":"2.72","sievePassing":"","cm":"0.5","zero":"2.5","cal":{"r1":"0","h1":"175","r2":"30","h2":"70"},"readings":[{"t":"0.5","R":"14.5","T":"26"},{"t":"1","R":"13.5","T":"26"},{"t":"2","R":"12.5","T":"26"},{"t":"4","R":"11.5","T":"26"},{"t":"8","R":"11.0","T":"26.5"},{"t":"15","R":"10.5","T":"26.5"},{"t":"30","R":"9.5","T":"27"},{"t":"60","R":"9.0","T":"27"},{"t":"120","R":"8.5","T":"27.5"},{"t":"240","R":"8.0","T":"27.5"},{"t":"480","R":"7.5","T":"27"},{"t":"1440","R":"6.5","T":"25.5"}],"on":true};
@@ -1091,7 +1303,7 @@ const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands
 const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
 const blankDcpPoint = (n) => ({ id: `DCP-${String(n).padStart(2, '0')}`, chainage: '', offset: '', zero: '', readings: [{ blows: '0', reading: '' }, ...Array.from({ length: 9 }, (_, k) => ({ blows: String((k + 1) * 5), reading: '' }))] });
 const TABS = [
-  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Atterberg limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification check'], ['dcp', 'DCP survey'], ['summary', 'Summary sheet'],
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification check'], ['dcp', 'DCP survey'], ['seal', 'Surface dressing'], ['summary', 'Summary'],
 ];
 const STORE = 'geolab-draft-v1', LIBSTORE = 'geolab-specs-v1';
 
@@ -1101,6 +1313,7 @@ function freshState() {
   s.field = clone(EXAMPLE_FIELD);
   s.dcp = clone(EXAMPLE_DCP);
   s.hyd = clone(EXAMPLE_HYD);
+  s.sd = clone(EXAMPLE_SD);
   s.job = { 'gha-nat': ['Subgrade, top 300 mm below formation', 'Subbase G60', 'Base G80'] };
   s.cbr.loadUnit = 'kN'; s.cbr.ringFactor = 0.0222;
   s.ui = { tab: 'grading', specimen: 0, envLayer: '' };
@@ -1118,6 +1331,7 @@ S.ui = S.ui || { tab: 'compaction', specimen: 0 };
 S.lib = loadLib(); delete S.criteria; delete S.index; S.field = S.field || []; S.job = S.job || {};
 if (!S.grading) S.grading = S.isExample ? clone(window.GEO_SAMPLE.grading) : blankGrading('BS');
 if (!S.limits) S.limits = S.isExample ? clone(window.GEO_SAMPLE.limits) : blankLimits();
+if (!S.sd) S.sd = S.isExample ? clone(EXAMPLE_SD) : blankSd();
 if (!S.hyd) S.hyd = S.isExample ? clone(EXAMPLE_HYD) : blankHyd();
 if (!S.dcp) S.dcp = S.isExample ? clone(EXAMPLE_DCP) : blankDcp();
 S.lib.specs = S.lib.specs.filter((x) => x.id !== 'gha');
@@ -1170,12 +1384,31 @@ function compute() {
   const complyAll = G.checkCompliance(layers(), specs, props).map((r, k) => ({ ...r, idx: k }));
   const comply = complyAll.filter((r) => inJob(r.idx));
   const field = G.fieldCompaction(S.field, comp.mdd, layers());
-  const dcp = computeDcp();
-  R = { hyd, hydPass, comp, specs, comply, field, lots: G.fieldLots(field, layers()), gr, lim, PM, Sp, PI: lim.PI, ...dcp,
+  const dcp = computeDcp(), sd = computeSd();
+  R = { sd, hyd, hydPass, comp, specs, comply, field, lots: G.fieldLots(field, layers()), gr, lim, PM, Sp, PI: lim.PI, ...dcp,
     uscs: G.classifyUSCS(gr, lim), aashto: G.classifyAASHTO(gr, lim), bs: G.bsPlasticity(lim) };
 }
 
 const nn = (v) => (v === '' || v === null || v === undefined || isNaN(+v) ? null : +v);
+const SD_TREAT = { prime: 'Prime', primerseal: 'Primerseal', single: 'Single seal or reseal', double: 'Double seal', delayed: 'Double seal, second layer delayed' };
+const SD_SURF = { primerseal: 'Primerseal', seal: 'Existing seal (reseal)', prime: 'Prime', asphalt: 'Asphalt', concrete: 'Concrete' };
+const SD_BINDER = { AC10: 'AC-10 bitumen (hot)', emulsion: 'Cationic rapid-setting emulsion', PMB: 'Polymer modified binder' };
+function computeSd() {
+  const D = S.sd, aadt = nn(D.aadt), lanes = nn(D.lanes);
+  const vldAuto = aadt !== null && lanes ? aadt / lanes : null, vld = nn(D.vld) ?? vldAuto;
+  const sand = SD.sandTexture(D.sandV, D.sandD), texture = nn(D.texture) ?? (sand ? sand.T : null);
+  const alds = D.layers.map((L) => SD.aldFromCounts(L.counts));
+  const area = nn(D.length) !== null && nn(D.width) !== null ? nn(D.length) * nn(D.width) : null;
+  const temp = nn(D.sprayTemp) ?? 15;
+  const out = { vld, vldAuto, sand, texture, alds, area, temp };
+  if (D.treatment === 'prime') out.prime = SD.designPrime(D.primeSurface, D.primeCond);
+  else if (D.treatment === 'primerseal') out.ps = SD.designPrimerseal({ size: D.psSize, vld, binder: D.psBinder, surface: D.psSurface, allowance: D.psAllow, bitumenPct: D.bitumenPct });
+  else out.seal = SD.designSeal({ kind: D.treatment, binder: D.binder, ef: D.ef, bitumenPct: D.bitumenPct, vld, hv: nn(D.hv), climbing: D.climbing, overtaking: D.overtaking, channelled: D.channelled,
+    surface: D.surface, existingSize: D.existingSize, texture, condition: D.condition, primeAllowance: D.primeAllowance, embed: D.embed, ballPen: D.ballPen, aba: D.aba,
+    vfOverride: D.vfOverride, atOverride: D.atOverride, aeOverride: D.aeOverride, layers: D.layers.map((L, i) => ({ size: L.size, shape: L.shape, ald: nn(L.ald) ?? alds[i].ald })) });
+  return out;
+}
+
 function computeDcp() {
   const D = S.dcp, opts = { correlation: D.correlation, bands: D.bands, tolerance: D.tolerance };
   const dcp = D.points.map((p) => G.analyseDcp(p, opts));
@@ -1774,6 +2007,127 @@ function renderDcp() {
   </section>`;
 }
 
+/* ---------- surface dressing ---------- */
+const sel = (key, opts, cur, label, wide) => `<div class="field${wide ? ' wide' : ''}"><label for="f-${key}">${label}</label><select id="f-${key}" data-act="set" data-key="${key}">${Object.entries(opts).map(([k, v]) => `<option value="${k}" ${String(k) === String(cur) ? 'selected' : ''}>${esc(v)}</option>`).join('')}</select></div>`;
+const chk = (key, label) => `<label class="check"><input type="checkbox" data-act="set" data-key="${key}" ${getPath(key) ? 'checked' : ''}> ${label}</label>`;
+const fr2 = (v) => (v === null || v === undefined || isNaN(v) ? '—' : (+v).toFixed(2));
+const sgn = (v) => (v === null || v === undefined ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') + String(+Math.abs(v).toFixed(3)));
+const sdHot = () => S.sd.binder === 'emulsion' ? 1 + 0.00046 * (R.sd.temp - 15) : SD.bitumenHotFactor(R.sd.temp);
+function sdVoidsChart(seal) {
+  const F = frame({ x: [1, 4], y: [0.08, 0.3], xTicks: [[1, '10'], [2, '100'], [LOG(500), '500'], [3, '1000'], [LOG(5000), '5000'], [4, '10 000']], xGrid: true, xl: 'Traffic (vehicles/lane/day, log scale)', yl: 'Voids factor (L/m²/mm)', yd: 2, w: 520, h: 300 });
+  let s = F.open('Basic voids factor against traffic, GHA Surface Dressing Manual Figure 5.1');
+  [[SD.VF_BLEED, 'var(--s2)', '5 4', 'Bleeding limit'], [SD.VF_MID, 'var(--s1)', '', 'Mid-line (target)'], [SD.VF_STRIP, 'var(--s3)', '5 4', 'Stripping limit']].forEach(([pts, c, dash]) => {
+    s += `<path d="${path(pts.map(([x, y]) => [F.X(LOG(x)), F.Y(y)]))}" fill="none" stroke="${c}" stroke-width="2" ${dash ? `stroke-dasharray="${dash}"` : ''} clip-path="url(#${F.clipId})"/>`; });
+  if (seal && seal.vld) seal.layers.filter((L) => L.VF != null).forEach((L) => { const x = F.X(LOG(Math.min(10000, Math.max(10, seal.vld)))), y = F.Y(L.VF);
+    s += `<circle cx="${x}" cy="${y}" r="5" fill="var(--accent)" stroke="var(--surface)" stroke-width="2"/><circle cx="${x}" cy="${y}" r="12" fill="transparent" tabindex="0" data-tip="${esc(`Layer ${L.i + 1}: VF <b>${fr2(L.VF)}</b> at ${Math.round(seal.vld)} v/l/d`)}"/>`; });
+  return `<div class="legend"><span><i style="border-color:var(--s1)"></i>Mid-line</span><span><i class="dash" style="border-color:var(--s2)"></i>Bleeding limit</span><span><i class="dash" style="border-color:var(--s3)"></i>Stripping limit</span><span><i class="dot" style="background:var(--accent)"></i>Design VF</span></div>${s + F.close}`;
+}
+function sdQty(rate15, sg, F) {
+  const a = R.sd.area; if (a === null) return '';
+  return `<div class="result"><span class="lbl">Binder for ${Math.round(a).toLocaleString()} m²</span><span class="v">${rate15 == null ? '—' : Math.round(rate15 * a * sdHot()).toLocaleString()}<small>L hot</small></span><span class="s">${rate15 == null ? '' : `${(rate15 * a * sg / 1000).toFixed(1)} t`}</span></div>
+    ${F ? `<div class="result"><span class="lbl">Chippings, loose</span><span class="v">${Math.round(a / F).toLocaleString()}<small>m³</small></span><span class="s">no stockpile waste</span></div>` : ''}`;
+}
+function sdOut() {
+  const D = S.sd, r = R.sd;
+  if (D.treatment === 'prime') {
+    const p = r.prime, a = r.area;
+    return `<div class="results"><div class="result key"><span class="lbl">Primer</span><span class="v" style="font-size:16px">${esc(p.grade)}</span></div>
+      <div class="result key"><span class="lbl">Application rate</span><span class="v">${p.range[0]}–${p.range[1]}<small>L/m²</small></span><span class="s">of mixture (Table 5.2)</span></div>
+      ${a !== null ? `<div class="result"><span class="lbl">Primer for ${Math.round(a).toLocaleString()} m²</span><span class="v">${Math.round(p.range[0] * a).toLocaleString()}–${Math.round(p.range[1] * a).toLocaleString()}<small>L</small></span></div>` : ''}</div>${notes(p.notes)}`;
+  }
+  if (D.treatment === 'primerseal') {
+    const p = r.ps, F = (p.chip[0] + p.chip[1]) / 2;
+    return `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Item</th><th style="text-align:left">Description</th><th>Rate (L/m²)</th></tr></thead><tbody>
+      <tr><td style="text-align:left">Binder</td><td style="text-align:left">${esc(p.binderLabel)}</td><td></td></tr>
+      <tr><td style="text-align:left">Basic application rate</td><td style="text-align:left">${D.psSize} mm chippings, ${p.trafficBand} v/l/d (Table ${D.psBinder === 'emulsion' ? '5.14' : '5.4'})</td><td class="num">${fr2(p.basic)}</td></tr>
+      <tr><td style="text-align:left">Surface condition allowance</td><td style="text-align:left">${esc(SD.PS_SURFACE[D.psSurface].label)} (Table 5.5)</td><td class="num">${sgn(p.allow)}</td></tr>
+      <tr><td style="text-align:left"><b>Design application rate</b></td><td style="text-align:left">of mixture at 15 °C</td><td class="num"><b>${fr2(p.design)}</b></td></tr>
+      <tr><td style="text-align:left">Residual bitumen</td><td style="text-align:left">${D.psBinder === 'emulsion' ? `${D.bitumenPct}% bitumen` : 'less 16% cutter'}</td><td class="num">${fr2(p.residual)}</td></tr>
+      <tr><td style="text-align:left">Chipping spread rate</td><td style="text-align:left">Table 5.4, about 1.5 × a seal's quantity</td><td class="num">${p.chip[0]}–${p.chip[1]} m²/m³</td></tr></tbody></table></div>
+      <div class="results" style="margin-top:12px"><div class="result key"><span class="lbl">Spray rate</span><span class="v">${fr2(p.design * sdHot())}<small>L/m²</small></span><span class="s">hot, at ${r.temp} °C</span></div>${sdQty(p.design, 1.0, F)}</div>
+      ${notes(['Allow the primerseal to cure before sealing: at least 3 months with ball penetration under 2.5 mm, desirably 6 months, or 12 months without a ball penetration test.', 'Dampen the swept surface slightly before spraying. Use 1% adhesion agent.'])}`;
+  }
+  const sd = r.seal;
+  if (!sd.layers.length) return notes(sd.warnings);
+  const em = D.binder === 'emulsion';
+  const rows = sd.layers.map((L) => `<tr class="grp"><td colspan="3" style="text-align:left"><b>${sd.layers.length > 1 ? `Layer ${L.i + 1}: ` : ''}${L.size} mm chippings, ${esc(L.shape)}</b></td></tr>
+    <tr><td style="text-align:left">ALD</td><td style="text-align:left">${L.missing ? 'enter ALD or stone counts' : 'average least dimension'}</td><td class="num">${L.ald ?? '—'} mm</td></tr>
+    ${L.missing ? '' : `<tr><td style="text-align:left">Basic voids factor Vf</td><td style="text-align:left">Figure 5.1 at ${Math.round(sd.vld)} v/l/d${nn(D.vfOverride) !== null ? ' (entered)' : ''}</td><td class="num">${fr2(L.vf)}</td></tr>
+    <tr><td style="text-align:left">Shape Va + traffic Vt</td><td style="text-align:left">Tables 5.7 and 5.8</td><td class="num">${sgn(L.va)} / ${sgn(L.vt)}</td></tr>
+    <tr><td style="text-align:left">Design voids factor VF</td><td style="text-align:left">${L.limited ? `set to the ${L.limited} limit` : 'within the Figure 5.1 limits'}</td><td class="num">${fr2(L.VF)}</td></tr>
+    ${L.vm !== 1 ? `<tr><td style="text-align:left">Double seal factor Vm</td><td style="text-align:left">Table 5.10</td><td class="num">${L.vm}</td></tr>` : ''}
+    ${em ? `<tr><td style="text-align:left">Emulsion factor EF</td><td style="text-align:left">Table 5.13</td><td class="num">${sd.ef}</td></tr>` : ''}
+    <tr><td style="text-align:left">Basic application rate A</td><td style="text-align:left">ALD × VF${L.vm !== 1 ? ' × Vm' : ''}${em ? ' × EF' : ''}</td><td class="num">${fr2(L.A)}</td></tr>
+    <tr><td style="text-align:left">Surface texture AT</td><td style="text-align:left">${esc(L.atNote)}</td><td class="num">${L.at === null ? 'see note' : sgn(L.at)}</td></tr>
+    <tr><td style="text-align:left">Absorption ABA</td><td style="text-align:left">usually not applicable in Ghana</td><td class="num">${sgn(L.aba)}</td></tr>
+    <tr><td style="text-align:left">Embedment AE</td><td style="text-align:left">${esc(L.aeNote)}</td><td class="num">${sgn(L.ae)}</td></tr>
+    <tr class="tot"><td style="text-align:left"><b>Design binder rate BD</b></td><td style="text-align:left">residual bitumen at 15 °C</td><td class="num"><b>${fr2(L.BD)}</b></td></tr>
+    ${em ? `<tr><td style="text-align:left">Emulsion rate</td><td style="text-align:left">BD ÷ ${sd.B}% bitumen</td><td class="num">${fr2(L.emulsionRate)}</td></tr>` : ''}
+    <tr><td style="text-align:left">Chipping spread rate F</td><td style="text-align:left">${L.Fk} ÷ ALD${L.I !== 1 ? ` × ${L.I} (Table 5.12)` : ''}, loose</td><td class="num">${Math.round(L.F)} m²/m³</td></tr>`}`).join('');
+  const ok = sd.layers.filter((L) => L.BD != null);
+  const hotRate = (L) => (em ? L.emulsionRate : L.BD) * sdHot();
+  return `<div class="results">${ok.map((L) => `<div class="result key"><span class="lbl">${sd.layers.length > 1 ? `Layer ${L.i + 1} ` : ''}design rate</span><span class="v">${fr2(L.BD)}<small>L/m²</small></span><span class="s">residual at 15 °C</span></div>
+      <div class="result"><span class="lbl">${sd.layers.length > 1 ? `Layer ${L.i + 1} ` : ''}spray rate</span><span class="v">${fr2(hotRate(L))}<small>L/m²</small></span><span class="s">${em ? 'emulsion' : 'hot bitumen'} at ${R.sd.temp} °C</span></div>
+      <div class="result"><span class="lbl">${sd.layers.length > 1 ? `Layer ${L.i + 1} ` : ''}chippings</span><span class="v">${Math.round(L.F)}<small>m²/m³</small></span></div>`).join('')}
+      ${ok.length ? sdQty(ok.reduce((a, L) => a + (em ? L.emulsionRate : L.BD), 0), em ? 1.0 : 1.03, null) : ''}
+      ${R.sd.area !== null && ok.length ? `<div class="result"><span class="lbl">Chippings, loose</span><span class="v">${Math.round(ok.reduce((a, L) => a + R.sd.area / L.F, 0)).toLocaleString()}<small>m³</small></span><span class="s">all layers, no stockpile waste</span></div>` : ''}</div>
+    ${notes(sd.warnings)}
+    <div class="tbl-wrap" style="margin:12px 0"><table class="calcsheet"><thead><tr><th style="text-align:left">Item</th><th style="text-align:left">Basis</th><th>Value</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+function renderSeal() {
+  const D = S.sd, r = R.sd, t = D.treatment, seal = !['prime', 'primerseal'].includes(t), em = (seal ? D.binder : D.psBinder) === 'emulsion';
+  const layerSheet = (L, i) => { const a = r.alds[i]; return `<div class="sheet"><h2>${t === 'single' ? 'Chippings' : `Layer ${i + 1} chippings`}</h2>
+    <div class="fields">${sel(`sd.layers.${i}.size`, { 5: '5 mm', 7: '7 mm', 10: '10 mm', 14: '14 mm' }, L.size, 'Nominal size')}${sel(`sd.layers.${i}.shape`, Object.fromEntries(Object.entries(SD.SHAPES).map(([k, v]) => [k, v.label])), L.shape, 'Shape (Table 5.7)', true)}
+      ${field('ALD', `sd.layers.${i}.ald`, { num: 1, unit: 'mm', ph: a.ald == null ? 'from counts' : `${a.ald} (counts)` })}</div>
+    <details class="share"${a.n ? ' open' : ''}><summary>ALD from stone counts (Table 5.15, at least 100 stones)</summary>
+      <div class="tbl-wrap" style="margin-top:8px"><table><thead><tr><th>Least dimension (mm)</th>${Array.from({ length: 10 }, (_, k) => `<th>${2 * k}–${2 * k + 2}</th>`).join('')}<th class="calc">Stones</th><th class="calc">ALD (mm)</th></tr></thead>
+        <tbody><tr><td>Number of stones</td>${L.counts.map((_, k) => `<td>${cell(`sd.layers.${i}.counts.${k}`)}</td>`).join('')}<td class="calc" id="sdn${i}">${a.n || '—'}</td><td class="calc" id="sda${i}">${a.ald ?? '—'}</td></tr></tbody></table></div></details></div>`; };
+  return `<section class="panel">
+    <div class="sheet"><h2>Treatment and traffic</h2><p class="sub">Design to the GHA Surface Dressing Manual (Ministry of Road Transport, 2005), Section 6. Rates are residual binder at 15 °C unless stated. Confirm rates on a trial section.</p>
+      <div class="fields">
+        ${sel('sd.treatment', SD_TREAT, t, 'Treatment', true)}
+        ${seal ? sel('sd.binder', SD_BINDER, D.binder, 'Binder', true) : t === 'primerseal' ? sel('sd.psBinder', { cutback: 'Cutback AMC4 (16% cutter)', emulsion: 'Emulsion, 70% bitumen' }, D.psBinder, 'Primerbinder', true) : ''}
+        ${em ? `${field('Bitumen in emulsion', 'sd.bitumenPct', { num: 1, unit: '%' })}${seal ? field('Emulsion factor EF', 'sd.ef', { num: 1, ph: '1.1–1.2 for ≥ 67%' }) : ''}` : ''}
+      </div>
+      ${t !== 'prime' ? `<div class="fields" style="margin-top:12px">
+        ${field('AADT, both directions', 'sd.aadt', { num: 1, unit: 'veh/day' })}${field('Lanes', 'sd.lanes', { num: 1 })}
+        ${field('Traffic per lane', 'sd.vld', { num: 1, unit: 'v/l/d', ph: r.vldAuto == null ? '' : `${Math.round(r.vldAuto)} (AADT ÷ lanes)` })}
+        ${seal ? `${field('Heavy vehicles', 'sd.hv', { num: 1, unit: '%' })}${sel('sd.climbing', { '': 'Flat or downhill', 1: 'Slow moving, climbing lane' }, D.climbing ? 1 : '', 'Grade (Table 5.8)')}` : ''}
+      </div>${seal ? `<div class="btns">${chk('sd.overtaking', 'Overtaking lane, cars only (+0.01)')}${chk('sd.channelled', 'Traffic channelled into wheel paths (−0.01)')}</div>` : ''}` : ''}
+      <div class="fields" style="margin-top:12px">${field('Length to seal', 'sd.length', { num: 1, unit: 'm' })}${field('Width', 'sd.width', { num: 1, unit: 'm' })}${t !== 'prime' ? field('Spraying temperature', 'sd.sprayTemp', { num: 1, unit: '°C' }) : ''}</div>
+    </div>
+    ${t === 'prime' ? `<div class="sheet"><h2>Base surface</h2><div class="fields">${sel('sd.primeSurface', Object.fromEntries(Object.entries(SD.PRIME).map(([k, v]) => [k, v.label])), D.primeSurface, 'Surface type (Table 5.1)', true)}${sel('sd.primeCond', { dry: 'Dry', damp: 'Damp' }, D.primeCond, 'Surface condition')}</div></div>` : ''}
+    ${t === 'primerseal' ? `<div class="sheet"><h2>Chippings and surface</h2><div class="fields">${sel('sd.psSize', { 7: '7 mm', 10: '10 mm (normal choice)', 14: '14 mm (heavy commercial traffic)' }, D.psSize, 'Chipping size')}
+      ${sel('sd.psSurface', Object.fromEntries(Object.entries(SD.PS_SURFACE).map(([k, v]) => [k, `${v.label} (+${v.range[0]}${v.range[1] !== v.range[0] ? ` to +${v.range[1]}` : ''})`])), D.psSurface, 'Surface (Table 5.5)', true)}
+      ${field('Allowance', 'sd.psAllow', { num: 1, unit: 'L/m²', ph: `${SD.PS_SURFACE[D.psSurface].def} (default)` })}</div></div>` : ''}
+    ${seal ? `<div class="sheet"><h2>Existing surface</h2><p class="sub">Texture depth from the sand patch test in the wheel paths (traffic over 1000 v/l/d) or across the lane. Ball penetration measures how far chippings will embed.</p>
+      <div class="fields">${sel('sd.surface', SD_SURF, D.surface, 'Surface to be sealed')}
+        ${['primerseal', 'seal'].includes(D.surface) ? `${sel('sd.existingSize', { 5: '5 mm', 7: '7 mm', 10: '10 mm', 14: '14 mm', 20: '20 mm' }, D.existingSize, 'Existing chipping size')}
+          ${field('Texture depth T', 'sd.texture', { num: 1, unit: 'mm', ph: r.sand ? `${r.sand.T.toFixed(2)} (sand patch)` : '' })}
+          ${sel('sd.condition', { '': `Auto${r.seal && r.seal.layers[0] && r.seal.layers[0].condition ? `: ${r.seal.layers[0].condition}` : ''}`, Bleeding: 'Bleeding', Flushed: 'Flushed', Smooth: 'Smooth', Matt: 'Matt', Hungry: 'Hungry', 'Very hungry': 'Very hungry' }, D.condition, 'Condition (Table 5.9)')}`
+        : field('Texture allowance', 'sd.primeAllowance', { num: 1, unit: 'L/m²', ph: { prime: '0.1 (0 to 0.2)', asphalt: '0.15 (0 to 0.3)', concrete: '0.25 (0.2 to 0.3)' }[D.surface] })}
+        ${field('Ball penetration', 'sd.ballPen', { num: 1, unit: 'mm' })}${field('Absorption ABA', 'sd.aba', { num: 1, unit: 'L/m²', ph: '0' })}</div>
+      <div class="btns">${chk('sd.embed', 'New seal on a primerseal or prime: apply the embedment allowance (Figure 5.2). Clear this for a reseal.')}</div>
+      ${['primerseal', 'seal'].includes(D.surface) ? `<details class="share"><summary>Sand patch test (texture depth T = 1273 V ÷ D²)</summary><div class="fields" style="margin-top:8px">${field('Sand volume V', 'sd.sandV', { num: 1, unit: 'cm³' })}${[0, 1, 2, 3].map((k) => field(`Diameter ${k + 1}`, `sd.sandD.${k}`, { num: 1, unit: 'mm' })).join('')}
+        <div class="field"><span class="lbl">Texture depth</span><span class="num" id="sdT" style="padding-top:6px">${r.sand ? `${r.sand.T.toFixed(2)} mm (D ${r.sand.D.toFixed(0)} mm)` : '—'}</span></div></div></details>` : ''}
+      <details class="share"><summary>Override chart readings</summary><p class="sub">Leave blank to use the values read from Figures 5.1 and 5.2 and Table 5.9.</p><div class="fields">
+        ${field('Basic voids factor Vf', 'sd.vfOverride', { num: 1, ph: r.seal && r.seal.vfAuto != null ? `${r.seal.vfAuto} (Fig 5.1)` : '' })}${field('Texture allowance AT', 'sd.atOverride', { num: 1, unit: 'L/m²' })}${field('Embedment allowance AE', 'sd.aeOverride', { num: 1, unit: 'L/m²' })}</div></details>
+    </div>
+    <div class="${t === 'single' ? 'grid1' : 'grid2'}">${D.layers.slice(0, t === 'single' ? 1 : 2).map(layerSheet).join('')}</div>` : ''}
+    <div class="${seal ? 'grid2' : 'grid1'}"><div class="sheet"><h2>Design</h2><div id="sdOut">${sdOut()}</div></div>
+      ${seal ? `<div class="sheet"><h2>Voids factor</h2><p class="sub">Figure 5.1 of the manual. The design voids factor must sit between the bleeding and stripping limits.</p><div id="sdChart">${sdVoidsChart(r.seal)}</div></div>` : ''}</div>
+    <div class="sheet">${chk('sd.include', 'Include this surface dressing design in the summary sheet')}</div>
+  </section>`;
+}
+function sdSummaryText() {
+  const D = S.sd, r = R.sd, out = [`Surface dressing design (GHA Surface Dressing Manual 2005): ${SD_TREAT[D.treatment]}`];
+  if (D.treatment === 'prime') out.push(`  ${r.prime.grade}; ${r.prime.range[0]}-${r.prime.range[1]} L/m2 of mixture (${SD.PRIME[D.primeSurface].label.split(':')[0]}, ${D.primeCond})`);
+  else if (D.treatment === 'primerseal') out.push(`  ${r.ps.binderLabel}, ${D.psSize} mm chippings, ${r.vld == null ? '-' : Math.round(r.vld)} v/l/d: design ${fr2(r.ps.design)} L/m2 (basic ${fr2(r.ps.basic)} + ${fr2(r.ps.allow)}), residual ${fr2(r.ps.residual)} L/m2; chippings ${r.ps.chip[0]}-${r.ps.chip[1]} m2/m3`);
+  else { out.push(`  ${SD_BINDER[D.binder]}, ${r.vld == null ? '-' : Math.round(r.vld)} v/l/d, ${D.hv || 0}% heavy vehicles, over ${SD_SURF[D.surface].toLowerCase()}`);
+    r.seal.layers.forEach((L) => out.push(`  Layer ${L.i + 1}: ${L.size} mm, ALD ${L.ald ?? '-'} mm, VF ${fr2(L.VF)}, A ${fr2(L.A)}, AT ${sgn(L.at)}, AE ${sgn(L.ae)}, BD ${fr2(L.BD)} L/m2 residual at 15 C${L.emulsionRate ? `, emulsion ${fr2(L.emulsionRate)} L/m2` : ''}; chippings ${L.F ? Math.round(L.F) : '-'} m2/m3`)); }
+  return out;
+}
+
 function verdictText() {
   const c = R.comply, passing = c.filter((r) => r.status === 'PASS');
   if (passing.length) return `Meets the requirements for <b>${esc(passing[passing.length - 1].layer)}</b>${passing.length > 1 ? ` (and ${passing.slice(0, -1).map((p) => esc(p.layer)).join(', ')})` : ''}.`;
@@ -1891,6 +2245,7 @@ function renderSummary() {
     <div><h3>Specification check: ${esc(spec().name)}</h3>${jobSel().length ? `<p class="sub" style="margin:0 0 8px">Layers on this job: ${jobSel().map(esc).join(', ')}</p>` : ''}<div class="verdict">${verdictText()}</div>
       <div class="tbl-wrap"><table><thead><tr><th>Layer</th><th>Result</th><th>Checks</th></tr></thead><tbody>${R.comply.map((r) => `<tr><td>${esc(r.layer)}</td><td style="text-align:left">${pill(r.status)}</td><td style="text-align:left;white-space:normal">${r.checks.map((k) => `${esc(k.name)} ${fmtCheck(k)} (${k.nolimit ? 'limit not set' : esc(k.limit)})${k.note ? ` ${esc(k.note)}` : ''}`).join('; ')}</td></tr>`).join('')}</tbody></table></div></div>
     ${R.field.length ? `<div><h3>Field compaction</h3><div class="tbl-wrap"><table><thead><tr><th>Test no.</th><th style="text-align:left">Location</th><th style="text-align:left">Layer</th><th>Dry density (Mg/m³)</th><th>RC (%)</th><th>Required (%)</th><th style="text-align:left">Result</th></tr></thead><tbody>${R.field.map((r) => `<tr><td>${esc(r.id)}</td><td style="text-align:left">${esc(r.location)}</td><td style="text-align:left">${esc(r.layer)}</td><td class="num">${f(r.dry, 3)}</td><td class="num">${f(r.rc, 1)}</td><td class="num">${r.required ?? '—'}</td><td style="text-align:left">${fieldPass(r)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+    ${S.sd.include ? `<div><h3>Surface dressing design</h3><p class="sub" style="margin:0 0 8px">${esc(SD_TREAT[S.sd.treatment])}. GHA Surface Dressing Manual (2005).</p>${sdOut()}</div>` : ''}
     ${R.dcpHas ? `<div><h3>DCP survey</h3><p class="sub" style="margin:0 0 8px">${S.dcp.points.length} test points. ${esc(G.DCP_CORRELATIONS[S.dcp.correlation].label)}. In-situ values at field moisture.</p>${dcpLegend()}${dcpChainageChart()}${dcpStatsTable()}${dcpSectionsTable()}</div>` : ''}
     ${allWarn.length ? `<div><h3>Remarks</h3>${notes(allWarn)}</div>` : ''}
     <div class="signoff"><div><b>${esc(p.testedBy)}</b>Tested by</div><div><b>${esc(p.checkedBy)}</b>Checked by</div><div><b></b>Approved (engineer)</div></div>
@@ -1916,6 +2271,7 @@ function summaryText() {
   lines.splice(lines.length - 1, 1, `Specification check (${spec().name}):`);
   R.comply.forEach((r) => { lines.push(`  ${r.layer}: ${STATUS_LABEL[r.status]}`); const env = r.checks.find((k) => k.kind === 'envelope'); if (env && env.note) lines.push(`    Grading ${env.note}`); });
   if (R.field.length) { lines.push('', 'Field compaction:'); R.field.forEach((r) => lines.push(`  ${r.id} ${r.location} (${r.layer}): dry density ${f(r.dry, 3)} Mg/m3, RC ${f(r.rc, 1)}% (required ${r.required ?? '-'}%) ${r.pass === null ? '' : r.pass ? 'PASS' : 'FAIL'}`)); }
+  if (S.sd.include) lines.push('', ...sdSummaryText());
   if (R.dcpHas) {
     lines.push('', `DCP survey (${G.DCP_CORRELATIONS[S.dcp.correlation].label}; in-situ CBR at field moisture):`);
     R.dcp.forEach((a, i) => { const p = S.dcp.points[i]; lines.push(`  ${p.id} ${p.chainage} ${p.offset}: ${a.bands.map((b) => `${b.name} ${fcbr(b.cbr)}`).join(', ')}; DSN800 ${a.dsn800 === null ? '-' : Math.round(a.dsn800)}`); });
@@ -1925,7 +2281,7 @@ function summaryText() {
   return lines.join('\n');
 }
 
-const RENDER = { project: renderProject, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, summary: renderSummary };
+const RENDER = { project: renderProject, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary };
 function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
@@ -1950,6 +2306,10 @@ function refresh() {
     $('#specOut').innerHTML = specOut(); $('#propsOut').innerHTML = propsOut();
     R.field.forEach((r, i) => { const d = $('#fd' + i); if (d) { d.textContent = f(r.dry, 3); $('#fr' + i).textContent = f(r.rc, 1); $('#fq' + i).textContent = `${r.required ?? '—'}${r.minRc != null ? ` / ${r.minRc}` : ''}`; $('#fp' + i).innerHTML = fieldPass(r); } });
     $('#fdLots').innerHTML = lotsOut();
+  } else if (t === 'seal') {
+    $('#sdOut').innerHTML = sdOut(); if ($('#sdChart')) $('#sdChart').innerHTML = sdVoidsChart(R.sd.seal);
+    R.sd.alds.forEach((a, i) => { const n = $('#sdn' + i); if (n) { n.textContent = a.n || '—'; $('#sda' + i).textContent = a.ald ?? '—'; } });
+    if ($('#sdT')) $('#sdT').textContent = R.sd.sand ? `${R.sd.sand.T.toFixed(2)} mm (D ${R.sd.sand.D.toFixed(0)} mm)` : '—';
   } else if (t === 'dcp') {
     const i = S.ui.dcpPoint, a = R.dcp[i];
     S.dcp.points[i].readings.forEach((r, k) => { const c = $('#dz' + k); if (c) { const d = a.rows.find((x) => String(x.blows) === String(+r.blows)); c.textContent = d ? f(d.pen, 0) : '—'; } });
@@ -1987,6 +2347,8 @@ document.addEventListener('change', (e) => {
   if (a === 'gset') { const old = S.grading.rows; S.grading.set = v; S.grading.rows = G.SIEVE_SETS[v].sizes.map((size) => { const o = old.find((r) => +r.size === size); return { size, retained: o ? o.retained : '' }; });
     toast('Sieve sizes changed. Masses on sieves common to both sets were kept.'); }
   if (a === 'flayer') S.field[+e.target.dataset.i].layer = v;
+  if (a === 'set') { const k = e.target.dataset.key; setPath(k, e.target.type === 'checkbox' ? e.target.checked : k === 'sd.climbing' ? !!v : v);
+    if (k === 'sd.binder' || k === 'sd.treatment' || k === 'sd.psBinder') { const b = S.sd.treatment === 'primerseal' ? S.sd.psBinder : S.sd.binder; S.sd.sprayTemp = b === 'emulsion' ? '60' : S.sd.treatment === 'primerseal' ? '135' : '165'; } }
   if (a === 'dcpcorr') S.dcp.correlation = v;
   if (a === 'hydon') S.hyd.on = e.target.checked;
   if (a === 'hydtype') { S.hyd.type = v; S.hyd.cm = v === 'ASTM' ? '1' : '0.5'; toast('Meniscus correction reset to a typical value for this hydrometer. Enter your own.'); }
@@ -2060,14 +2422,14 @@ document.addEventListener('click', (e) => {
       const keepLib = S.lib;
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
-        cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), ui: { tab: 'project', specimen: 0 }, isExample: false };
+        cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), sd: blankSd(), ui: { tab: 'project', specimen: 0 }, isExample: false };
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       toast('New sample started. Your specifications were kept.'); break;
     }
     case 'example': S = freshState(); S.ui.tab = 'project'; toast('Example data reloaded.'); break;
     case 'copyjson': { const o = clone(S); delete o.ui; delete o.lib; copy(JSON.stringify(o), 'Sample data copied. Paste it into a text file to keep it.'); return; }
     case 'loadjson': {
-      try { const o = JSON.parse($('#copybox').value); if (!o.compaction || !o.cbr) throw 0; o.ui = { tab: 'compaction', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.dcp = o.dcp || blankDcp(); o.hyd = o.hyd || blankHyd(); o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; S = o; toast('Sample data loaded.'); }
+      try { const o = JSON.parse($('#copybox').value); if (!o.compaction || !o.cbr) throw 0; o.ui = { tab: 'compaction', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.dcp = o.dcp || blankDcp(); o.hyd = o.hyd || blankHyd(); o.sd = o.sd || blankSd(); o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; S = o; toast('Sample data loaded.'); }
       catch (_) { toast('That text is not GeoLab sample data. Copy it again from "Copy sample data".'); return; }
       break;
     }
