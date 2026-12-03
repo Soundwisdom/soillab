@@ -1,0 +1,25 @@
+# soillab report settings. All entries are optional.
+
+[company]
+name = "Example Geotechnical Ltd"
+address = "1 Example Street, Example Town, EX1 2AB"
+phone = "01234 567890"
+email = "lab@example.com"
+website = "www.example.com"
+# Logo image (PNG, JPG or SVG). Relative paths are relative to this file.
+logo = "logo.svg"
+# Main colour for headings, charts and highlights (hex).
+accent_colour = "#2f6b4f"
+
+[report]
+title = "Laboratory and field test results"
+project = "Example project"
+job_number = "J1234"
+client = "Example Client"
+report_number = "R001"
+revision = "0"
+prepared_by = ""
+checked_by = ""
+approved_by = ""
+# Text printed at the foot of the report. Leave empty for the default.
+footer = ""

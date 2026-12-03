@@ -1,0 +1,7 @@
+sample_id,test_type,specimen,cell_pressure_kPa,deviator_stress_kPa,pore_pressure_kPa
+BH1-1.0,UU,1,50,182,
+BH1-1.0,UU,2,100,190,
+BH1-1.0,UU,3,200,186,
+BH1-1.0,CU,1,300,109.7,240
+BH1-1.0,CU,2,400,203.4,280
+BH1-1.0,CU,3,500,297.0,320

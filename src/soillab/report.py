@@ -9,9 +9,14 @@ from pathlib import Path
 import pandas as pd
 from jinja2 import Environment, PackageLoader, select_autoescape
 
+from dataclasses import replace
+
 from . import __version__
 from . import plots
 from .analysis import ProjectResults
+from .branding import Branding
+
+DEFAULT_ACCENT = plots.ACCENT
 
 
 def fmt(v, digits: int = 1) -> str:
@@ -40,7 +45,26 @@ def _env() -> Environment:
     return env
 
 
-def render_html(results: ProjectResults, title: str = "Soil test report", project: str | None = None) -> str:
+def render_html(
+    results: ProjectResults,
+    title: str | None = None,
+    project: str | None = None,
+    branding: Branding | None = None,
+) -> str:
+    """Render the HTML report. ``title``/``project`` override values in ``branding``."""
+    b = replace(branding) if branding else Branding()
+    if title:
+        b.title = title
+    if project:
+        b.project = project
+    plots.set_accent(b.accent_colour)
+    try:
+        return _render(results, b)
+    finally:
+        plots.set_accent(DEFAULT_ACCENT)
+
+
+def _render(results: ProjectResults, b: Branding) -> str:
     samples = []
     chart_points = []
     for s in results.samples.values():
@@ -54,9 +78,18 @@ def render_html(results: ProjectResults, title: str = "Soil test report", projec
             chart_points.append((s.sample_id, a.liquid_limit, a.plasticity_index))
         if s.compaction is not None:
             entry["charts"]["compaction"] = plots.to_base64_png(plots.compaction_chart(s.compaction))
+        if s.cbr is not None:
+            entry["charts"]["cbr"] = plots.to_base64_png(plots.cbr_chart(s.cbr))
+        entry["mohr"] = [plots.to_base64_png(plots.mohr_chart(t)) for t in s.triaxial]
         samples.append(entry)
 
     plasticity = plots.to_base64_png(plots.plasticity_chart(chart_points)) if chart_points else None
+    has = {
+        "bs": any(s.bs_description for s in results.samples.values()),
+        "cbr": any(s.cbr for s in results.samples.values()),
+        "strength": any(s.triaxial for s in results.samples.values()),
+        "compaction": any(s.compaction for s in results.samples.values()),
+    }
 
     field = None
     if results.field is not None and not results.field.empty:
@@ -70,8 +103,10 @@ def render_html(results: ProjectResults, title: str = "Soil test report", projec
         }
 
     return _env().get_template("report.html.j2").render(
-        title=title,
-        project=project,
+        b=b,
+        title=b.title,
+        has=has,
+        report_date=dt.date.today().strftime("%d %B %Y").lstrip("0"),
         generated=dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
         version=__version__,
         samples=samples,
@@ -110,6 +145,33 @@ def write_excel(results: ProjectResults, path: str | Path) -> Path:
                     comp.append({"sample_id": sid, "moisture_pct": w, "dry_density_Mgm3": d})
         if comp:
             pd.DataFrame(comp).round(4).to_excel(xw, sheet_name="Compaction", index=False)
+
+        cbr = []
+        for sid, s in results.samples.items():
+            if s.cbr is not None:
+                for f in s.cbr.faces:
+                    cbr.append({
+                        "sample_id": sid, "face": f.face, "zero_correction_mm": f.zero_correction_mm,
+                        "CBR_2.5mm_pct": f.cbr_2_5, "CBR_5.0mm_pct": f.cbr_5_0, "CBR_pct": f.cbr,
+                        "moisture_pct": s.cbr.moisture_pct, "dry_density_Mgm3": s.cbr.dry_density_Mgm3,
+                    })
+        if cbr:
+            pd.DataFrame(cbr).round(3).to_excel(xw, sheet_name="CBR", index=False)
+
+        tx = []
+        for sid, s in results.samples.items():
+            for t in s.triaxial:
+                for i in range(len(t.deviator_kPa)):
+                    tx.append({
+                        "sample_id": sid, "test_type": t.test_type, "specimen": i + 1,
+                        "cell_pressure_kPa": t.cell_pressure_kPa[i], "deviator_stress_kPa": t.deviator_kPa[i],
+                        "pore_pressure_kPa": None if t.pore_pressure_kPa is None else t.pore_pressure_kPa[i],
+                        "cu_kPa": None if t.cu_kPa is None else t.cu_kPa[i],
+                        "c_kPa": t.c_kPa, "phi_deg": t.phi_deg,
+                        "effective_stress": t.effective if t.test_type != "UU" else None,
+                    })
+        if tx:
+            pd.DataFrame(tx).round(3).to_excel(xw, sheet_name="Triaxial", index=False)
 
         if results.field is not None and not results.field.empty:
             results.field.round(4).to_excel(xw, sheet_name="Field density", index=False)

@@ -7,15 +7,25 @@
 <style>
   :root {
     --ink: #1f2933; --muted: #5f6b7a; --line: #d9dee5; --bg: #ffffff; --panel: #f6f8fa;
-    --accent: #2b6cb0; --pass: #2f855a; --pass-bg: #e6f4ea; --fail: #c53030; --fail-bg: #fdecec;
+    --accent: {{ b.accent_colour }}; --pass: #2f855a; --pass-bg: #e6f4ea; --fail: #c53030; --fail-bg: #fdecec;
     --warn-bg: #fff8e6; --warn: #8a5a00;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
          font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
   main { max-width: 1120px; margin: 0 auto; padding: 32px 16px 64px; }
-  header { border-bottom: 2px solid var(--ink); padding-bottom: 12px; margin-bottom: 24px; }
-  h1 { font-size: 24px; margin: 0 0 4px; }
+  header { border-bottom: 3px solid var(--accent); padding-bottom: 16px; margin-bottom: 24px; }
+  .brand { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px 24px; margin-bottom: 20px; }
+  .brand img { max-height: 64px; max-width: 260px; }
+  .company { text-align: right; font-size: 12px; color: var(--muted); line-height: 1.4; }
+  .company b { display: block; font-size: 15px; color: var(--ink); }
+  h1 { font-size: 24px; margin: 0 0 4px; color: var(--accent); }
+  .docinfo { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 6px 16px; margin-top: 12px; font-size: 13px; }
+  .docinfo span { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  .signoff { margin-top: 14px; max-width: 640px; }
+  .signoff td, .signoff th { text-align: left; }
+  .signoff td.sig { width: 30%; border-bottom: 1px solid var(--ink); }
+  .bsdesc { font-style: italic; }
   h2 { font-size: 18px; margin: 36px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
   h3 { font-size: 15px; margin: 20px 0 8px; }
   .meta { color: var(--muted); font-size: 13px; }
@@ -49,8 +59,23 @@
 <body>
 <main>
 <header>
+  {% if b.logo_data_uri or b.company %}
+  <div class="brand">
+    <div>{% if b.logo_data_uri %}<img src="{{ b.logo_data_uri }}" alt="{{ b.company or 'Logo' }}">{% elif b.company %}<b style="font-size:20px">{{ b.company }}</b>{% endif %}</div>
+    {% if b.company %}<div class="company"><b>{{ b.company }}</b>{% if b.address %}{{ b.address }}<br>{% endif %}{{ b.contact }}</div>{% endif %}
+  </div>
+  {% endif %}
   <h1>{{ title }}</h1>
-  <div class="meta">{% if project %}{{ project }} &middot; {% endif %}Generated {{ generated }} &middot; soillab {{ version }}</div>
+  <div class="docinfo">
+    {% for k, v in b.document_fields %}<div><span>{{ k }}</span>{{ v }}</div>{% endfor %}
+    <div><span>Date</span>{{ report_date }}</div>
+  </div>
+  {% if b.signoff %}
+  <table class="signoff">
+    <thead><tr><th></th><th>Name</th><th>Signature</th><th>Date</th></tr></thead>
+    <tbody>{% for k, v in b.signoff %}<tr><th>{{ k }}</th><td>{{ v or '' }}</td><td class="sig"></td><td class="sig"></td></tr>{% endfor %}</tbody>
+  </table>
+  {% endif %}
 </header>
 
 {% if samples %}
@@ -60,7 +85,7 @@
   <thead><tr>
     <th>Sample</th><th class="text">Location</th><th>Depth (m)</th><th>w (%)</th>
     <th>LL</th><th>PL</th><th>PI</th><th>Gravel (%)</th><th>Sand (%)</th><th>Fines (%)</th>
-    <th>MDD (Mg/m³)</th><th>OMC (%)</th><th class="text">USCS</th>
+    <th class="text">USCS</th>{% if has.bs %}<th class="text">BS 5930 description</th>{% endif %}
   </tr></thead>
   <tbody>
   {% for e in samples %}{% set s = e.s %}{% set a = s.atterberg %}{% set p = s.psd %}{% set c = s.compaction %}
@@ -72,13 +97,41 @@
     {% if a and a.non_plastic %}<td>NP</td><td>NP</td><td>NP</td>
     {% else %}<td>{{ (a.liquid_limit if a else none) | f(0) }}</td><td>{{ (a.plastic_limit if a else none) | f(0) }}</td><td>{{ (a.plasticity_index if a else none) | f(0) }}</td>{% endif %}
     <td>{{ (p.gravel if p else none) | f(0) }}</td><td>{{ (p.sand if p else none) | f(0) }}</td><td>{{ (p.fines if p else none) | f(0) }}</td>
-    <td>{{ (c.max_dry_density if c else none) | f(3) }}</td><td>{{ (c.optimum_moisture if c else none) | f }}</td>
     <td class="text"><span class="uscs">{{ s.classification.symbol if s.classification else '' }}</span></td>
+    {% if has.bs %}<td class="wrap bsdesc">{{ s.bs_description.text if s.bs_description else '' }}{% if s.bs_description and s.bs_description.plasticity_class and s.bs_description.plasticity_class != 'NP' %} ({{ s.bs_description.plasticity_class }}){% endif %}</td>{% endif %}
   </tr>
   {% endfor %}
   </tbody>
 </table>
 </div>
+<p class="meta">Gravel / sand / fines split at 4.75 mm and 0.075 mm (USCS). BS 5930 descriptions use 2 mm and 0.063 mm.</p>
+
+{% if has.compaction or has.cbr or has.strength %}
+<h2>Compaction, CBR and strength</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr>
+    <th>Sample</th><th class="text">Location</th><th>Depth (m)</th>
+    {% if has.compaction %}<th>MDD (Mg/m³)</th><th>OMC (%)</th>{% endif %}
+    {% if has.cbr %}<th>CBR (%)</th>{% endif %}
+    {% if has.strength %}<th>c<sub>u</sub> (kPa)</th><th class="text">Strength</th><th>c′ (kPa)</th><th>φ′ (°)</th>{% endif %}
+  </tr></thead>
+  <tbody>
+  {% for e in samples %}{% set s = e.s %}{% set c = s.compaction %}{% set eff = s.effective_strength %}
+  {% if c or s.cbr or s.triaxial %}
+  <tr>
+    <td>{{ s.sample_id }}</td><td class="text">{{ s.info.get('location', '') }}</td><td>{{ s.info.get('depth_m') | f(2) }}</td>
+    {% if has.compaction %}<td>{{ (c.max_dry_density if c else none) | f(3) }}</td><td>{{ (c.optimum_moisture if c else none) | f }}</td>{% endif %}
+    {% if has.cbr %}<td>{{ (s.cbr.cbr if s.cbr else none) | f }}</td>{% endif %}
+    {% if has.strength %}<td>{{ s.undrained_strength | f(0) }}</td><td class="text">{{ (s.bs_description.strength if s.bs_description and s.bs_description.strength else '') }}</td>
+      <td>{{ (eff.c_kPa if eff else none) | f }}</td><td>{{ (eff.phi_deg if eff else none) | f }}</td>{% endif %}
+  </tr>
+  {% endif %}
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
 {% endif %}
 
 {% if plasticity %}
@@ -126,8 +179,9 @@
     <span>{{ s.sample_id }}</span>
     {% if s.classification %}<span class="uscs">{{ s.classification.symbol }}</span><span>{{ s.classification.name }}</span>{% endif %}
   </h3>
+  {% if s.bs_description %}<div class="bsdesc">{{ s.bs_description.text }}</div>{% endif %}
   {% if s.info %}<div class="meta">
-    {% if s.info.get('location') %}{{ s.info.location }}{% endif %}{% if s.info.get('depth_m') is not none %} &middot; {{ s.info.depth_m | f(2) }} m{% endif %}{% if s.info.get('description') %} &middot; {{ s.info.description }}{% endif %}
+    {% if s.info.get('location') %}{{ s.info.location }}{% endif %}{% if s.info.get('depth_m') is not none %} &middot; {{ s.info.depth_m | f(2) }} m{% endif %}{% if s.info.get('description') %} &middot; Logged: {{ s.info.description }}{% endif %}
   </div>{% endif %}
 
   <div class="kv">
@@ -149,16 +203,29 @@
       <div><span>Max dry density{% if c.test_type %} ({{ c.test_type }}){% endif %}</span><b>{{ c.max_dry_density | f(3) }} Mg/m³</b></div>
       <div><span>Optimum moisture</span><b>{{ c.optimum_moisture | f }} %</b></div>
     {% endif %}
+    {% set d = s.bs_description %}
+    {% if d and d.plasticity_class and d.plasticity_class != 'NP' %}<div><span>BS plasticity class</span><b>{{ d.plasticity_class }}</b></div>{% endif %}
+    {% if d and d.consistency_index is not none %}<div><span>Consistency index I<sub>c</sub></span><b>{{ d.consistency_index | f(2) }}</b></div>{% endif %}
+    {% if s.cbr %}
+      {% for f in s.cbr.faces %}<div><span>CBR{% if f.face %} {{ f.face }}{% endif %} (at {{ f.governing }})</span><b>{{ f.cbr | f }} %</b></div>{% endfor %}
+      {% if s.cbr.faces | length > 1 %}<div><span>CBR mean</span><b>{{ s.cbr.cbr | f }} %</b></div>{% endif %}
+    {% endif %}
+    {% for t in s.triaxial %}
+      {% if t.cu_mean is not none %}<div><span>Undrained strength c<sub>u</sub> (UU)</span><b>{{ t.cu_mean | f(0) }} kPa</b></div>{% endif %}
+      {% if t.phi_deg is not none %}<div><span>{{ t.test_type }}: c{% if t.effective %}′{% endif %} / φ{% if t.effective %}′{% endif %}</span><b>{{ t.c_kPa | f }} kPa / {{ t.phi_deg | f }}°</b></div>{% endif %}
+    {% endfor %}
   </div>
 
   {% if s.errors %}<ul class="errors">{% for n in s.errors %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
   {% if s.notes %}<ul class="notes">{% for n in s.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
 
-  {% if e.charts %}
+  {% if e.charts or e.mohr %}
   <div class="charts">
     {% if e.charts.psd %}<img src="data:image/png;base64,{{ e.charts.psd }}" alt="Grading curve {{ s.sample_id }}">{% endif %}
     {% if e.charts.flow %}<img src="data:image/png;base64,{{ e.charts.flow }}" alt="Liquid limit flow curve {{ s.sample_id }}">{% endif %}
     {% if e.charts.compaction %}<img src="data:image/png;base64,{{ e.charts.compaction }}" alt="Compaction curve {{ s.sample_id }}">{% endif %}
+    {% if e.charts.cbr %}<img src="data:image/png;base64,{{ e.charts.cbr }}" alt="CBR force-penetration {{ s.sample_id }}">{% endif %}
+    {% for m in e.mohr %}<img src="data:image/png;base64,{{ m }}" alt="Mohr circles {{ s.sample_id }}">{% endfor %}
   </div>
   {% endif %}
 
@@ -175,9 +242,12 @@
 {% endif %}
 
 <footer>
-  Classification per USCS (ASTM D2487); organic soils are not identified. Liquid limit by Casagrande cup
-  (at 25 blows) or fall cone (at 20 mm penetration). Compaction MDD/OMC from a polynomial fit through the test points.
-  Results should be checked by a competent person before use.
+  {% if b.footer %}<p>{{ b.footer }}</p>{% else %}
+  <p>Classification per USCS (ASTM D2487); organic soils are not identified. BS 5930 descriptions are generated
+  from test results (fines taken at 0.075 mm where no 0.063 mm result is available) and should be read with the logged description. Liquid limit by Casagrande cup (25 blows) or
+  fall cone (20 mm). Compaction MDD/OMC from a polynomial fit through the test points. CBR at 2.5 mm and 5.0 mm
+  penetration, higher value reported. Results should be checked by a competent person before use.</p>{% endif %}
+  <p>{% if b.company %}{{ b.company }} &middot; {% endif %}{% if b.report_number %}Report {{ b.report_number }}{% if b.revision %} rev {{ b.revision }}{% endif %} &middot; {% endif %}Generated {{ generated }} with soillab {{ version }}</p>
 </footer>
 </main>
 </body>

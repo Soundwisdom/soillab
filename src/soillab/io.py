@@ -19,7 +19,7 @@ import pandas as pd
 
 from .moisture import moisture_content
 
-TABLES = ("samples", "moisture", "atterberg", "psd", "compaction", "field")
+TABLES = ("samples", "moisture", "atterberg", "psd", "compaction", "cbr", "triaxial", "field")
 
 # Moisture may be given directly (moisture_pct) or from masses.
 _MOISTURE_COLS = [
@@ -34,7 +34,9 @@ COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("sample_id", "Unique sample reference, e.g. BH1-1.0 (required)."),
         ("location", "Borehole / trial pit / chainage."),
         ("depth_m", "Sample depth, m."),
-        ("description", "Visual description."),
+        ("description", "Logged (visual) description."),
+        ("colour", "Colour, used in the BS 5930 description, e.g. brown, greyish brown."),
+        ("spt_n", "SPT N value, for the density term of coarse soils."),
     ],
     "moisture": [("sample_id", "Sample reference (required).")] + _MOISTURE_COLS,
     "atterberg": [
@@ -62,6 +64,22 @@ COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("specific_gravity", "Particle density / specific gravity for air-voids lines (default 2.65)."),
     ]
     + _MOISTURE_COLS,
+    "cbr": [
+        ("sample_id", "Sample reference (required)."),
+        ("face", "top or bottom (optional)."),
+        ("penetration_mm", "Plunger penetration, mm (required)."),
+        ("force_kn", "Force on plunger, kN (required)."),
+        ("moisture_pct", "Specimen moisture content, % (optional)."),
+        ("dry_density_mgm3", "Specimen dry density, Mg/m3 (optional)."),
+    ],
+    "triaxial": [
+        ("sample_id", "Sample reference (required)."),
+        ("test_type", "UU, CU or CD (required)."),
+        ("specimen", "Specimen number."),
+        ("cell_pressure_kpa", "Total cell pressure (minor principal stress) at failure, kPa (required)."),
+        ("deviator_stress_kpa", "Deviator stress at failure (sigma1 - sigma3), kPa (required)."),
+        ("pore_pressure_kpa", "CU/CD: pore pressure at failure incl. back pressure, kPa."),
+    ],
     "field": [
         ("test_id", "Field test reference (required)."),
         ("date", "Test date."),
@@ -84,6 +102,8 @@ REQUIRED = {
     "atterberg": ["sample_id", "test"],
     "psd": ["sample_id", "sieve_mm", "mass_retained_g"],
     "compaction": ["sample_id"],
+    "cbr": ["sample_id", "penetration_mm", "force_kn"],
+    "triaxial": ["sample_id", "test_type", "cell_pressure_kpa", "deviator_stress_kpa"],
     "field": ["test_id"],
 }
 
@@ -92,7 +112,8 @@ NUMERIC = {
     "sieve_mm", "mass_retained_g", "total_dry_mass_g", "mould_mass_g", "mould_soil_mass_g",
     "mould_volume_cm3", "bulk_density_mgm3", "specific_gravity", "wet_density_mgm3",
     "dry_density_mgm3", "mdd_mgm3", "omc_pct", "min_relative_compaction_pct",
-    "moisture_tolerance_pct", "depth_m",
+    "moisture_tolerance_pct", "depth_m", "spt_n", "force_kn", "cell_pressure_kpa",
+    "deviator_stress_kpa", "pore_pressure_kpa",
 }
 
 
