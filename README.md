@@ -35,8 +35,10 @@ src/core.js     calculation engine (no DOM); used by the page and the tests
 src/sample.js   example dataset (made up, for demonstration)
 src/seal.js     surface dressing design (GHA Surface Dressing Manual 2005)
 src/app.html    the page: layout, charts, specification library
-build.js        inlines core.js and sample.js into app.html to produce geolab.html
+build.js        builds geolab.html (single file) and dist/ (installable app)
 geolab.html     built single-file app; open it in a browser
+pwa/            installable-app files: manifest, service worker, install/update script, icons
+.github/workflows/pages.yml  tests, builds and publishes dist/ to GitHub Pages
 test/test.js    calculation checks against hand-worked values
 test/seal.test.js  surface dressing checks against the manual's worked examples
 ```
@@ -48,10 +50,27 @@ Requires Node.js 18 or later. There are no dependencies.
 ```
 node test/test.js        # prints ALL TESTS PASSED
 node test/seal.test.js   # prints SEAL TESTS PASSED
-node build.js        # writes geolab.html
+node build.js            # writes geolab.html and dist/
 ```
 
 Open `geolab.html` in any modern browser. Save each sample to the project on the Sample tab; the report covers every saved sample. Data is kept in that browser's local storage. Use **Copy sample data** and **Copy this specification** to move work between computers.
 
 ### Surface dressing chart readings
 Figures 5.1 (basic voids factor) and 5.2 (embedment allowance) are charts in the manual. GeoLab uses values read from them, and reproduces the manual's worked examples (cl. 6.6). The basic voids factor is rounded to 0.01, as in those examples. Each reading can be overridden on the page.
+
+## Install as an app (desktop and phone)
+
+GeoLab is a Progressive Web App. Once it is hosted, users install it from the browser. It gets its own icon and window, works offline, and updates itself.
+
+**Publish (one time).** Push this repository to GitHub, then in the repository open *Settings > Pages > Build and deployment* and set *Source* to **GitHub Actions**. Every push to `main` then runs the tests, builds `dist/` and publishes it at `https://<owner>.github.io/<repository>/` (for this repository, `https://soundwisdom.github.io/geolab/`).
+
+**Install.**
+- Android (Chrome): open the link, then tap **Install** on the GeoLab bar or *menu > Install app*.
+- iPhone and iPad (Safari): open the link, tap **Share**, then **Add to Home Screen**.
+- Windows and Mac (Chrome or Edge): open the link, then click **Install** on the GeoLab bar or the install icon in the address bar.
+
+**Updates.** When a new version is published, an open copy shows *A new version of GeoLab is ready* with a Reload button. Projects are kept.
+
+**Data.** Projects are stored on each device, in that browser's storage. The app asks the browser to keep this data, but uninstalling the app or clearing site data deletes it. Use *Copy project data* (Sample tab) to keep a backup or move a project to another device.
+
+To redraw the icons: `python3 pwa/make-icons.py` (needs Pillow).
