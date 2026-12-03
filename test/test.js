@@ -95,4 +95,19 @@ const ser = [40,42,38,41,39,15,14,16,13,15].map((v, i) => ({ x: 6000 + i * 100, 
 const us = G.uniformSections(ser, 3); assert.strictEqual(us.sections.length, 2); assert.strictEqual(us.sections[1].from, 6500);
 near(G.percentile([1,2,3,4,5], 10), 1.4, 1e-9, 'p10');
 assert.strictEqual(G.parseChainage('6+450'), 6450); assert.strictEqual(G.fmtChainage(6450), '6+450');
+// 14. Hydrometer
+near(G.waterViscosity(20), 1.002, 0.003, 'viscosity 20C'); near(G.waterViscosity(25), 0.890, 0.003, 'viscosity 25C');
+// BS: Gs 2.65, 50 g, Hr from calibration; D = 0.005531 sqrt(eta Hr / (1.65 t))
+const hb = G.analyseHydrometer({ type: 'BS', mass: 50, Gs: 2.65, sievePassing: 100, cm: 0.5, zero: 2, cal: { r1: 0, h1: 175, r2: 30, h2: 70 },
+  readings: [{ t: 1, R: 22, T: 20 }, { t: 60, R: 12, T: 20 }] });
+const hr1 = 175 - (22.5 * 105) / 30;
+near(hb.points[0].size, 0.005531 * Math.sqrt((G.waterViscosity(20) * hr1) / 1.65), 1e-9, 'BS D');
+near(hb.points[0].passing, ((100 * 2.65) / (50 * 1.65)) * 20, 1e-9, 'BS K'); // 64.2 %
+// ASTM 152H at 20 C, Gs 2.65: K constant ≈ 0.01365 (D422 table)
+const ha = G.analyseHydrometer({ type: 'ASTM', mass: 50, Gs: 2.65, cm: 1, zero: 6, readings: [{ t: 2, R: 46, T: 20 }, { t: 30, R: 30, T: 20 }] });
+near(ha.points[0].size, 0.0136 * Math.sqrt((16.29 - 0.1641 * 47) / 2), 0.0001, '152H D');
+near(ha.points[0].passing, 80, 1e-9, '152H P'); // (46-6)*1*100/50
+// combined curve: D10 and clay fraction now available
+const grf = G.analyseGrading({ set: 'BS', totalDry: 1000, rows: [{ size: 2, retained: 0 }, { size: 0.063, retained: 600 }], fine: [{ size: 0.02, passing: 30 }, { size: 0.002, passing: 12 }, { size: 0.001, passing: 8 }] });
+near(grf.fractions.clay, 12, 1e-9, 'clay'); near(grf.fractions.silt, 28, 1e-9, 'silt'); assert.ok(grf.D.D10 > 0.001 && grf.D.D10 < 0.002);
 console.log('ALL TESTS PASSED');

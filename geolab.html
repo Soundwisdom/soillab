@@ -474,8 +474,15 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
       cum += r.retained || 0;
       out.rows.push({ size: r.size, retained: r.retained, cumRetained: cum, passing: Math.max(0, ((M - cum) / M) * 100) });
     });
+    // hydrometer points below the smallest sieve extend the curve (input.fine = [{size, passing}])
+    const last = out.rows.length ? out.rows[out.rows.length - 1] : null;
+    if (last && Array.isArray(input.fine)) {
+      input.fine.filter((p) => p.size > 0 && p.size < last.size && p.passing !== null).sort((a, b) => b.size - a.size)
+        .forEach((p) => out.rows.push({ size: p.size, retained: null, cumRetained: null, passing: Math.max(0, Math.min(last.passing, p.passing)), hydro: true }));
+      out.hasFine = out.rows.some((r) => r.hydro);
+    }
     if (cum > M + 0.5) warnings.push(`Masses retained add up to ${cum.toFixed(1)} g, more than the total dry mass (${M} g). Check the entries.`);
-    for (let i = 1; i < out.rows.length; i++) if (out.rows[i].passing > out.rows[i - 1].passing + 1e-9) warnings.push('Percentage passing increases at a smaller sieve. Check the masses.');
+    for (let i = 1; i < out.rows.length; i++) if (!out.rows[i].hydro && out.rows[i].passing > out.rows[i - 1].passing + 1e-9) warnings.push('Percentage passing increases at a smaller sieve. Check the masses.');
     out.ok = out.rows.length >= 2;
     out.passingAt = (d) => passingAt(out.rows, d);
     out.sizeAt = (p) => sizeAtPassing(out.rows, p);
@@ -488,6 +495,11 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
       sand: pg !== null && pf !== null ? pg - pf : null,
       fines: pf,
     };
+    if (out.hasFine) {
+      const pclay = P(0.002);
+      out.fractions.clay = pclay;
+      out.fractions.silt = pf !== null && pclay !== null ? pf - pclay : null;
+    }
     const D10 = sizeAtPassing(out.rows, 10), D30 = sizeAtPassing(out.rows, 30), D60 = sizeAtPassing(out.rows, 60);
     out.D = { D10, D30, D60 };
     out.Cu = D10 && D60 ? D60 / D10 : null;
@@ -679,6 +691,55 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
     return rows;
   }
 
+
+
+  // ---------- Hydrometer (sedimentation) ----------
+  // dynamic viscosity of water, mPa·s (Vogel equation; 1.002 at 20 °C)
+  const waterViscosity = (T) => 0.02939 * Math.exp(507.88 / (T + 273.15 - 149.3));
+  const HYDROMETER_TYPES = {
+    BS: { label: 'BS 1377-2 cl. 9.5 (density hydrometer, reading = (ρ − 1) × 1000)' },
+    ASTM: { label: 'ASTM D7928 / D422 (152H hydrometer, reading in g/L)' },
+  };
+  /* h: { type, mass (g dry), Gs, sievePassing (% of the whole sample finer than the sieve the specimen came from),
+          cm (meniscus correction), zero (dispersant/control reading), cal: {r1,h1,r2,h2} effective depth (mm) at two readings (BS),
+          readings: [{t (min), R, T (°C), zero (optional, at that temperature)}] } */
+  function analyseHydrometer(h) {
+    const warnings = [], out = { points: [], warnings, ok: false };
+    const m = num(h.mass), Gs = num(h.Gs), p = num(h.sievePassing) ?? 100, cm = num(h.cm) ?? 0, z0 = num(h.zero) ?? 0;
+    if (!m || m <= 0) { warnings.push('Enter the dry mass of the hydrometer specimen.'); return out; }
+    if (!Gs || Gs <= 1) { warnings.push('Enter the particle density (Gs).'); return out; }
+    const astm = h.type === 'ASTM';
+    let depth;
+    if (astm) depth = (R) => 10 * (16.29 - 0.1641 * R); // mm, 152H standard dimensions (D422 Table 2)
+    else {
+      const c = h.cal || {}, r1 = num(c.r1), h1 = num(c.h1), r2 = num(c.r2), h2 = num(c.h2);
+      if ([r1, h1, r2, h2].some((v) => v === null) || r1 === r2) { warnings.push('Enter the hydrometer calibration: effective depth at two readings.'); return out; }
+      depth = (R) => h1 + ((R - r1) * (h2 - h1)) / (r2 - r1);
+    }
+    (h.readings || []).forEach((r, i) => {
+      const t = num(r.t), R = num(r.R);
+      if (t === null || R === null || t <= 0) return;
+      const T = num(r.T) ?? 20, z = num(r.zero) ?? z0, eta = waterViscosity(T);
+      const Hr = depth(R + cm); // effective depth uses the reading corrected for the meniscus
+      if (!(Hr > 0)) { warnings.push(`Reading at ${t} min gives a negative effective depth. Check the calibration.`); return; }
+      let size, passing;
+      if (astm) {
+        size = Math.sqrt((30 * (eta / 100) * (Hr / 10)) / (980 * (Gs - 1) * t)); // mm
+        const a = (1.65 * Gs) / ((Gs - 1) * 2.65);
+        passing = ((R - z) * a * 100) / m;
+      } else {
+        size = 0.005531 * Math.sqrt((eta * Hr) / ((Gs - 1) * t)); // BS 1377-2 eq. 22, mm
+        passing = ((100 * Gs) / (m * (Gs - 1))) * (R - z);
+      }
+      const total = (passing * p) / 100;
+      out.points.push({ i: i + 1, t, R, T, eta, Hr, size, passingSpec: passing, passing: total });
+    });
+    out.points.sort((a, b) => b.size - a.size);
+    for (let i = 1; i < out.points.length; i++) if (out.points[i].passing > out.points[i - 1].passing + 0.5) { warnings.push(`Percentage finer rises at ${out.points[i].t} min. Check that reading and its temperature.`); break; }
+    if (out.points.some((q) => q.passingSpec > 100.5)) warnings.push('Percentage finer exceeds 100% of the specimen. Check the mass, zero reading or calibration.');
+    out.ok = out.points.length >= 2;
+    return out;
+  }
 
   // ---------- DCP (TRL 8 kg / 575 mm, 60° cone; ASTM D6951) ----------
   /* In-situ CBR from penetration rate DN (mm/blow). Empirical correlations, 60° cone. */
@@ -895,6 +956,7 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
     COMPACTION_METHODS, CBR_METHODS, moistureFromTin, bulkDensity, dryDensity, airVoidsDensity,
     polyfit, polyval, analyseCompaction, originCorrection, analyseCbrFace, analyseCbrSpecimen,
     cbrAtCompaction, checkCompliance, fieldCompaction, fieldLots, interp,
+    waterViscosity, HYDROMETER_TYPES, analyseHydrometer,
     DCP_CORRELATIONS, dcpCbr, dcpProfile, blowsAtDepth, dcpLayers, analyseDcp, percentile, uniformSections, parseChainage, fmtChainage,
     SIEVE_SETS, LIMIT_METHODS, analyseGrading, passingAt, sizeAtPassing, analyseLimits, aLine, fineGroup, classifyUSCS, classifyAASHTO, bsPlasticity, checkEnvelope,
   };
@@ -1021,6 +1083,9 @@ const EXAMPLE_FIELD = [
   { id: 'FD-03', location: 'ch. 6+500, CL', layer: '8', bulk: '2.24', w: '7.9' },
   { id: 'FD-04', location: 'ch. 6+600, CL', layer: '8', bulk: '2.23', w: '8.1' },
 ];
+const HYD_TIMES = [0.5, 1, 2, 4, 8, 15, 30, 60, 120, 240, 480, 1440];
+const blankHyd = () => ({ on: false, type: 'BS', mass: '50', Gs: '', sievePassing: '', cm: '0.5', zero: '', cal: { r1: '', h1: '', r2: '', h2: '' }, readings: HYD_TIMES.map((t) => ({ t: String(t), R: '', T: '', zero: '' })) });
+const EXAMPLE_HYD = {"type":"BS","mass":"50","Gs":"2.72","sievePassing":"","cm":"0.5","zero":"2.5","cal":{"r1":"0","h1":"175","r2":"30","h2":"70"},"readings":[{"t":"0.5","R":"14.5","T":"26"},{"t":"1","R":"13.5","T":"26"},{"t":"2","R":"12.5","T":"26"},{"t":"4","R":"11.5","T":"26"},{"t":"8","R":"11.0","T":"26.5"},{"t":"15","R":"10.5","T":"26.5"},{"t":"30","R":"9.5","T":"27"},{"t":"60","R":"9.0","T":"27"},{"t":"120","R":"8.5","T":"27.5"},{"t":"240","R":"8.0","T":"27.5"},{"t":"480","R":"7.5","T":"27"},{"t":"1440","R":"6.5","T":"25.5"}],"on":true};
 const DCP_BANDS = () => [{ name: 'Base', to: '150', minCbr: '80' }, { name: 'Subbase', to: '300', minCbr: '60' }, { name: 'Subgrade', to: '800', minCbr: '15' }];
 const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [{"id":"DCP-01","chainage":"6+000","offset":"LHS","zero":"98","readings":[{"blows":"0","reading":"98"},{"blows":"5","reading":"109"},{"blows":"10","reading":"119"},{"blows":"15","reading":"130"},{"blows":"20","reading":"140"},{"blows":"25","reading":"151"},{"blows":"30","reading":"162"},{"blows":"35","reading":"172"},{"blows":"40","reading":"183"},{"blows":"45","reading":"193"},{"blows":"50","reading":"204"},{"blows":"55","reading":"214"},{"blows":"60","reading":"224"},{"blows":"65","reading":"235"},{"blows":"70","reading":"246"},{"blows":"75","reading":"264"},{"blows":"80","reading":"286"},{"blows":"85","reading":"306"},{"blows":"90","reading":"326"},{"blows":"95","reading":"348"},{"blows":"100","reading":"368"},{"blows":"105","reading":"389"},{"blows":"110","reading":"423"},{"blows":"112","reading":"445"},{"blows":"114","reading":"465"},{"blows":"116","reading":"487"},{"blows":"118","reading":"509"},{"blows":"120","reading":"530"},{"blows":"122","reading":"552"},{"blows":"124","reading":"574"},{"blows":"126","reading":"594"},{"blows":"128","reading":"616"},{"blows":"130","reading":"637"},{"blows":"132","reading":"659"},{"blows":"134","reading":"679"},{"blows":"136","reading":"701"},{"blows":"138","reading":"722"},{"blows":"140","reading":"743"},{"blows":"142","reading":"766"},{"blows":"144","reading":"789"},{"blows":"146","reading":"811"},{"blows":"148","reading":"832"},{"blows":"150","reading":"854"},{"blows":"152","reading":"875"},{"blows":"154","reading":"897"},{"blows":"156","reading":"919"}]},{"id":"DCP-02","chainage":"6+100","offset":"CL","zero":"99","readings":[{"blows":"0","reading":"99"},{"blows":"5","reading":"112"},{"blows":"10","reading":"124"},{"blows":"15","reading":"137"},{"blows":"20","reading":"149"},{"blows":"25","reading":"161"},{"blows":"30","reading":"173"},{"blows":"35","reading":"185"},{"blows":"40","reading":"198"},{"blows":"45","reading":"211"},{"blows":"50","reading":"223"},{"blows":"55","reading":"235"},{"blows":"60","reading":"247"},{"blows":"65","reading":"265"},{"blows":"70","reading":"284"},{"blows":"75","reading":"303"},{"blows":"80","reading":"321"},{"blows":"85","reading":"340"},{"blows":"90","reading":"358"},{"blows":"95","reading":"378"},{"blows":"100","reading":"397"},{"blows":"105","reading":"448"},{"blows":"107","reading":"473"},{"blows":"109","reading":"497"},{"blows":"111","reading":"522"},{"blows":"113","reading":"546"},{"blows":"115","reading":"571"},{"blows":"117","reading":"595"},{"blows":"119","reading":"618"},{"blows":"121","reading":"642"},{"blows":"123","reading":"667"},{"blows":"125","reading":"691"},{"blows":"127","reading":"715"},{"blows":"129","reading":"738"},{"blows":"131","reading":"763"},{"blows":"133","reading":"787"},{"blows":"135","reading":"811"},{"blows":"137","reading":"835"},{"blows":"139","reading":"859"},{"blows":"141","reading":"882"},{"blows":"143","reading":"906"},{"blows":"145","reading":"929"}]},{"id":"DCP-03","chainage":"6+200","offset":"RHS","zero":"103","readings":[{"blows":"0","reading":"103"},{"blows":"5","reading":"115"},{"blows":"10","reading":"128"},{"blows":"15","reading":"140"},{"blows":"20","reading":"153"},{"blows":"25","reading":"165"},{"blows":"30","reading":"178"},{"blows":"35","reading":"190"},{"blows":"40","reading":"203"},{"blows":"45","reading":"215"},{"blows":"50","reading":"228"},{"blows":"55","reading":"241"},{"blows":"60","reading":"254"},{"blows":"65","reading":"273"},{"blows":"70","reading":"292"},{"blows":"75","reading":"311"},{"blows":"80","reading":"329"},{"blows":"85","reading":"348"},{"blows":"90","reading":"367"},{"blows":"95","reading":"387"},{"blows":"100","reading":"406"},{"blows":"102","reading":"429"},{"blows":"104","reading":"453"},{"blows":"106","reading":"474"},{"blows":"108","reading":"497"},{"blows":"110","reading":"519"},{"blows":"112","reading":"542"},{"blows":"114","reading":"564"},{"blows":"116","reading":"589"},{"blows":"118","reading":"612"},{"blows":"120","reading":"635"},{"blows":"122","reading":"659"},{"blows":"124","reading":"683"},{"blows":"126","reading":"706"},{"blows":"128","reading":"728"},{"blows":"130","reading":"752"},{"blows":"132","reading":"775"},{"blows":"134","reading":"800"},{"blows":"136","reading":"823"},{"blows":"138","reading":"845"},{"blows":"140","reading":"870"},{"blows":"142","reading":"894"},{"blows":"144","reading":"919"}]},{"id":"DCP-04","chainage":"6+300","offset":"LHS","zero":"102","readings":[{"blows":"0","reading":"102"},{"blows":"5","reading":"114"},{"blows":"10","reading":"127"},{"blows":"15","reading":"139"},{"blows":"20","reading":"153"},{"blows":"25","reading":"165"},{"blows":"30","reading":"178"},{"blows":"35","reading":"190"},{"blows":"40","reading":"203"},{"blows":"45","reading":"215"},{"blows":"50","reading":"228"},{"blows":"55","reading":"240"},{"blows":"60","reading":"252"},{"blows":"65","reading":"272"},{"blows":"70","reading":"292"},{"blows":"75","reading":"312"},{"blows":"80","reading":"333"},{"blows":"85","reading":"354"},{"blows":"90","reading":"374"},{"blows":"95","reading":"394"},{"blows":"100","reading":"441"},{"blows":"102","reading":"466"},{"blows":"104","reading":"491"},{"blows":"106","reading":"516"},{"blows":"108","reading":"541"},{"blows":"110","reading":"566"},{"blows":"112","reading":"592"},{"blows":"114","reading":"618"},{"blows":"116","reading":"642"},{"blows":"118","reading":"667"},{"blows":"120","reading":"692"},{"blows":"122","reading":"718"},{"blows":"124","reading":"743"},{"blows":"126","reading":"769"},{"blows":"128","reading":"793"},{"blows":"130","reading":"817"},{"blows":"132","reading":"841"},{"blows":"134","reading":"867"},{"blows":"136","reading":"891"},{"blows":"138","reading":"916"}]},{"id":"DCP-05","chainage":"6+400","offset":"CL","zero":"97","readings":[{"blows":"0","reading":"97"},{"blows":"5","reading":"109"},{"blows":"10","reading":"120"},{"blows":"15","reading":"132"},{"blows":"20","reading":"143"},{"blows":"25","reading":"155"},{"blows":"30","reading":"166"},{"blows":"35","reading":"178"},{"blows":"40","reading":"190"},{"blows":"45","reading":"201"},{"blows":"50","reading":"213"},{"blows":"55","reading":"224"},{"blows":"60","reading":"236"},{"blows":"65","reading":"248"},{"blows":"70","reading":"267"},{"blows":"75","reading":"285"},{"blows":"80","reading":"304"},{"blows":"85","reading":"323"},{"blows":"90","reading":"342"},{"blows":"95","reading":"361"},{"blows":"100","reading":"380"},{"blows":"105","reading":"398"},{"blows":"107","reading":"439"},{"blows":"109","reading":"482"},{"blows":"111","reading":"523"},{"blows":"113","reading":"567"},{"blows":"115","reading":"612"},{"blows":"117","reading":"653"},{"blows":"119","reading":"696"},{"blows":"121","reading":"739"},{"blows":"123","reading":"783"},{"blows":"125","reading":"827"},{"blows":"127","reading":"871"},{"blows":"129","reading":"916"}]},{"id":"DCP-06","chainage":"6+500","offset":"RHS","zero":"102","readings":[{"blows":"0","reading":"102"},{"blows":"5","reading":"113"},{"blows":"10","reading":"125"},{"blows":"15","reading":"135"},{"blows":"20","reading":"147"},{"blows":"25","reading":"158"},{"blows":"30","reading":"169"},{"blows":"35","reading":"180"},{"blows":"40","reading":"191"},{"blows":"45","reading":"202"},{"blows":"50","reading":"212"},{"blows":"55","reading":"224"},{"blows":"60","reading":"235"},{"blows":"65","reading":"245"},{"blows":"70","reading":"260"},{"blows":"75","reading":"282"},{"blows":"80","reading":"302"},{"blows":"85","reading":"322"},{"blows":"90","reading":"343"},{"blows":"95","reading":"364"},{"blows":"100","reading":"384"},{"blows":"105","reading":"406"},{"blows":"107","reading":"454"},{"blows":"109","reading":"504"},{"blows":"111","reading":"555"},{"blows":"113","reading":"605"},{"blows":"115","reading":"655"},{"blows":"117","reading":"702"},{"blows":"119","reading":"750"},{"blows":"121","reading":"799"},{"blows":"123","reading":"846"},{"blows":"125","reading":"894"},{"blows":"127","reading":"942"}]},{"id":"DCP-07","chainage":"6+600","offset":"LHS","zero":"100","readings":[{"blows":"0","reading":"100"},{"blows":"5","reading":"111"},{"blows":"10","reading":"121"},{"blows":"15","reading":"132"},{"blows":"20","reading":"142"},{"blows":"25","reading":"153"},{"blows":"30","reading":"163"},{"blows":"35","reading":"174"},{"blows":"40","reading":"185"},{"blows":"45","reading":"195"},{"blows":"50","reading":"205"},{"blows":"55","reading":"216"},{"blows":"60","reading":"226"},{"blows":"65","reading":"237"},{"blows":"70","reading":"247"},{"blows":"75","reading":"267"},{"blows":"80","reading":"294"},{"blows":"85","reading":"320"},{"blows":"90","reading":"346"},{"blows":"95","reading":"371"},{"blows":"100","reading":"397"},{"blows":"105","reading":"497"},{"blows":"107","reading":"547"},{"blows":"109","reading":"592"},{"blows":"111","reading":"642"},{"blows":"113","reading":"689"},{"blows":"115","reading":"736"},{"blows":"117","reading":"785"},{"blows":"119","reading":"831"},{"blows":"121","reading":"876"},{"blows":"123","reading":"926"}]},{"id":"DCP-08","chainage":"6+700","offset":"CL","zero":"102","readings":[{"blows":"0","reading":"102"},{"blows":"5","reading":"115"},{"blows":"10","reading":"128"},{"blows":"15","reading":"140"},{"blows":"20","reading":"153"},{"blows":"25","reading":"165"},{"blows":"30","reading":"177"},{"blows":"35","reading":"190"},{"blows":"40","reading":"202"},{"blows":"45","reading":"215"},{"blows":"50","reading":"227"},{"blows":"55","reading":"240"},{"blows":"60","reading":"253"},{"blows":"65","reading":"273"},{"blows":"70","reading":"294"},{"blows":"75","reading":"316"},{"blows":"80","reading":"337"},{"blows":"85","reading":"358"},{"blows":"90","reading":"379"},{"blows":"95","reading":"399"},{"blows":"100","reading":"496"},{"blows":"102","reading":"546"},{"blows":"104","reading":"592"},{"blows":"106","reading":"639"},{"blows":"108","reading":"690"},{"blows":"110","reading":"740"},{"blows":"112","reading":"792"},{"blows":"114","reading":"840"},{"blows":"116","reading":"891"},{"blows":"118","reading":"940"}]}] };
 const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
@@ -1035,6 +1100,7 @@ function freshState() {
   s.lib = loadLib();
   s.field = clone(EXAMPLE_FIELD);
   s.dcp = clone(EXAMPLE_DCP);
+  s.hyd = clone(EXAMPLE_HYD);
   s.job = { 'gha-nat': ['Subgrade, top 300 mm below formation', 'Subbase G60', 'Base G80'] };
   s.cbr.loadUnit = 'kN'; s.cbr.ringFactor = 0.0222;
   s.ui = { tab: 'grading', specimen: 0, envLayer: '' };
@@ -1052,6 +1118,7 @@ S.ui = S.ui || { tab: 'compaction', specimen: 0 };
 S.lib = loadLib(); delete S.criteria; delete S.index; S.field = S.field || []; S.job = S.job || {};
 if (!S.grading) S.grading = S.isExample ? clone(window.GEO_SAMPLE.grading) : blankGrading('BS');
 if (!S.limits) S.limits = S.isExample ? clone(window.GEO_SAMPLE.limits) : blankLimits();
+if (!S.hyd) S.hyd = S.isExample ? clone(EXAMPLE_HYD) : blankHyd();
 if (!S.dcp) S.dcp = S.isExample ? clone(EXAMPLE_DCP) : blankDcp();
 S.lib.specs = S.lib.specs.filter((x) => x.id !== 'gha');
 GHA_SPECS.forEach((g, k) => {
@@ -1090,7 +1157,10 @@ function compute() {
   const toKn = (v) => (v === '' || v === null || v === undefined || isNaN(+v) ? null : +v * factor);
   const specs = S.cbr.specimens.map((sp) => G.analyseCbrSpecimen(
     { ...sp, readings: sp.readings.map((r) => ({ pen: r.pen, top: toKn(r.top), bottom: toKn(r.bottom) })) }, S.cbr.method, comp.mdd));
-  const gr = G.analyseGrading(S.grading);
+  const gr0 = G.analyseGrading(S.grading);
+  const hydPass = nn(S.hyd.sievePassing) ?? (gr0.ok ? gr0.passingAt(2) : null);
+  const hyd = S.hyd.on ? G.analyseHydrometer({ ...S.hyd, Gs: nn(S.hyd.Gs) ?? nn(S.compaction.Gs), sievePassing: hydPass ?? 100 }) : null;
+  const gr = hyd && hyd.ok ? G.analyseGrading({ ...S.grading, fine: hyd.points }) : gr0;
   const lim = G.analyseLimits(S.limits);
   const p425 = gr.ok ? gr.key.p425 : null;
   const PM = lim.PI !== null && p425 !== null ? Math.round(lim.PI * p425) : null;
@@ -1101,7 +1171,7 @@ function compute() {
   const comply = complyAll.filter((r) => inJob(r.idx));
   const field = G.fieldCompaction(S.field, comp.mdd, layers());
   const dcp = computeDcp();
-  R = { comp, specs, comply, field, lots: G.fieldLots(field, layers()), gr, lim, PM, Sp, PI: lim.PI, ...dcp,
+  R = { hyd, hydPass, comp, specs, comply, field, lots: G.fieldLots(field, layers()), gr, lim, PM, Sp, PI: lim.PI, ...dcp,
     uscs: G.classifyUSCS(gr, lim), aashto: G.classifyAASHTO(gr, lim), bs: G.bsPlasticity(lim) };
 }
 
@@ -1244,15 +1314,16 @@ const passCell = (k) => k.nolimit ? '<span class="unit">limit not set</span>' : 
 const LOG = Math.log10;
 function gradingChart(gr, small) {
   if (!gr.ok) return '<p class="sub">Enter the total mass and masses retained to draw the grading curve.</p>';
-  const F = frame({ x: [-2, 2], y: [0, 100], xl: 'Particle size (mm, log scale)', yl: 'Percentage passing (%)', w: small ? 520 : 600, h: small ? 290 : 340,
-    xTicks: [[-2, '0.01'], [-1, '0.1'], [0, '1'], [1, '10'], [2, '100']], xGrid: true, yd: 0 });
+  const x0 = gr.hasFine ? -3 : -2;
+  const F = frame({ x: [x0, 2], y: [0, 100], xl: 'Particle size (mm, log scale)', yl: 'Percentage passing (%)', w: small ? 520 : 600, h: small ? 290 : 340,
+    xTicks: [[-3, '0.001'], [-2, '0.01'], [-1, '0.1'], [0, '1'], [1, '10'], [2, '100']].filter((t) => t[0] >= x0), xGrid: true, yd: 0 });
   let s = F.open('Particle size distribution curve');
   // minor log gridlines
-  for (let dec = -2; dec < 2; dec++) [2, 5].forEach((m) => { const x = F.X(dec + LOG(m)); s += `<line x1="${x}" x2="${x}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--grid)" stroke-dasharray="2 3"/>`; });
+  for (let dec = x0; dec < 2; dec++) [2, 5].forEach((m) => { const x = F.X(dec + LOG(m)); s += `<line x1="${x}" x2="${x}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--grid)" stroke-dasharray="2 3"/>`; });
   // fraction boundaries
   const b = G.SIEVE_SETS[S.grading.set].bounds;
-  [b.fines, b.gravel, b.cobble].forEach((d) => { s += `<line x1="${F.X(LOG(d))}" x2="${F.X(LOG(d))}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--line-strong)"/>`; });
-  const zones = [['FINES', -2, LOG(b.fines)], ['SAND', LOG(b.fines), LOG(b.gravel)], ['GRAVEL', LOG(b.gravel), LOG(b.cobble)]];
+  [...(gr.hasFine ? [0.002] : []), b.fines, b.gravel, b.cobble].forEach((d) => { s += `<line x1="${F.X(LOG(d))}" x2="${F.X(LOG(d))}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--line-strong)"/>`; });
+  const zones = [...(gr.hasFine ? [['CLAY', -3, LOG(0.002)], ['SILT', LOG(0.002), LOG(b.fines)]] : [['FINES', -2, LOG(b.fines)]]), ['SAND', LOG(b.fines), LOG(b.gravel)], ['GRAVEL', LOG(b.gravel), LOG(b.cobble)]];
   zones.forEach(([t, a, c]) => { s += `<text x="${(F.X(a) + F.X(c)) / 2}" y="${F.m.t + 12}" text-anchor="middle" style="font-size:10px;letter-spacing:.08em">${t}</text>`; });
   // envelope
   const L = layers()[S.ui.envLayer];
@@ -1262,14 +1333,16 @@ function gradingChart(gr, small) {
     s += `<path d="${path(up.concat(lo))}Z" fill="var(--accent)" fill-opacity="0.12" stroke="none" clip-path="url(#${F.clipId})"/>`;
     s += `<path d="${path(up)}" fill="none" stroke="var(--accent)" stroke-width="1.25" stroke-dasharray="5 3"/><path d="${path(lo)}" fill="none" stroke="var(--accent)" stroke-width="1.25" stroke-dasharray="5 3"/>`;
   }
-  const pts = gr.rows.filter((r) => r.size >= 0.01 && r.size <= 100);
+  const pts = gr.rows.filter((r) => r.size >= Math.pow(10, x0) && r.size <= 100);
   s += `<path d="${path(pts.map((r) => [F.X(LOG(r.size)), F.Y(r.passing)]))}" fill="none" stroke="var(--s1)" stroke-width="2"/>`;
-  pts.forEach((r) => { s += dot(F.X(LOG(r.size)), F.Y(r.passing), 'var(--s1)', `<b>${f(r.passing, 1)}</b>% passing ${r.size} mm`, 3.5); });
+  pts.forEach((r) => { s += r.hydro
+    ? `<circle cx="${F.X(LOG(r.size))}" cy="${F.Y(r.passing)}" r="3.5" fill="var(--surface)" stroke="var(--s1)" stroke-width="1.75"/><circle cx="${F.X(LOG(r.size))}" cy="${F.Y(r.passing)}" r="10" fill="transparent" tabindex="0" data-tip="${esc(`Hydrometer: <b>${f(r.passing, 1)}</b>% finer than ${f(r.size, 4)} mm`)}"/>`
+    : dot(F.X(LOG(r.size)), F.Y(r.passing), 'var(--s1)', `<b>${f(r.passing, 1)}</b>% passing ${r.size} mm`, 3.5); });
   return s + F.close;
 }
 function envLegend() {
   const L = layers()[S.ui.envLayer];
-  return `<div class="legend"><span><i class="dot" style="background:var(--s1)"></i>Sample</span>${L && (L.envelope || []).length >= 2 ? `<span><i class="dash" style="border-color:var(--accent)"></i>${esc(L.layer)} envelope</span>` : ''}</div>`;
+  return `<div class="legend"><span><i class="dot" style="background:var(--s1)"></i>Sieves</span>${R.gr.hasFine ? '<span><i class="dot" style="background:var(--surface);box-shadow:inset 0 0 0 2px var(--s1)"></i>Hydrometer</span>' : ''}${L && (L.envelope || []).length >= 2 ? `<span><i class="dash" style="border-color:var(--accent)"></i>${esc(L.layer)} envelope</span>` : ''}</div>`;
 }
 function envSelect() {
   const opts = layers().map((L, k) => inJob(k) && (L.envelope || []).length >= 2 ? `<option value="${k}" ${String(S.ui.envLayer) === String(k) ? 'selected' : ''}>${esc(L.layer)}</option>` : '').join('');
@@ -1340,15 +1413,58 @@ function renderGrading() {
     </div>
     <div class="sheet"><h2>Result</h2><p class="sub">Fraction boundaries follow the ${g.set === 'BS' ? 'BS 5930' : 'ASTM D2487'} sizes for the sieve set chosen.</p><div id="gradOut">${gradOut()}</div></div>
   </div>
+  ${hydSheet()}
   <div class="sheet"><h2>Classification</h2><p class="sub">From this grading and the Atterberg limits. Organic soils are not identified, so confirm against the field description.</p><div id="classOut">${classCard()}</div></div>
   </section>`;
 }
+function hydSheet() {
+  const H = S.hyd;
+  if (!H.on) return `<div class="sheet"><h2>Hydrometer analysis</h2><p class="sub">Sedimentation test for the silt and clay sizes finer than the smallest sieve. Add it when the fines content matters, for example for clayey or silty soils.</p>
+    <label class="check"><input type="checkbox" data-act="hydon"> Hydrometer test done on this sample</label></div>`;
+  const astm = H.type === 'ASTM';
+  const rows = H.readings.map((r, k) => `<tr><td>${cell(`hyd.readings.${k}.t`)}</td><td>${cell(`hyd.readings.${k}.R`)}</td><td>${cell(`hyd.readings.${k}.T`)}</td><td>${cell(`hyd.readings.${k}.zero`)}</td>
+    <td class="calc" id="hh${k}">—</td><td class="calc" id="hd${k}">—</td><td class="calc" id="hp${k}">—</td><td><button class="rowx" data-act="delhyd" data-i="${k}" aria-label="Remove reading">×</button></td></tr>`).join('');
+  return `<div class="sheet"><h2>Hydrometer analysis</h2><p class="sub">${astm ? 'ASTM D7928 with the 152H hydrometer. Effective depth uses the standard 152H dimensions. The zero reading is the control cylinder reading (composite correction).' : 'BS 1377-2 clause 9.5. Effective depth comes from your hydrometer calibration. The zero reading is taken in the dispersant solution at the upper meniscus.'} Particle diameter uses Stokes' law with water viscosity at each reading's temperature.</p>
+    <div class="fields" style="margin-bottom:14px">
+      <div class="field wide"><label for="f-hydtype">Method</label><select id="f-hydtype" data-act="hydtype">${Object.entries(G.HYDROMETER_TYPES).map(([k, v]) => `<option value="${k}" ${k === H.type ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>
+      ${field('Specimen dry mass', 'hyd.mass', { num: 1, unit: 'g' })}
+      ${field('Particle density Gs', 'hyd.Gs', { num: 1, ph: `${S.compaction.Gs} (compaction)` })}
+      ${field('Whole sample passing 2 mm', 'hyd.sievePassing', { num: 1, unit: '%', ph: R.hydPass == null ? '' : `${f(R.hydPass, 1)} (sieves)` })}
+      ${field('Meniscus correction', 'hyd.cm', { num: 1 })}
+      ${field('Zero reading', 'hyd.zero', { num: 1 })}
+    </div>
+    ${astm ? '' : `<p class="sub" style="margin:0 0 6px"><b>Calibration:</b> effective depth H<sub>R</sub> at two readings, from the hydrometer's calibration sheet.</p>
+      <div class="fields" style="margin-bottom:14px">${field('Reading 1', 'hyd.cal.r1', { num: 1 })}${field('Depth at reading 1', 'hyd.cal.h1', { num: 1, unit: 'mm' })}${field('Reading 2', 'hyd.cal.r2', { num: 1 })}${field('Depth at reading 2', 'hyd.cal.h2', { num: 1, unit: 'mm' })}</div>`}
+    <div id="hydOut">${hydOut()}</div>
+    <div>
+      <div class="tbl-wrap"><table><thead><tr><th>Time (min)</th><th>Reading</th><th>Temp. (°C)</th><th>Zero at temp.</th><th class="calc">H<sub>R</sub> (mm)</th><th class="calc">D (mm)</th><th class="calc">Finer (% of sample)</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="btns"><button class="btn" data-act="addhyd">Add reading</button><button class="btn" data-act="hydoff">Remove hydrometer test</button></div>
+      <p class="sub">Leave "Zero at temp." blank to use the single zero reading above. Readings are entered as read, at the upper meniscus.</p>
+    </div>
+  </div>`;
+}
+function hydOut() {
+  const h = R.hyd; if (!h) return '';
+  const fr = R.gr.fractions || {};
+  return `<div class="results">
+      <div class="result key"><span class="lbl">Silt</span><span class="v">${f(fr.silt, 0)}<small>%</small></span><span class="s">0.002 – ${G.SIEVE_SETS[S.grading.set].bounds.fines} mm</span></div>
+      <div class="result key"><span class="lbl">Clay</span><span class="v">${f(fr.clay, 0)}<small>%</small></span><span class="s">finer than 0.002 mm</span></div>
+      <div class="result"><span class="lbl">Activity</span><span class="v">${R.lim.PI != null && fr.clay ? f(R.lim.PI / fr.clay, 2) : '—'}</span><span class="s">PI ÷ clay %</span></div>
+    </div>${notes(h.warnings)}`;
+}
+function fillHydCells() {
+  if (!R.hyd) return;
+  S.hyd.readings.forEach((r, k) => { const c = $('#hh' + k); if (!c) return; const p = R.hyd.points.find((q) => q.i === k + 1);
+    c.textContent = p ? f(p.Hr, 0) : '—'; $('#hd' + k).textContent = p ? f(p.size, 4) : '—'; $('#hp' + k).textContent = p ? f(p.passing, 1) : '—'; });
+}
+
 function gradOut() {
   const gr = R.gr, fr = gr.fractions || {};
   return `<div class="results">
     <div class="result key"><span class="lbl">Gravel</span><span class="v">${f(fr.gravel, 0)}<small>%</small></span></div>
     <div class="result key"><span class="lbl">Sand</span><span class="v">${f(fr.sand, 0)}<small>%</small></span></div>
-    <div class="result key"><span class="lbl">Fines</span><span class="v">${f(fr.fines, 0)}<small>%</small></span></div>
+    ${gr.hasFine ? `<div class="result key"><span class="lbl">Silt</span><span class="v">${f(fr.silt, 0)}<small>%</small></span></div><div class="result key"><span class="lbl">Clay</span><span class="v">${f(fr.clay, 0)}<small>%</small></span><span class="s">finer than 0.002 mm</span></div>`
+      : `<div class="result key"><span class="lbl">Fines</span><span class="v">${f(fr.fines, 0)}<small>%</small></span></div>`}
     <div class="result"><span class="lbl">D10 / D30 / D60</span><span class="v" style="font-size:15px">${f(gr.D && gr.D.D10, 3)} / ${f(gr.D && gr.D.D30, 2)} / ${f(gr.D && gr.D.D60, 2)}</span><span class="s">mm</span></div>
     <div class="result"><span class="lbl">Cu / Cc</span><span class="v" style="font-size:18px">${f(gr.Cu, 1)} / ${f(gr.Cc, 2)}</span></div>
     <div class="result"><span class="lbl">Grading modulus</span><span class="v" style="font-size:18px">${f(gr.GM, 2)}</span><span class="s">${gr.p075Interpolated ? '0.075 mm interpolated' : ''}</span></div>
@@ -1759,13 +1875,13 @@ function renderSummary() {
     <div class="report-head"><div><h2>Laboratory test results</h2><div style="color:var(--muted)">${esc(p.name)}</div></div>
       <div class="doc">Sample ${esc(p.sampleId)}<br>${esc(p.date || 'Date not entered')}</div></div>
     <dl class="kv"><div><dt>Client</dt><dd>${esc(p.client)}</dd></div><div><dt>Location</dt><dd>${esc(p.location)}</dd></div><div><dt>Depth (m)</dt><dd>${esc(p.depth)}</dd></div>
-      <div><dt>Description</dt><dd>${esc(p.description)}</dd></div><div><dt>Grading</dt><dd>${esc(G.SIEVE_SETS[S.grading.set].label)}</dd></div><div><dt>Limits</dt><dd>${esc(G.LIMIT_METHODS[S.limits.method].label)}</dd></div><div><dt>Compaction</dt><dd>${esc(cm.label)}</dd></div><div><dt>CBR</dt><dd>${esc(bm.label)}, soaked</dd></div><div><dt>Specification</dt><dd>${esc(spec().name)}</dd></div></dl>
+      <div><dt>Description</dt><dd>${esc(p.description)}</dd></div><div><dt>Grading</dt><dd>${esc(G.SIEVE_SETS[S.grading.set].label)}${R.gr.hasFine ? `, hydrometer ${S.hyd.type === 'ASTM' ? 'ASTM D7928' : 'BS 1377-2 cl. 9.5'}` : ''}</dd></div><div><dt>Limits</dt><dd>${esc(G.LIMIT_METHODS[S.limits.method].label)}</dd></div><div><dt>Compaction</dt><dd>${esc(cm.label)}</dd></div><div><dt>CBR</dt><dd>${esc(bm.label)}, soaked</dd></div><div><dt>Specification</dt><dd>${esc(spec().name)}</dd></div></dl>
     <div><h3>Key results</h3><div class="results">
       <div class="result key"><span class="lbl">MDD</span><span class="v">${f(comp.mdd, 3)}<small>Mg/m³</small></span></div>
       <div class="result key"><span class="lbl">OMC</span><span class="v">${f(comp.omc, 1)}<small>%</small></span></div>
       ${targets.map((t) => { const r = G.cbrAtCompaction(R.specs, t); return `<div class="result"><span class="lbl">CBR at ${t}% MDD</span><span class="v">${r ? fc(r.cbr) : '—'}<small>%</small></span>${r && r.extrapolated ? '<span class="s">extrapolated</span>' : ''}</div>`; }).join('')}
       <div class="result"><span class="lbl">LL / PL / PI</span><span class="v" style="font-size:18px">${R.lim.LL ?? '—'} / ${R.lim.nonPlastic ? 'NP' : R.lim.PL ?? '—'} / ${R.lim.nonPlastic ? 'NP' : R.lim.PI ?? '—'}</span></div>
-      <div class="result"><span class="lbl">Gravel / sand / fines</span><span class="v" style="font-size:18px">${f(R.gr.fractions && R.gr.fractions.gravel, 0)} / ${f(R.gr.fractions && R.gr.fractions.sand, 0)} / ${f(R.gr.fractions && R.gr.fractions.fines, 0)}</span><span class="s">%</span></div>
+      <div class="result"><span class="lbl">Gravel / sand / fines</span><span class="v" style="font-size:18px">${f(R.gr.fractions && R.gr.fractions.gravel, 0)} / ${f(R.gr.fractions && R.gr.fractions.sand, 0)} / ${f(R.gr.fractions && R.gr.fractions.fines, 0)}</span><span class="s">%${R.gr.hasFine ? ` · silt ${f(R.gr.fractions.silt, 0)}, clay ${f(R.gr.fractions.clay, 0)}` : ''}</span></div>
       <div class="result"><span class="lbl">PM / LS / GM</span><span class="v" style="font-size:18px">${R.PM ?? '—'} / ${f(R.lim.LS, 1)} / ${f(R.gr.GM, 2)}</span></div>
     </div></div>
     <div><h3>Classification</h3>${classCard()}</div>
@@ -1793,7 +1909,8 @@ function summaryText() {
   targetsOf().forEach((t) => { const r = G.cbrAtCompaction(R.specs, t); lines.push(`  CBR at ${t}% MDD: ${r ? fc(r.cbr) : '-'}%${r && r.extrapolated ? ' (extrapolated)' : ''}`); });
   const fr = R.gr.fractions || {};
   lines.push('', `Grading: gravel ${f(fr.gravel, 0)}%, sand ${f(fr.sand, 0)}%, fines ${f(fr.fines, 0)}%; Cu ${f(R.gr.Cu, 1)}, Cc ${f(R.gr.Cc, 2)}, grading modulus ${f(R.gr.GM, 2)}`);
-  if (R.gr.ok) lines.push('  % passing: ' + R.gr.rows.map((r) => `${r.size} mm ${f(r.passing, 0)}`).join(', '));
+  if (R.gr.ok) lines.push('  % passing: ' + R.gr.rows.filter((r) => !r.hydro).map((r) => `${r.size} mm ${f(r.passing, 0)}`).join(', '));
+  if (R.gr.hasFine) lines.push(`  Hydrometer (${S.hyd.type === 'ASTM' ? 'ASTM D7928' : 'BS 1377-2 cl. 9.5'}): silt ${f(R.gr.fractions.silt, 0)}%, clay ${f(R.gr.fractions.clay, 0)}%; ` + R.gr.rows.filter((r) => r.hydro).map((r) => `${f(r.size, 4)} mm ${f(r.passing, 1)}`).join(', '));
   lines.push(`Atterberg limits: LL ${R.lim.LL ?? '-'}%, PL ${R.lim.nonPlastic ? 'NP' : (R.lim.PL ?? '-') + '%'}, PI ${R.lim.nonPlastic ? 'NP' : (R.lim.PI ?? '-') + '%'}, linear shrinkage ${f(R.lim.LS, 1)}%, plasticity modulus ${R.PM ?? '-'}`);
   lines.push(`Classification: USCS ${(R.uscs && R.uscs.symbol) || '-'}${R.uscs && R.uscs.name ? ' (' + R.uscs.name + ')' : ''}; AASHTO ${(R.aashto && R.aashto.group) ? R.aashto.group + ' (' + R.aashto.GI + ')' : '-'}; BS 5930 ${(R.bs && R.bs.symbol) || '-'}`, '', 'Specification check:');
   lines.splice(lines.length - 1, 1, `Specification check (${spec().name}):`);
@@ -1809,7 +1926,7 @@ function summaryText() {
 }
 
 const RENDER = { project: renderProject, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, summary: renderSummary };
-function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); save(); }
+function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
 function refresh() {
@@ -1824,6 +1941,7 @@ function refresh() {
   } else if (t === 'grading') {
     S.grading.rows.forEach((r, i) => { const c = R.gr.rows.find((x) => x.size === +r.size); const a = $('#gc' + i); if (a) { a.textContent = c ? f(c.cumRetained, 1) : '—'; $('#gp' + i).textContent = c ? f(c.passing, 1) : '—'; } });
     $('#gradOut').innerHTML = gradOut(); $('#classOut').innerHTML = classCard();
+    if ($('#hydOut')) { $('#hydOut').innerHTML = hydOut(); fillHydCells(); }
   } else if (t === 'limits') {
     R.lim.ll.forEach((p, i) => { const a = $('#lw' + i); if (a) a.textContent = f(p.w, 1); });
     R.lim.pl.forEach((p, i) => { const a = $('#pw' + i); if (a) a.textContent = f(p.w, 1); });
@@ -1870,6 +1988,8 @@ document.addEventListener('change', (e) => {
     toast('Sieve sizes changed. Masses on sieves common to both sets were kept.'); }
   if (a === 'flayer') S.field[+e.target.dataset.i].layer = v;
   if (a === 'dcpcorr') S.dcp.correlation = v;
+  if (a === 'hydon') S.hyd.on = e.target.checked;
+  if (a === 'hydtype') { S.hyd.type = v; S.hyd.cm = v === 'ASTM' ? '1' : '0.5'; toast('Meniscus correction reset to a typical value for this hydrometer. Enter your own.'); }
   if (a === 'dcpsec') S.dcp.sectionBand = +v;
   render();
 });
@@ -1918,6 +2038,9 @@ document.addEventListener('click', (e) => {
       S.job[spec().id] = next.length === names.length ? [] : next; break;
     }
     case 'joball': S.job[spec().id] = []; break;
+    case 'addhyd': { const Rr = S.hyd.readings, t = nn(Rr.length ? Rr[Rr.length - 1].t : 0) ?? 0; Rr.push({ t: String(t ? t * 2 : 0.5), R: '', T: '', zero: '' }); break; }
+    case 'delhyd': S.hyd.readings.splice(i, 1); break;
+    case 'hydoff': S.hyd.on = false; toast('Hydrometer test removed from the grading. Its readings are kept if you add it back.'); break;
     case 'dcppt': S.ui.dcpPoint = i; if (S.ui.tab !== 'dcp') S.ui.tab = 'dcp'; break;
     case 'adddcp': { const P = S.dcp.points, last = P[P.length - 1], n = blankDcpPoint(P.length + 1); const c = G.parseChainage(last && last.chainage);
       if (c !== null) n.chainage = G.fmtChainage(c + (P.length > 1 ? c - (G.parseChainage(P[P.length - 2].chainage) ?? c - 100) : 100)); P.push(n); S.ui.dcpPoint = P.length - 1; break; }
@@ -1937,14 +2060,14 @@ document.addEventListener('click', (e) => {
       const keepLib = S.lib;
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
-        cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), ui: { tab: 'project', specimen: 0 }, isExample: false };
+        cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), ui: { tab: 'project', specimen: 0 }, isExample: false };
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       toast('New sample started. Your specifications were kept.'); break;
     }
     case 'example': S = freshState(); S.ui.tab = 'project'; toast('Example data reloaded.'); break;
     case 'copyjson': { const o = clone(S); delete o.ui; delete o.lib; copy(JSON.stringify(o), 'Sample data copied. Paste it into a text file to keep it.'); return; }
     case 'loadjson': {
-      try { const o = JSON.parse($('#copybox').value); if (!o.compaction || !o.cbr) throw 0; o.ui = { tab: 'compaction', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.dcp = o.dcp || blankDcp(); o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; S = o; toast('Sample data loaded.'); }
+      try { const o = JSON.parse($('#copybox').value); if (!o.compaction || !o.cbr) throw 0; o.ui = { tab: 'compaction', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.dcp = o.dcp || blankDcp(); o.hyd = o.hyd || blankHyd(); o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; S = o; toast('Sample data loaded.'); }
       catch (_) { toast('That text is not GeoLab sample data. Copy it again from "Copy sample data".'); return; }
       break;
     }

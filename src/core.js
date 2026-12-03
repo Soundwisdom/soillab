@@ -277,8 +277,15 @@
       cum += r.retained || 0;
       out.rows.push({ size: r.size, retained: r.retained, cumRetained: cum, passing: Math.max(0, ((M - cum) / M) * 100) });
     });
+    // hydrometer points below the smallest sieve extend the curve (input.fine = [{size, passing}])
+    const last = out.rows.length ? out.rows[out.rows.length - 1] : null;
+    if (last && Array.isArray(input.fine)) {
+      input.fine.filter((p) => p.size > 0 && p.size < last.size && p.passing !== null).sort((a, b) => b.size - a.size)
+        .forEach((p) => out.rows.push({ size: p.size, retained: null, cumRetained: null, passing: Math.max(0, Math.min(last.passing, p.passing)), hydro: true }));
+      out.hasFine = out.rows.some((r) => r.hydro);
+    }
     if (cum > M + 0.5) warnings.push(`Masses retained add up to ${cum.toFixed(1)} g, more than the total dry mass (${M} g). Check the entries.`);
-    for (let i = 1; i < out.rows.length; i++) if (out.rows[i].passing > out.rows[i - 1].passing + 1e-9) warnings.push('Percentage passing increases at a smaller sieve. Check the masses.');
+    for (let i = 1; i < out.rows.length; i++) if (!out.rows[i].hydro && out.rows[i].passing > out.rows[i - 1].passing + 1e-9) warnings.push('Percentage passing increases at a smaller sieve. Check the masses.');
     out.ok = out.rows.length >= 2;
     out.passingAt = (d) => passingAt(out.rows, d);
     out.sizeAt = (p) => sizeAtPassing(out.rows, p);
@@ -291,6 +298,11 @@
       sand: pg !== null && pf !== null ? pg - pf : null,
       fines: pf,
     };
+    if (out.hasFine) {
+      const pclay = P(0.002);
+      out.fractions.clay = pclay;
+      out.fractions.silt = pf !== null && pclay !== null ? pf - pclay : null;
+    }
     const D10 = sizeAtPassing(out.rows, 10), D30 = sizeAtPassing(out.rows, 30), D60 = sizeAtPassing(out.rows, 60);
     out.D = { D10, D30, D60 };
     out.Cu = D10 && D60 ? D60 / D10 : null;
@@ -482,6 +494,55 @@
     return rows;
   }
 
+
+
+  // ---------- Hydrometer (sedimentation) ----------
+  // dynamic viscosity of water, mPa·s (Vogel equation; 1.002 at 20 °C)
+  const waterViscosity = (T) => 0.02939 * Math.exp(507.88 / (T + 273.15 - 149.3));
+  const HYDROMETER_TYPES = {
+    BS: { label: 'BS 1377-2 cl. 9.5 (density hydrometer, reading = (ρ − 1) × 1000)' },
+    ASTM: { label: 'ASTM D7928 / D422 (152H hydrometer, reading in g/L)' },
+  };
+  /* h: { type, mass (g dry), Gs, sievePassing (% of the whole sample finer than the sieve the specimen came from),
+          cm (meniscus correction), zero (dispersant/control reading), cal: {r1,h1,r2,h2} effective depth (mm) at two readings (BS),
+          readings: [{t (min), R, T (°C), zero (optional, at that temperature)}] } */
+  function analyseHydrometer(h) {
+    const warnings = [], out = { points: [], warnings, ok: false };
+    const m = num(h.mass), Gs = num(h.Gs), p = num(h.sievePassing) ?? 100, cm = num(h.cm) ?? 0, z0 = num(h.zero) ?? 0;
+    if (!m || m <= 0) { warnings.push('Enter the dry mass of the hydrometer specimen.'); return out; }
+    if (!Gs || Gs <= 1) { warnings.push('Enter the particle density (Gs).'); return out; }
+    const astm = h.type === 'ASTM';
+    let depth;
+    if (astm) depth = (R) => 10 * (16.29 - 0.1641 * R); // mm, 152H standard dimensions (D422 Table 2)
+    else {
+      const c = h.cal || {}, r1 = num(c.r1), h1 = num(c.h1), r2 = num(c.r2), h2 = num(c.h2);
+      if ([r1, h1, r2, h2].some((v) => v === null) || r1 === r2) { warnings.push('Enter the hydrometer calibration: effective depth at two readings.'); return out; }
+      depth = (R) => h1 + ((R - r1) * (h2 - h1)) / (r2 - r1);
+    }
+    (h.readings || []).forEach((r, i) => {
+      const t = num(r.t), R = num(r.R);
+      if (t === null || R === null || t <= 0) return;
+      const T = num(r.T) ?? 20, z = num(r.zero) ?? z0, eta = waterViscosity(T);
+      const Hr = depth(R + cm); // effective depth uses the reading corrected for the meniscus
+      if (!(Hr > 0)) { warnings.push(`Reading at ${t} min gives a negative effective depth. Check the calibration.`); return; }
+      let size, passing;
+      if (astm) {
+        size = Math.sqrt((30 * (eta / 100) * (Hr / 10)) / (980 * (Gs - 1) * t)); // mm
+        const a = (1.65 * Gs) / ((Gs - 1) * 2.65);
+        passing = ((R - z) * a * 100) / m;
+      } else {
+        size = 0.005531 * Math.sqrt((eta * Hr) / ((Gs - 1) * t)); // BS 1377-2 eq. 22, mm
+        passing = ((100 * Gs) / (m * (Gs - 1))) * (R - z);
+      }
+      const total = (passing * p) / 100;
+      out.points.push({ i: i + 1, t, R, T, eta, Hr, size, passingSpec: passing, passing: total });
+    });
+    out.points.sort((a, b) => b.size - a.size);
+    for (let i = 1; i < out.points.length; i++) if (out.points[i].passing > out.points[i - 1].passing + 0.5) { warnings.push(`Percentage finer rises at ${out.points[i].t} min. Check that reading and its temperature.`); break; }
+    if (out.points.some((q) => q.passingSpec > 100.5)) warnings.push('Percentage finer exceeds 100% of the specimen. Check the mass, zero reading or calibration.');
+    out.ok = out.points.length >= 2;
+    return out;
+  }
 
   // ---------- DCP (TRL 8 kg / 575 mm, 60° cone; ASTM D6951) ----------
   /* In-situ CBR from penetration rate DN (mm/blow). Empirical correlations, 60° cone. */
@@ -698,6 +759,7 @@
     COMPACTION_METHODS, CBR_METHODS, moistureFromTin, bulkDensity, dryDensity, airVoidsDensity,
     polyfit, polyval, analyseCompaction, originCorrection, analyseCbrFace, analyseCbrSpecimen,
     cbrAtCompaction, checkCompliance, fieldCompaction, fieldLots, interp,
+    waterViscosity, HYDROMETER_TYPES, analyseHydrometer,
     DCP_CORRELATIONS, dcpCbr, dcpProfile, blowsAtDepth, dcpLayers, analyseDcp, percentile, uniformSections, parseChainage, fmtChainage,
     SIEVE_SETS, LIMIT_METHODS, analyseGrading, passingAt, sizeAtPassing, analyseLimits, aLine, fineGroup, classifyUSCS, classifyAASHTO, bsPlasticity, checkEnvelope,
   };

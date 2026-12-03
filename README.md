@@ -8,7 +8,7 @@ GeoLab is a prototype. A competent engineer must check all results before they a
 
 | Tab | Standards | Output |
 |---|---|---|
-| Grading | BS 1377-2 / ASTM D6913 sieve sets | % passing, gravel/sand/fines, D10/D30/D60, Cu, Cc, grading modulus, wearing course Gc |
+| Grading | BS 1377-2 / ASTM D6913 sieve sets; hydrometer BS 1377-2 cl. 9.5 or ASTM D7928 (152H) | % passing down to clay sizes, silt and clay fractions, activity, gravel/sand/fines, D10/D30/D60, Cu, Cc, grading modulus, wearing course Gc |
 | Atterberg limits | BS 1377-2 cone (cl. 4.3) or Casagrande multipoint (ASTM D4318) | LL, PL, PI, linear shrinkage, plasticity modulus, flow line, plasticity chart |
 | Classification | ASTM D2487, AASHTO M 145, BS 5930 | USCS symbol and name, AASHTO group and group index, BS plasticity class |
 | Compaction | BS 1377-4 light/heavy, ASTM D698/D1557, GHA S1 | MDD, OMC, curve with air-voids lines |
