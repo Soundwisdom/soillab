@@ -77,4 +77,22 @@ console.log('lot', lots[0].mean.toFixed(2), lots[0].low.toFixed(2));
 // Gc: normalised grading, sample has 100% passing 37.5
 const gcExp = ((G.passingAt(gr.rows,26.5) - 44) * G.passingAt(gr.rows,4.75)) / 100; near(gr.Gc, gcExp, 1e-9, 'Gc');
 assert.strictEqual(G.checkCompliance([{layer:'x',maxLS:5}], specs, {LS: lm.LS})[0].status, 'PASS'); // LS exactly at the limit passes
+// 13. DCP
+near(G.dcpCbr(10, 'TRL'), Math.pow(10, 2.48 - 1.057), 1e-9, 'TRL at DN 10'); // ≈ 26.1
+near(G.dcpCbr(1, 'TRL'), 302, 0.5, 'TRL at DN 1');
+near(G.dcpCbr(10, 'ASTM'), 292 / Math.pow(10, 1.12), 1e-9, 'ASTM'); // ≈ 22.2
+// two-layer profile: 150 mm at 3 mm/blow (50 blows), then 10 mm/blow
+const pt = { zero: 100, readings: [] };
+for (let n = 0; n <= 80; n += 5) pt.readings.push({ blows: n, reading: 100 + (n <= 50 ? 3 * n : 150 + 10 * (n - 50)) });
+const dc = G.analyseDcp(pt, { bands: [{ name: 'Base', to: 150 }, { name: 'Sub', to: 300 }, { name: 'Deep', to: 800 }], tolerance: 5 });
+near(dc.bands[0].dn, 3, 1e-9, 'band DN base'); near(dc.bands[1].dn, 10, 1e-9, 'band DN sub');
+assert.strictEqual(dc.bands[2].partial, true); near(dc.maxPen, 450, 1e-9, 'max pen');
+assert.strictEqual(dc.layers.length, 2); near(dc.layers[0].bottom, 150, 1e-9, 'auto layer boundary');
+assert.strictEqual(dc.dsn800, null);
+near(G.blowsAtDepth(dc.rows, 300), 65, 1e-9, 'blows at 300');
+// uniform sections: strong then weak
+const ser = [40,42,38,41,39,15,14,16,13,15].map((v, i) => ({ x: 6000 + i * 100, v }));
+const us = G.uniformSections(ser, 3); assert.strictEqual(us.sections.length, 2); assert.strictEqual(us.sections[1].from, 6500);
+near(G.percentile([1,2,3,4,5], 10), 1.4, 1e-9, 'p10');
+assert.strictEqual(G.parseChainage('6+450'), 6450); assert.strictEqual(G.fmtChainage(6450), '6+450');
 console.log('ALL TESTS PASSED');

@@ -7,7 +7,7 @@
 :root {
   --bg: #f3f4f2; --surface: #ffffff; --sunk: #f7f8f6; --ink: #1c211f; --muted: #5b6460; --line: #d7dcd8; --line-strong: #b9c0bb;
   --accent: #9c3d1b; --accent-soft: #f6e7df; --accent-ink: #ffffff;
-  --s1: #257de0; --s2: #f47230; --grid: #e6e9e6; --ref: #8a938f;
+  --s1: #257de0; --s2: #f47230; --s3: #0f9d84; --grid: #e6e9e6; --ref: #8a938f;
   --good: #1d7a3a; --good-soft: #e3f3e7; --warn: #8f5b00; --warn-soft: #fbf0d9; --crit: #c0302b; --crit-soft: #fbe5e3;
   --f-display: "Archivo", "Segoe UI", system-ui, sans-serif;
   --f-body: "Public Sans", "Segoe UI", system-ui, sans-serif;
@@ -16,12 +16,12 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #121514; --surface: #1b1f1d; --sunk: #161a18; --ink: #e7ebe8; --muted: #9aa49f; --line: #2e3532; --line-strong: #46504b;
   --accent: #e27d52; --accent-soft: #3a2419; --accent-ink: #1b0f09;
-  --s1: #338ced; --s2: #e76624; --grid: #262c29; --ref: #7d8783;
+  --s1: #338ced; --s2: #e76624; --s3: #2bbfa0; --grid: #262c29; --ref: #7d8783;
   --good: #52c072; --good-soft: #17301f; --warn: #e3a843; --warn-soft: #33270f; --crit: #f26b62; --crit-soft: #3a1a18; color-scheme: dark; } }
 :root[data-theme="dark"] {
   --bg: #121514; --surface: #1b1f1d; --sunk: #161a18; --ink: #e7ebe8; --muted: #9aa49f; --line: #2e3532; --line-strong: #46504b;
   --accent: #e27d52; --accent-soft: #3a2419; --accent-ink: #1b0f09;
-  --s1: #338ced; --s2: #e76624; --grid: #262c29; --ref: #7d8783;
+  --s1: #338ced; --s2: #e76624; --s3: #2bbfa0; --grid: #262c29; --ref: #7d8783;
   --good: #52c072; --good-soft: #17301f; --warn: #e3a843; --warn-soft: #33270f; --crit: #f26b62; --crit-soft: #3a1a18; color-scheme: dark; }
 
 * { box-sizing: border-box; }
@@ -287,8 +287,12 @@ const EXAMPLE_FIELD = [
   { id: 'FD-03', location: 'ch. 6+500, CL', layer: '8', bulk: '2.24', w: '7.9' },
   { id: 'FD-04', location: 'ch. 6+600, CL', layer: '8', bulk: '2.23', w: '8.1' },
 ];
+const DCP_BANDS = () => [{ name: 'Base', to: '150', minCbr: '80' }, { name: 'Subbase', to: '300', minCbr: '60' }, { name: 'Subgrade', to: '800', minCbr: '15' }];
+const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [{"id":"DCP-01","chainage":"6+000","offset":"LHS","zero":"98","readings":[{"blows":"0","reading":"98"},{"blows":"5","reading":"109"},{"blows":"10","reading":"119"},{"blows":"15","reading":"130"},{"blows":"20","reading":"140"},{"blows":"25","reading":"151"},{"blows":"30","reading":"162"},{"blows":"35","reading":"172"},{"blows":"40","reading":"183"},{"blows":"45","reading":"193"},{"blows":"50","reading":"204"},{"blows":"55","reading":"214"},{"blows":"60","reading":"224"},{"blows":"65","reading":"235"},{"blows":"70","reading":"246"},{"blows":"75","reading":"264"},{"blows":"80","reading":"286"},{"blows":"85","reading":"306"},{"blows":"90","reading":"326"},{"blows":"95","reading":"348"},{"blows":"100","reading":"368"},{"blows":"105","reading":"389"},{"blows":"110","reading":"423"},{"blows":"112","reading":"445"},{"blows":"114","reading":"465"},{"blows":"116","reading":"487"},{"blows":"118","reading":"509"},{"blows":"120","reading":"530"},{"blows":"122","reading":"552"},{"blows":"124","reading":"574"},{"blows":"126","reading":"594"},{"blows":"128","reading":"616"},{"blows":"130","reading":"637"},{"blows":"132","reading":"659"},{"blows":"134","reading":"679"},{"blows":"136","reading":"701"},{"blows":"138","reading":"722"},{"blows":"140","reading":"743"},{"blows":"142","reading":"766"},{"blows":"144","reading":"789"},{"blows":"146","reading":"811"},{"blows":"148","reading":"832"},{"blows":"150","reading":"854"},{"blows":"152","reading":"875"},{"blows":"154","reading":"897"},{"blows":"156","reading":"919"}]},{"id":"DCP-02","chainage":"6+100","offset":"CL","zero":"99","readings":[{"blows":"0","reading":"99"},{"blows":"5","reading":"112"},{"blows":"10","reading":"124"},{"blows":"15","reading":"137"},{"blows":"20","reading":"149"},{"blows":"25","reading":"161"},{"blows":"30","reading":"173"},{"blows":"35","reading":"185"},{"blows":"40","reading":"198"},{"blows":"45","reading":"211"},{"blows":"50","reading":"223"},{"blows":"55","reading":"235"},{"blows":"60","reading":"247"},{"blows":"65","reading":"265"},{"blows":"70","reading":"284"},{"blows":"75","reading":"303"},{"blows":"80","reading":"321"},{"blows":"85","reading":"340"},{"blows":"90","reading":"358"},{"blows":"95","reading":"378"},{"blows":"100","reading":"397"},{"blows":"105","reading":"448"},{"blows":"107","reading":"473"},{"blows":"109","reading":"497"},{"blows":"111","reading":"522"},{"blows":"113","reading":"546"},{"blows":"115","reading":"571"},{"blows":"117","reading":"595"},{"blows":"119","reading":"618"},{"blows":"121","reading":"642"},{"blows":"123","reading":"667"},{"blows":"125","reading":"691"},{"blows":"127","reading":"715"},{"blows":"129","reading":"738"},{"blows":"131","reading":"763"},{"blows":"133","reading":"787"},{"blows":"135","reading":"811"},{"blows":"137","reading":"835"},{"blows":"139","reading":"859"},{"blows":"141","reading":"882"},{"blows":"143","reading":"906"},{"blows":"145","reading":"929"}]},{"id":"DCP-03","chainage":"6+200","offset":"RHS","zero":"103","readings":[{"blows":"0","reading":"103"},{"blows":"5","reading":"115"},{"blows":"10","reading":"128"},{"blows":"15","reading":"140"},{"blows":"20","reading":"153"},{"blows":"25","reading":"165"},{"blows":"30","reading":"178"},{"blows":"35","reading":"190"},{"blows":"40","reading":"203"},{"blows":"45","reading":"215"},{"blows":"50","reading":"228"},{"blows":"55","reading":"241"},{"blows":"60","reading":"254"},{"blows":"65","reading":"273"},{"blows":"70","reading":"292"},{"blows":"75","reading":"311"},{"blows":"80","reading":"329"},{"blows":"85","reading":"348"},{"blows":"90","reading":"367"},{"blows":"95","reading":"387"},{"blows":"100","reading":"406"},{"blows":"102","reading":"429"},{"blows":"104","reading":"453"},{"blows":"106","reading":"474"},{"blows":"108","reading":"497"},{"blows":"110","reading":"519"},{"blows":"112","reading":"542"},{"blows":"114","reading":"564"},{"blows":"116","reading":"589"},{"blows":"118","reading":"612"},{"blows":"120","reading":"635"},{"blows":"122","reading":"659"},{"blows":"124","reading":"683"},{"blows":"126","reading":"706"},{"blows":"128","reading":"728"},{"blows":"130","reading":"752"},{"blows":"132","reading":"775"},{"blows":"134","reading":"800"},{"blows":"136","reading":"823"},{"blows":"138","reading":"845"},{"blows":"140","reading":"870"},{"blows":"142","reading":"894"},{"blows":"144","reading":"919"}]},{"id":"DCP-04","chainage":"6+300","offset":"LHS","zero":"102","readings":[{"blows":"0","reading":"102"},{"blows":"5","reading":"114"},{"blows":"10","reading":"127"},{"blows":"15","reading":"139"},{"blows":"20","reading":"153"},{"blows":"25","reading":"165"},{"blows":"30","reading":"178"},{"blows":"35","reading":"190"},{"blows":"40","reading":"203"},{"blows":"45","reading":"215"},{"blows":"50","reading":"228"},{"blows":"55","reading":"240"},{"blows":"60","reading":"252"},{"blows":"65","reading":"272"},{"blows":"70","reading":"292"},{"blows":"75","reading":"312"},{"blows":"80","reading":"333"},{"blows":"85","reading":"354"},{"blows":"90","reading":"374"},{"blows":"95","reading":"394"},{"blows":"100","reading":"441"},{"blows":"102","reading":"466"},{"blows":"104","reading":"491"},{"blows":"106","reading":"516"},{"blows":"108","reading":"541"},{"blows":"110","reading":"566"},{"blows":"112","reading":"592"},{"blows":"114","reading":"618"},{"blows":"116","reading":"642"},{"blows":"118","reading":"667"},{"blows":"120","reading":"692"},{"blows":"122","reading":"718"},{"blows":"124","reading":"743"},{"blows":"126","reading":"769"},{"blows":"128","reading":"793"},{"blows":"130","reading":"817"},{"blows":"132","reading":"841"},{"blows":"134","reading":"867"},{"blows":"136","reading":"891"},{"blows":"138","reading":"916"}]},{"id":"DCP-05","chainage":"6+400","offset":"CL","zero":"97","readings":[{"blows":"0","reading":"97"},{"blows":"5","reading":"109"},{"blows":"10","reading":"120"},{"blows":"15","reading":"132"},{"blows":"20","reading":"143"},{"blows":"25","reading":"155"},{"blows":"30","reading":"166"},{"blows":"35","reading":"178"},{"blows":"40","reading":"190"},{"blows":"45","reading":"201"},{"blows":"50","reading":"213"},{"blows":"55","reading":"224"},{"blows":"60","reading":"236"},{"blows":"65","reading":"248"},{"blows":"70","reading":"267"},{"blows":"75","reading":"285"},{"blows":"80","reading":"304"},{"blows":"85","reading":"323"},{"blows":"90","reading":"342"},{"blows":"95","reading":"361"},{"blows":"100","reading":"380"},{"blows":"105","reading":"398"},{"blows":"107","reading":"439"},{"blows":"109","reading":"482"},{"blows":"111","reading":"523"},{"blows":"113","reading":"567"},{"blows":"115","reading":"612"},{"blows":"117","reading":"653"},{"blows":"119","reading":"696"},{"blows":"121","reading":"739"},{"blows":"123","reading":"783"},{"blows":"125","reading":"827"},{"blows":"127","reading":"871"},{"blows":"129","reading":"916"}]},{"id":"DCP-06","chainage":"6+500","offset":"RHS","zero":"102","readings":[{"blows":"0","reading":"102"},{"blows":"5","reading":"113"},{"blows":"10","reading":"125"},{"blows":"15","reading":"135"},{"blows":"20","reading":"147"},{"blows":"25","reading":"158"},{"blows":"30","reading":"169"},{"blows":"35","reading":"180"},{"blows":"40","reading":"191"},{"blows":"45","reading":"202"},{"blows":"50","reading":"212"},{"blows":"55","reading":"224"},{"blows":"60","reading":"235"},{"blows":"65","reading":"245"},{"blows":"70","reading":"260"},{"blows":"75","reading":"282"},{"blows":"80","reading":"302"},{"blows":"85","reading":"322"},{"blows":"90","reading":"343"},{"blows":"95","reading":"364"},{"blows":"100","reading":"384"},{"blows":"105","reading":"406"},{"blows":"107","reading":"454"},{"blows":"109","reading":"504"},{"blows":"111","reading":"555"},{"blows":"113","reading":"605"},{"blows":"115","reading":"655"},{"blows":"117","reading":"702"},{"blows":"119","reading":"750"},{"blows":"121","reading":"799"},{"blows":"123","reading":"846"},{"blows":"125","reading":"894"},{"blows":"127","reading":"942"}]},{"id":"DCP-07","chainage":"6+600","offset":"LHS","zero":"100","readings":[{"blows":"0","reading":"100"},{"blows":"5","reading":"111"},{"blows":"10","reading":"121"},{"blows":"15","reading":"132"},{"blows":"20","reading":"142"},{"blows":"25","reading":"153"},{"blows":"30","reading":"163"},{"blows":"35","reading":"174"},{"blows":"40","reading":"185"},{"blows":"45","reading":"195"},{"blows":"50","reading":"205"},{"blows":"55","reading":"216"},{"blows":"60","reading":"226"},{"blows":"65","reading":"237"},{"blows":"70","reading":"247"},{"blows":"75","reading":"267"},{"blows":"80","reading":"294"},{"blows":"85","reading":"320"},{"blows":"90","reading":"346"},{"blows":"95","reading":"371"},{"blows":"100","reading":"397"},{"blows":"105","reading":"497"},{"blows":"107","reading":"547"},{"blows":"109","reading":"592"},{"blows":"111","reading":"642"},{"blows":"113","reading":"689"},{"blows":"115","reading":"736"},{"blows":"117","reading":"785"},{"blows":"119","reading":"831"},{"blows":"121","reading":"876"},{"blows":"123","reading":"926"}]},{"id":"DCP-08","chainage":"6+700","offset":"CL","zero":"102","readings":[{"blows":"0","reading":"102"},{"blows":"5","reading":"115"},{"blows":"10","reading":"128"},{"blows":"15","reading":"140"},{"blows":"20","reading":"153"},{"blows":"25","reading":"165"},{"blows":"30","reading":"177"},{"blows":"35","reading":"190"},{"blows":"40","reading":"202"},{"blows":"45","reading":"215"},{"blows":"50","reading":"227"},{"blows":"55","reading":"240"},{"blows":"60","reading":"253"},{"blows":"65","reading":"273"},{"blows":"70","reading":"294"},{"blows":"75","reading":"316"},{"blows":"80","reading":"337"},{"blows":"85","reading":"358"},{"blows":"90","reading":"379"},{"blows":"95","reading":"399"},{"blows":"100","reading":"496"},{"blows":"102","reading":"546"},{"blows":"104","reading":"592"},{"blows":"106","reading":"639"},{"blows":"108","reading":"690"},{"blows":"110","reading":"740"},{"blows":"112","reading":"792"},{"blows":"114","reading":"840"},{"blows":"116","reading":"891"},{"blows":"118","reading":"940"}]}] };
+const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
+const blankDcpPoint = (n) => ({ id: `DCP-${String(n).padStart(2, '0')}`, chainage: '', offset: '', zero: '', readings: [{ blows: '0', reading: '' }, ...Array.from({ length: 9 }, (_, k) => ({ blows: String((k + 1) * 5), reading: '' }))] });
 const TABS = [
-  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Atterberg limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification check'], ['summary', 'Summary sheet'],
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Atterberg limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification check'], ['dcp', 'DCP survey'], ['summary', 'Summary sheet'],
 ];
 const STORE = 'geolab-draft-v1', LIBSTORE = 'geolab-specs-v1';
 
@@ -296,6 +300,7 @@ function freshState() {
   const s = clone(window.GEO_SAMPLE);
   s.lib = loadLib();
   s.field = clone(EXAMPLE_FIELD);
+  s.dcp = clone(EXAMPLE_DCP);
   s.job = { 'gha-nat': ['Subgrade, top 300 mm below formation', 'Subbase G60', 'Base G80'] };
   s.cbr.loadUnit = 'kN'; s.cbr.ringFactor = 0.0222;
   s.ui = { tab: 'grading', specimen: 0, envLayer: '' };
@@ -313,6 +318,7 @@ S.ui = S.ui || { tab: 'compaction', specimen: 0 };
 S.lib = loadLib(); delete S.criteria; delete S.index; S.field = S.field || []; S.job = S.job || {};
 if (!S.grading) S.grading = S.isExample ? clone(window.GEO_SAMPLE.grading) : blankGrading('BS');
 if (!S.limits) S.limits = S.isExample ? clone(window.GEO_SAMPLE.limits) : blankLimits();
+if (!S.dcp) S.dcp = S.isExample ? clone(EXAMPLE_DCP) : blankDcp();
 S.lib.specs = S.lib.specs.filter((x) => x.id !== 'gha');
 GHA_SPECS.forEach((g, k) => {
   const i = S.lib.specs.findIndex((x) => x.id === g.id);
@@ -360,8 +366,25 @@ function compute() {
   const complyAll = G.checkCompliance(layers(), specs, props).map((r, k) => ({ ...r, idx: k }));
   const comply = complyAll.filter((r) => inJob(r.idx));
   const field = G.fieldCompaction(S.field, comp.mdd, layers());
-  R = { comp, specs, comply, field, lots: G.fieldLots(field, layers()), gr, lim, PM, Sp, PI: lim.PI,
+  const dcp = computeDcp();
+  R = { comp, specs, comply, field, lots: G.fieldLots(field, layers()), gr, lim, PM, Sp, PI: lim.PI, ...dcp,
     uscs: G.classifyUSCS(gr, lim), aashto: G.classifyAASHTO(gr, lim), bs: G.bsPlasticity(lim) };
+}
+
+const nn = (v) => (v === '' || v === null || v === undefined || isNaN(+v) ? null : +v);
+function computeDcp() {
+  const D = S.dcp, opts = { correlation: D.correlation, bands: D.bands, tolerance: D.tolerance };
+  const dcp = D.points.map((p) => G.analyseDcp(p, opts));
+  const dcpStats = D.bands.map((b, k) => {
+    const vals = dcp.map((a, i) => ({ i, x: G.parseChainage(D.points[i].chainage), v: a.bands[k] ? a.bands[k].cbr : null })).filter((p) => p.v !== null);
+    const v = vals.map((p) => p.v), lim = nn(b.minCbr);
+    return { name: b.name, from: k ? nn(D.bands[k - 1].to) : 0, to: nn(b.to), minCbr: lim, n: v.length, vals,
+      mean: v.length ? v.reduce((a, c) => a + c, 0) / v.length : null, p10: G.percentile(v, 10), min: v.length ? Math.min(...v) : null,
+      below: lim === null ? null : v.filter((x) => x < lim - 1e-9).length };
+  });
+  const sb = Math.min(+D.sectionBand || 0, D.bands.length - 1);
+  const dcpSec = G.uniformSections(dcpStats[sb] ? dcpStats[sb].vals.filter((p) => p.x !== null) : [], 3);
+  return { dcp, dcpStats, dcpSec, dcpHas: dcp.some((a) => a.rows.length > 2) };
 }
 
 /* ---------- charts ---------- */
@@ -377,12 +400,13 @@ function frame(o) {
   const pw = W - m.l - m.r, ph = H - m.t - m.b;
   const X = (v) => m.l + ((v - o.x[0]) / (o.x[1] - o.x[0])) * pw;
   const Y = (v) => m.t + ph - ((v - o.y[0]) / (o.y[1] - o.y[0])) * ph;
-  const xt = o.xTicks ? { ticks: o.xTicks.map((t) => t[0]), labels: o.xTicks.map((t) => t[1]), step: 1 } : niceTicks(o.x[0], o.x[1], o.xn || 6), yt = niceTicks(o.y[0], o.y[1], o.yn || 5);
+  const xt = o.xTicks ? { ticks: o.xTicks.map((t) => t[0]), labels: o.xTicks.map((t) => t[1]), step: 1 } : niceTicks(o.x[0], o.x[1], o.xn || 6);
+  const yt = o.yTicks ? { ticks: o.yTicks.map((t) => t[0]), labels: o.yTicks.map((t) => t[1]), step: 1 } : niceTicks(Math.min(...o.y), Math.max(...o.y), o.yn || 5);
   const dec = (s) => (s >= 1 ? 0 : s >= 0.1 ? 1 : 2);
   let g = `<g class="grid">${yt.ticks.map((v) => `<line x1="${m.l}" x2="${m.l + pw}" y1="${Y(v)}" y2="${Y(v)}"/>`).join('')}</g>`;
   g += `<g class="axis"><line x1="${m.l}" x2="${m.l + pw}" y1="${m.t + ph}" y2="${m.t + ph}"/></g>`;
   g += xt.ticks.map((v, k) => `${o.xGrid ? `<line x1="${X(v)}" x2="${X(v)}" y1="${m.t}" y2="${m.t + ph}" stroke="var(--grid)"/>` : ''}<text x="${X(v)}" y="${m.t + ph + 16}" text-anchor="middle">${xt.labels ? xt.labels[k] : v.toFixed(o.xd ?? dec(xt.step))}</text>`).join('');
-  g += yt.ticks.map((v) => `<text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${v.toFixed(o.yd ?? dec(yt.step))}</text>`).join('');
+  g += yt.ticks.map((v, k) => `<text x="${m.l - 8}" y="${Y(v) + 4}" text-anchor="end">${yt.labels ? yt.labels[k] : v.toFixed(o.yd ?? dec(yt.step))}</text>`).join('');
   g += `<text class="axis-title" x="${m.l + pw / 2}" y="${H - 6}" text-anchor="middle">${o.xl}</text>`;
   g += `<text class="axis-title" transform="translate(13 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle">${o.yl}</text>`;
   const id = 'c' + Math.random().toString(36).slice(2, 8);
@@ -774,6 +798,132 @@ function cbrDenOut() {
   </tbody></table></div></div>`;
 }
 
+/* ---------- DCP survey ---------- */
+const BAND_COLORS = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--ref)'];
+const fcbr = (v) => (v === null || v === undefined ? '—' : v >= 10 ? String(Math.round(v)) : v.toFixed(1));
+const belowCell = (v, lim) => (v === null || v === undefined ? '—' : lim !== null && v < lim - 1e-9 ? `<b style="color:var(--crit)">${fcbr(v)}</b>` : fcbr(v));
+function dcpDepthChart(a, small) {
+  if (a.rows.length < 2) return '<p class="sub">Enter at least two readings to draw the penetration curve.</p>';
+  const maxB = Math.max(...a.rows.map((r) => r.blows)), dMax = Math.max(800, Math.ceil(a.maxPen / 100) * 100);
+  const F = frame({ x: [0, Math.max(10, Math.ceil(maxB / 10) * 10)], y: [dMax, 0], xl: 'Cumulative blows', yl: 'Depth below surface (mm)', w: small ? 520 : 560, h: small ? 320 : 400, yd: 0, xd: 0 });
+  let s = F.open('DCP penetration: depth against cumulative blows');
+  let top = 0;
+  S.dcp.bands.forEach((b, k) => {
+    const to = nn(b.to); if (to === null || to <= top) return;
+    if (k % 2 === 0) s += `<rect x="${F.m.l}" y="${F.Y(top)}" width="${F.pw}" height="${F.Y(Math.min(to, dMax)) - F.Y(top)}" fill="var(--sunk)"/>`;
+    s += `<line x1="${F.m.l}" x2="${F.m.l + F.pw}" y1="${F.Y(to)}" y2="${F.Y(to)}" stroke="var(--line-strong)" stroke-dasharray="4 3"/>`;
+    s += `<text x="${F.m.l + F.pw - 6}" y="${(F.Y(top) + F.Y(Math.min(to, dMax))) / 2 + 4}" text-anchor="end" style="font-size:11px">${esc(b.name)}</text>`;
+    top = to;
+  });
+  if (a.layers.length) {
+    const v = [[0, 0]]; let bl = 0; a.layers.forEach((L) => { bl += L.blows; v.push([bl, L.bottom]); });
+    s += `<path d="${path(v.map((p) => [F.X(p[0]), F.Y(p[1])]))}" fill="none" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="6 3"/>`;
+    bl = 0; a.layers.forEach((L) => { const x0 = bl; bl += L.blows; const ym = (L.top + L.bottom) / 2;
+      s += `<text x="${F.X((x0 + bl) / 2) + 8}" y="${F.Y(ym) + 4}" style="font-size:10.5px;fill:var(--accent)">DN ${f(L.dn, 1)} · CBR ${fcbr(L.cbr)}</text>`; });
+  }
+  s += `<path d="${path(a.rows.map((r) => [F.X(r.blows), F.Y(r.pen)]))}" fill="none" stroke="var(--s1)" stroke-width="2" clip-path="url(#${F.clipId})"/>`;
+  a.rows.forEach((r) => { if (r.pen <= dMax) s += dot(F.X(r.blows), F.Y(r.pen), 'var(--s1)', `<b>${r.blows}</b> blows: <b>${f(r.pen, 0)}</b> mm deep`, 3); });
+  return s + F.close;
+}
+function chainageTicks(x0, x1) {
+  const raw = (x1 - x0) / 6, step = [20, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((v) => v >= raw) || 10000;
+  const out = []; for (let v = Math.ceil(x0 / step) * step; v <= x1 + 1e-9; v += step) out.push([v, G.fmtChainage(v)]);
+  return out;
+}
+function dcpChainageChart(small) {
+  const all = R.dcpStats.flatMap((b) => b.vals.filter((p) => p.x !== null));
+  if (all.length < 2) return '<p class="sub">Enter chainages for at least two test points to plot the CBR along the road.</p>';
+  const xs = all.map((p) => p.x), pad = Math.max(20, (Math.max(...xs) - Math.min(...xs)) * 0.04);
+  const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad;
+  const vs = all.map((p) => p.v).concat(R.dcpStats.map((b) => b.minCbr).filter((v) => v)), lo = Math.max(1, Math.min(...vs) * 0.7), hi = Math.max(...vs) * 1.4;
+  const yTicks = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].filter((t) => t >= lo / 1.01 && t <= hi * 1.01).map((t) => [LOG(t), String(t)]);
+  const F = frame({ x: [x0, x1], y: [LOG(lo), LOG(hi)], xTicks: chainageTicks(x0, x1), yTicks, xl: 'Chainage (km+m)', yl: 'In-situ CBR (%, log scale)', w: small || innerWidth < 760 ? 520 : 1000, h: small || innerWidth < 760 ? 320 : 360 });
+  let s = F.open('In-situ CBR along the road for each layer band');
+  // uniform section boundaries for the chosen band
+  const sec = R.dcpSec.sections;
+  for (let k = 1; k < sec.length; k++) { const xb = (sec[k - 1].to + sec[k].from) / 2;
+    s += `<line x1="${F.X(xb)}" x2="${F.X(xb)}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--line-strong)" stroke-width="1.5"/><text x="${F.X(xb) + 4}" y="${F.m.t + 12}" style="font-size:10.5px">section ${k + 1}</text>`; }
+  R.dcpStats.forEach((b, k) => {
+    const c = BAND_COLORS[k % BAND_COLORS.length], v = b.vals.filter((p) => p.x !== null).sort((p, q) => p.x - q.x);
+    if (b.minCbr) s += `<line x1="${F.m.l}" x2="${F.m.l + F.pw}" y1="${F.Y(LOG(b.minCbr))}" y2="${F.Y(LOG(b.minCbr))}" stroke="${c}" stroke-width="1.25" stroke-dasharray="5 4" clip-path="url(#${F.clipId})"/>`;
+    if (v.length > 1) s += `<path d="${path(v.map((p) => [F.X(p.x), F.Y(LOG(p.v))]))}" fill="none" stroke="${c}" stroke-width="2" clip-path="url(#${F.clipId})"/>`;
+    v.forEach((p) => { s += dot(F.X(p.x), F.Y(LOG(p.v)), c, `${esc(S.dcp.points[p.i].id)} at ${G.fmtChainage(p.x)}<br>${esc(b.name)}: CBR <b>${fcbr(p.v)}</b>%${b.minCbr ? ` (minimum ${b.minCbr})` : ''}`, 4); });
+  });
+  return s + F.close;
+}
+const dcpLegend = () => `<div class="legend">${R.dcpStats.map((b, k) => `<span><i class="dot" style="background:${BAND_COLORS[k % BAND_COLORS.length]}"></i>${esc(b.name)}</span>`).join('')}<span><i class="dash" style="border-color:var(--muted)"></i>Minimum CBR (band colour)</span></div>`;
+function dcpStatsTable() {
+  return `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Band</th><th>Depth (mm)</th><th>Points</th><th>Mean CBR</th><th>10th percentile</th><th>Lowest</th><th>Minimum required</th><th>Points below</th></tr></thead><tbody>
+    ${R.dcpStats.map((b) => `<tr><td style="text-align:left">${esc(b.name)}</td><td class="num">${b.from ?? '—'}–${b.to ?? '—'}</td><td class="num">${b.n}</td><td class="num">${fcbr(b.mean)}</td><td class="num">${belowCell(b.p10, b.minCbr)}</td><td class="num">${belowCell(b.min, b.minCbr)}</td><td class="num">${b.minCbr ?? '—'}</td><td class="num">${b.below === null ? '—' : b.below ? `<b style="color:var(--crit)">${b.below}</b>` : '0'}</td></tr>`).join('')}
+  </tbody></table></div>`;
+}
+function dcpSectionsTable() {
+  const b = R.dcpStats[Math.min(+S.dcp.sectionBand || 0, R.dcpStats.length - 1)];
+  if (!b || !R.dcpSec.sections.length) return '';
+  return `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Uniform section (${esc(b.name)})</th><th>From</th><th>To</th><th>Points</th><th>Mean CBR</th><th>10th percentile</th><th>Lowest</th></tr></thead><tbody>
+    ${R.dcpSec.sections.map((x, k) => `<tr><td style="text-align:left">Section ${k + 1}</td><td class="num">${G.fmtChainage(x.from)}</td><td class="num">${G.fmtChainage(x.to)}</td><td class="num">${x.n}</td><td class="num">${fcbr(x.mean)}</td><td class="num">${belowCell(x.p10, b.minCbr)}</td><td class="num">${belowCell(x.min, b.minCbr)}</td></tr>`).join('')}
+  </tbody></table></div>`;
+}
+function dcpPointOut() {
+  const i = S.ui.dcpPoint, a = R.dcp[i];
+  return `<div class="results">
+      ${a.bands.map((b, k) => `<div class="result${k === 0 ? ' key' : ''}"><span class="lbl">${esc(b.name)} CBR</span><span class="v">${fcbr(b.cbr)}<small>%</small></span><span class="s">${b.dn ? `DN ${f(b.dn, 1)} mm/blow` : b.short ? 'not reached' : '—'}${b.partial && b.dn ? ` · to ${f(b.from + b.tested, 0)} mm only` : ''}</span></div>`).join('')}
+      <div class="result"><span class="lbl">DSN800</span><span class="v">${a.dsn800 === null ? '—' : Math.round(a.dsn800)}<small>blows</small></span><span class="s">${a.dsn800 === null ? `stopped at ${f(a.maxPen, 0)} mm` : 'to 800 mm'}</span></div>
+    </div>
+    <div class="legend"><span><i class="dot" style="background:var(--s1)"></i>Readings</span><span><i class="dash" style="border-color:var(--accent)"></i>Layers found from the curve</span><span><i style="border-color:var(--line-strong)" class="dash"></i>Band boundaries</span></div>
+    ${dcpDepthChart(a)}
+    ${a.layers.length ? `<div class="tbl-wrap" style="margin:12px 0"><table><thead><tr><th>Layer from curve</th><th>Top (mm)</th><th>Bottom (mm)</th><th>Blows</th><th>DN (mm/blow)</th><th>CBR (%)</th></tr></thead><tbody>
+      ${a.layers.map((L, k) => `<tr><td>${k + 1}</td><td class="num">${f(L.top, 0)}</td><td class="num">${f(L.bottom, 0)}</td><td class="num">${f(L.blows, 0)}</td><td class="num">${f(L.dn, 1)}</td><td class="num"><b>${fcbr(L.cbr)}</b></td></tr>`).join('')}</tbody></table></div>` : ''}
+    ${notes(a.warnings)}`;
+}
+function dcpSurveyOut() {
+  const D = S.dcp;
+  return `${dcpLegend()}${dcpChainageChart()}
+    <div class="tbl-wrap" style="margin:14px 0"><table><thead><tr><th>Point</th><th>Chainage</th><th style="text-align:left">Offset</th><th>Depth reached (mm)</th>${D.bands.map((b) => `<th>${esc(b.name)} CBR</th>`).join('')}<th>DSN800</th><th></th></tr></thead><tbody>
+      ${R.dcp.map((a, i) => { const p = D.points[i]; return `<tr><td>${esc(p.id)}</td><td class="num">${esc(p.chainage)}</td><td style="text-align:left">${esc(p.offset)}</td><td class="num">${f(a.maxPen, 0)}</td>${a.bands.map((b, k) => `<td class="num">${belowCell(b.cbr, R.dcpStats[k].minCbr)}</td>`).join('')}<td class="num">${a.dsn800 === null ? '—' : Math.round(a.dsn800)}</td><td><button class="btn" style="padding:3px 8px;font-size:12px" data-act="dcppt" data-i="${i}">Open</button></td></tr>`; }).join('')}
+    </tbody></table></div>
+    <h3>Each band over the whole survey</h3>${dcpStatsTable()}
+    <h3>Uniform sections</h3><p class="sub">Found with the cumulative difference method (AASHTO 1993, Appendix J) on the CBR of one band. Each section has at least three points. Design each section on its own 10th-percentile value.</p>
+    <div class="fields" style="margin-bottom:10px"><div class="field"><label for="f-dcpsec">Band to divide on</label><select id="f-dcpsec" data-act="dcpsec">${D.bands.map((b, k) => `<option value="${k}" ${k === +D.sectionBand ? 'selected' : ''}>${esc(b.name)}</option>`).join('')}</select></div></div>
+    ${dcpSectionsTable() || '<p class="sub">Enter chainages for at least two points.</p>'}`;
+}
+function renderDcp() {
+  const D = S.dcp; if (!D.points.length) D.points.push(blankDcpPoint(1));
+  const i = Math.min(S.ui.dcpPoint || 0, D.points.length - 1); S.ui.dcpPoint = i;
+  const p = D.points[i], a = R.dcp[i];
+  const bandRows = D.bands.map((b, k) => `<tr><td><input class="tag wide" data-bind="dcp.bands.${k}.name" value="${esc(b.name)}" aria-label="Band name"></td><td>${cell(`dcp.bands.${k}.to`)}</td><td>${cell(`dcp.bands.${k}.minCbr`)}</td><td>${D.bands.length > 1 ? `<button class="rowx" data-act="delband" data-i="${k}" aria-label="Remove band">×</button>` : ''}</td></tr>`).join('');
+  const rows = p.readings.map((r, k) => { const d = a.rows.find((x) => String(x.blows) === String(+r.blows)); return `<tr><td>${cell(`dcp.points.${i}.readings.${k}.blows`)}</td><td>${cell(`dcp.points.${i}.readings.${k}.reading`)}</td><td class="num" id="dz${k}">${d ? f(d.pen, 0) : '—'}</td><td><button class="rowx" data-act="deldrd" data-i="${k}" aria-label="Remove reading">×</button></td></tr>`; }).join('');
+  return `<section class="panel">
+    <div class="sheet"><h2>DCP survey setup</h2><p class="sub">Dynamic cone penetrometer, 8 kg hammer, 575 mm drop, 60° cone (TRL ORN 8, ASTM D6951). Each band is a pavement layer. CBR in a band is worked out from the average penetration per blow (DN) through it.</p>
+      <div class="fields">
+        <div class="field wide"><label for="f-dcpcorr">DN to CBR correlation</label><select id="f-dcpcorr" data-act="dcpcorr">${Object.entries(G.DCP_CORRELATIONS).map(([k, c]) => `<option value="${k}" ${k === D.correlation ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}</select></div>
+        ${field('Layer-finding tolerance', 'dcp.tolerance', { num: 1, unit: 'mm' })}
+      </div>
+      <div class="tbl-wrap" style="margin-top:14px;max-width:560px"><table><thead><tr><th style="text-align:left">Band (layer)</th><th>Bottom depth (mm)</th><th>Minimum CBR (%)</th><th></th></tr></thead><tbody>${bandRows}</tbody></table></div>
+      <div class="btns"><button class="btn" data-act="addband">Add band</button></div>
+      <ul class="notes"><li class="note">DCP CBR is in situ, at the moisture content on the day of testing. It is not the soaked laboratory CBR that the specification check uses. Set the minimum values for your project.</li></ul>
+    </div>
+    <div class="chips" role="group" aria-label="Test points">${D.points.map((q, k) => `<button class="chip" data-act="dcppt" data-i="${k}" aria-pressed="${k === i}">${esc(q.id)} <span class="num">${esc(q.chainage || '—')}</span></button>`).join('')}
+      <button class="btn" data-act="adddcp">Add test point</button>${D.points.length > 1 ? `<button class="btn" data-act="deldcp">Remove ${esc(p.id)}</button>` : ''}</div>
+    <div class="grid2">
+      <div class="sheet"><h2>Test point ${esc(p.id)}</h2><p class="sub">Record the scale reading after each set of blows. Blows are cumulative from the start of the test.</p>
+        <div class="fields" style="margin-bottom:14px">
+          ${field('Point no.', `dcp.points.${i}.id`)}
+          ${field('Chainage', `dcp.points.${i}.chainage`, { ph: '6+450' })}
+          ${field('Offset', `dcp.points.${i}.offset`, { ph: 'LHS, CL, RHS' })}
+          ${field('Zero reading', `dcp.points.${i}.zero`, { num: 1, unit: 'mm' })}
+        </div>
+        <div class="tbl-wrap"><table><thead><tr><th>Cumulative blows</th><th>Scale reading (mm)</th><th>Depth (mm)</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div class="btns"><button class="btn" data-act="adddrd">Add reading</button></div>
+        <details class="share"><summary>Paste readings from a spreadsheet</summary><p class="sub">Two columns per line: cumulative blows, then scale reading. This replaces the readings for ${esc(p.id)}.</p>
+          <textarea id="dcppaste" placeholder="0 102&#10;5 118&#10;10 131"></textarea><div class="btns"><button class="btn" data-act="dcppaste">Use pasted readings</button></div></details>
+      </div>
+      <div class="sheet"><h2>Result</h2><p class="sub">Straight runs of the curve are layers of even strength. Change the tolerance to find more or fewer layers.</p><div id="dcpOut">${dcpPointOut()}</div></div>
+    </div>
+    <div class="sheet"><h2>Survey along the road</h2><p class="sub">CBR of each band at every test point. Values in red are below the band's minimum.</p><div id="dcpSurvey">${dcpSurveyOut()}</div></div>
+  </section>`;
+}
+
 function verdictText() {
   const c = R.comply, passing = c.filter((r) => r.status === 'PASS');
   if (passing.length) return `Meets the requirements for <b>${esc(passing[passing.length - 1].layer)}</b>${passing.length > 1 ? ` (and ${passing.slice(0, -1).map((p) => esc(p.layer)).join(', ')})` : ''}.`;
@@ -891,6 +1041,7 @@ function renderSummary() {
     <div><h3>Specification check: ${esc(spec().name)}</h3>${jobSel().length ? `<p class="sub" style="margin:0 0 8px">Layers on this job: ${jobSel().map(esc).join(', ')}</p>` : ''}<div class="verdict">${verdictText()}</div>
       <div class="tbl-wrap"><table><thead><tr><th>Layer</th><th>Result</th><th>Checks</th></tr></thead><tbody>${R.comply.map((r) => `<tr><td>${esc(r.layer)}</td><td style="text-align:left">${pill(r.status)}</td><td style="text-align:left;white-space:normal">${r.checks.map((k) => `${esc(k.name)} ${fmtCheck(k)} (${k.nolimit ? 'limit not set' : esc(k.limit)})${k.note ? ` ${esc(k.note)}` : ''}`).join('; ')}</td></tr>`).join('')}</tbody></table></div></div>
     ${R.field.length ? `<div><h3>Field compaction</h3><div class="tbl-wrap"><table><thead><tr><th>Test no.</th><th style="text-align:left">Location</th><th style="text-align:left">Layer</th><th>Dry density (Mg/m³)</th><th>RC (%)</th><th>Required (%)</th><th style="text-align:left">Result</th></tr></thead><tbody>${R.field.map((r) => `<tr><td>${esc(r.id)}</td><td style="text-align:left">${esc(r.location)}</td><td style="text-align:left">${esc(r.layer)}</td><td class="num">${f(r.dry, 3)}</td><td class="num">${f(r.rc, 1)}</td><td class="num">${r.required ?? '—'}</td><td style="text-align:left">${fieldPass(r)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+    ${R.dcpHas ? `<div><h3>DCP survey</h3><p class="sub" style="margin:0 0 8px">${S.dcp.points.length} test points. ${esc(G.DCP_CORRELATIONS[S.dcp.correlation].label)}. In-situ values at field moisture.</p>${dcpLegend()}${dcpChainageChart()}${dcpStatsTable()}${dcpSectionsTable()}</div>` : ''}
     ${allWarn.length ? `<div><h3>Remarks</h3>${notes(allWarn)}</div>` : ''}
     <div class="signoff"><div><b>${esc(p.testedBy)}</b>Tested by</div><div><b>${esc(p.checkedBy)}</b>Checked by</div><div><b></b>Approved (engineer)</div></div>
     <p class="foot">Results are computed from the entered readings and must be checked by a competent engineer before issue. MDD and OMC are taken from a least-squares fit of the test points.</p>
@@ -914,10 +1065,16 @@ function summaryText() {
   lines.splice(lines.length - 1, 1, `Specification check (${spec().name}):`);
   R.comply.forEach((r) => { lines.push(`  ${r.layer}: ${STATUS_LABEL[r.status]}`); const env = r.checks.find((k) => k.kind === 'envelope'); if (env && env.note) lines.push(`    Grading ${env.note}`); });
   if (R.field.length) { lines.push('', 'Field compaction:'); R.field.forEach((r) => lines.push(`  ${r.id} ${r.location} (${r.layer}): dry density ${f(r.dry, 3)} Mg/m3, RC ${f(r.rc, 1)}% (required ${r.required ?? '-'}%) ${r.pass === null ? '' : r.pass ? 'PASS' : 'FAIL'}`)); }
+  if (R.dcpHas) {
+    lines.push('', `DCP survey (${G.DCP_CORRELATIONS[S.dcp.correlation].label}; in-situ CBR at field moisture):`);
+    R.dcp.forEach((a, i) => { const p = S.dcp.points[i]; lines.push(`  ${p.id} ${p.chainage} ${p.offset}: ${a.bands.map((b) => `${b.name} ${fcbr(b.cbr)}`).join(', ')}; DSN800 ${a.dsn800 === null ? '-' : Math.round(a.dsn800)}`); });
+    R.dcpStats.forEach((b) => lines.push(`  ${b.name} (${b.from}-${b.to} mm): mean CBR ${fcbr(b.mean)}, 10th percentile ${fcbr(b.p10)}, lowest ${fcbr(b.min)}${b.minCbr !== null ? `, ${b.below} of ${b.n} points below ${b.minCbr}` : ''}`));
+    R.dcpSec.sections.forEach((x, k) => lines.push(`  Uniform section ${k + 1}: ${G.fmtChainage(x.from)} to ${G.fmtChainage(x.to)}, ${x.n} points, mean CBR ${fcbr(x.mean)}, 10th percentile ${fcbr(x.p10)}`));
+  }
   return lines.join('\n');
 }
 
-const RENDER = { project: renderProject, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, summary: renderSummary };
+const RENDER = { project: renderProject, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, summary: renderSummary };
 function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
@@ -941,6 +1098,11 @@ function refresh() {
     $('#specOut').innerHTML = specOut(); $('#propsOut').innerHTML = propsOut();
     R.field.forEach((r, i) => { const d = $('#fd' + i); if (d) { d.textContent = f(r.dry, 3); $('#fr' + i).textContent = f(r.rc, 1); $('#fq' + i).textContent = `${r.required ?? '—'}${r.minRc != null ? ` / ${r.minRc}` : ''}`; $('#fp' + i).innerHTML = fieldPass(r); } });
     $('#fdLots').innerHTML = lotsOut();
+  } else if (t === 'dcp') {
+    const i = S.ui.dcpPoint, a = R.dcp[i];
+    S.dcp.points[i].readings.forEach((r, k) => { const c = $('#dz' + k); if (c) { const d = a.rows.find((x) => String(x.blows) === String(+r.blows)); c.textContent = d ? f(d.pen, 0) : '—'; } });
+    document.querySelectorAll('.chip[data-act="dcppt"]').forEach((ch) => { const k = +ch.dataset.i; ch.firstChild.textContent = S.dcp.points[k].id + ' '; ch.querySelector('.num').textContent = S.dcp.points[k].chainage || '—'; });
+    $('#dcpOut').innerHTML = dcpPointOut(); $('#dcpSurvey').innerHTML = dcpSurveyOut();
   }
   save();
 }
@@ -973,6 +1135,8 @@ document.addEventListener('change', (e) => {
   if (a === 'gset') { const old = S.grading.rows; S.grading.set = v; S.grading.rows = G.SIEVE_SETS[v].sizes.map((size) => { const o = old.find((r) => +r.size === size); return { size, retained: o ? o.retained : '' }; });
     toast('Sieve sizes changed. Masses on sieves common to both sets were kept.'); }
   if (a === 'flayer') S.field[+e.target.dataset.i].layer = v;
+  if (a === 'dcpcorr') S.dcp.correlation = v;
+  if (a === 'dcpsec') S.dcp.sectionBand = +v;
   render();
 });
 document.addEventListener('click', (e) => {
@@ -1020,18 +1184,33 @@ document.addEventListener('click', (e) => {
       S.job[spec().id] = next.length === names.length ? [] : next; break;
     }
     case 'joball': S.job[spec().id] = []; break;
+    case 'dcppt': S.ui.dcpPoint = i; if (S.ui.tab !== 'dcp') S.ui.tab = 'dcp'; break;
+    case 'adddcp': { const P = S.dcp.points, last = P[P.length - 1], n = blankDcpPoint(P.length + 1); const c = G.parseChainage(last && last.chainage);
+      if (c !== null) n.chainage = G.fmtChainage(c + (P.length > 1 ? c - (G.parseChainage(P[P.length - 2].chainage) ?? c - 100) : 100)); P.push(n); S.ui.dcpPoint = P.length - 1; break; }
+    case 'deldcp': S.dcp.points.splice(S.ui.dcpPoint, 1); S.ui.dcpPoint = Math.max(0, S.ui.dcpPoint - 1); break;
+    case 'adddrd': { const R0 = S.dcp.points[S.ui.dcpPoint].readings, b = nn(R0.length ? R0[R0.length - 1].blows : 0) ?? 0, pb = R0.length > 1 ? nn(R0[R0.length - 2].blows) ?? b - 5 : b - 5; R0.push({ blows: String(b + Math.max(1, b - pb)), reading: '' }); break; }
+    case 'deldrd': S.dcp.points[S.ui.dcpPoint].readings.splice(i, 1); break;
+    case 'addband': { const B = S.dcp.bands, to = nn(B.length ? B[B.length - 1].to : 0) ?? 0; B.push({ name: 'Layer ' + (B.length + 1), to: String(to + 200), minCbr: '' }); break; }
+    case 'delband': S.dcp.bands.splice(i, 1); S.dcp.sectionBand = Math.min(+S.dcp.sectionBand || 0, S.dcp.bands.length - 1); break;
+    case 'dcppaste': {
+      const rows = $('#dcppaste').value.split(/\r?\n/).map((l) => l.trim().split(/[\s,;]+/).filter(Boolean).map(Number)).filter((r) => r.length >= 2 && r.every((x) => !isNaN(x)));
+      if (!rows.length) { toast('No readings found. Put blows and scale reading on each line.'); return; }
+      const p = S.dcp.points[S.ui.dcpPoint]; p.readings = rows.map((r) => ({ blows: String(r[0]), reading: String(r[1]) }));
+      if (p.zero === '' && rows[0][0] === 0) p.zero = String(rows[0][1]);
+      toast(`${rows.length} readings loaded for ${p.id}.`); break;
+    }
     case 'new': {
       const keepLib = S.lib;
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
-        cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], ui: { tab: 'project', specimen: 0 }, isExample: false };
+        cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), ui: { tab: 'project', specimen: 0 }, isExample: false };
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       toast('New sample started. Your specifications were kept.'); break;
     }
     case 'example': S = freshState(); S.ui.tab = 'project'; toast('Example data reloaded.'); break;
     case 'copyjson': { const o = clone(S); delete o.ui; delete o.lib; copy(JSON.stringify(o), 'Sample data copied. Paste it into a text file to keep it.'); return; }
     case 'loadjson': {
-      try { const o = JSON.parse($('#copybox').value); if (!o.compaction || !o.cbr) throw 0; o.ui = { tab: 'compaction', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; S = o; toast('Sample data loaded.'); }
+      try { const o = JSON.parse($('#copybox').value); if (!o.compaction || !o.cbr) throw 0; o.ui = { tab: 'compaction', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.dcp = o.dcp || blankDcp(); o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; S = o; toast('Sample data loaded.'); }
       catch (_) { toast('That text is not GeoLab sample data. Copy it again from "Copy sample data".'); return; }
       break;
     }

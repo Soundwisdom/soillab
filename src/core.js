@@ -482,6 +482,121 @@
     return rows;
   }
 
+
+  // ---------- DCP (TRL 8 kg / 575 mm, 60° cone; ASTM D6951) ----------
+  /* In-situ CBR from penetration rate DN (mm/blow). Empirical correlations, 60° cone. */
+  const DCP_CORRELATIONS = {
+    TRL: { label: 'TRL (ORN 8): log CBR = 2.48 − 1.057 log DN', f: (dn) => Math.pow(10, 2.48 - 1.057 * Math.log10(dn)) },
+    ASTM: { label: 'ASTM D6951: CBR = 292 / DN^1.12 (all soils except CL < CBR 10 and CH)', f: (dn) => 292 / Math.pow(dn, 1.12) },
+    ASTM_CL: { label: 'ASTM D6951, CL soils with CBR < 10: CBR = 1 / (0.017019 DN)²', f: (dn) => 1 / Math.pow(0.017019 * dn, 2) },
+    ASTM_CH: { label: 'ASTM D6951, CH soils: CBR = 1 / (0.002871 DN)', f: (dn) => 1 / (0.002871 * dn) },
+    KLEYN: { label: 'Kleyn & Van Heerden: log CBR = 2.632 − 1.28 log DN', f: (dn) => Math.pow(10, 2.632 - 1.28 * Math.log10(dn)) },
+  };
+  const dcpCbr = (dn, key) => (dn && dn > 0 ? (DCP_CORRELATIONS[key] || DCP_CORRELATIONS.TRL).f(dn) : null);
+
+  /* point: { zero, readings:[{blows (cumulative), reading (mm on the scale)}] } -> [{blows, pen}] from 0,0 */
+  function dcpProfile(point) {
+    const z = num(point.zero) ?? 0;
+    const rows = (point.readings || []).map((r) => ({ blows: num(r.blows), pen: num(r.reading) === null ? null : num(r.reading) - z }))
+      .filter((r) => r.blows !== null && r.pen !== null).sort((a, b) => a.blows - b.blows || a.pen - b.pen);
+    if (!rows.length || rows[0].blows !== 0) rows.unshift({ blows: 0, pen: 0 });
+    return rows;
+  }
+  // blows needed to reach depth d (linear between readings); null if the test stopped short
+  function blowsAtDepth(rows, d) {
+    if (d <= 0) return 0;
+    for (let i = 0; i < rows.length - 1; i++) {
+      const a = rows[i], b = rows[i + 1];
+      if (d >= a.pen && d <= b.pen && b.pen > a.pen) return a.blows + ((d - a.pen) / (b.pen - a.pen)) * (b.blows - a.blows);
+    }
+    return null;
+  }
+  // Ramer–Douglas–Peucker on (blows, depth): straight runs of the curve are layers of uniform strength
+  function dcpLayers(rows, tol, key) {
+    if (rows.length < 2) return [];
+    const keep = new Array(rows.length).fill(false); keep[0] = keep[rows.length - 1] = true;
+    const rdp = (i, j) => {
+      const a = rows[i], b = rows[j]; let dmax = 0, k = -1;
+      for (let m = i + 1; m < j; m++) {
+        const t = (rows[m].blows - a.blows) / (b.blows - a.blows || 1);
+        const d = Math.abs(rows[m].pen - (a.pen + t * (b.pen - a.pen))); // vertical (depth) deviation, mm
+        if (d > dmax) { dmax = d; k = m; }
+      }
+      if (k > 0 && dmax > tol) { keep[k] = true; rdp(i, k); rdp(k, j); }
+    };
+    rdp(0, rows.length - 1);
+    const pts = rows.filter((_, i) => keep[i]);
+    const out = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i], b = pts[i + 1], nb = b.blows - a.blows;
+      if (nb <= 0) continue;
+      const dn = (b.pen - a.pen) / nb;
+      out.push({ top: a.pen, bottom: b.pen, blows: nb, dn, cbr: dcpCbr(dn, key) });
+    }
+    return out;
+  }
+  /* bands: [{name, to (depth of bottom, mm)}] top-down; returns DN and CBR per band */
+  function analyseDcp(point, opts) {
+    opts = opts || {};
+    const key = opts.correlation || 'TRL';
+    const rows = dcpProfile(point);
+    const maxPen = rows.length ? Math.max(...rows.map((r) => r.pen)) : 0;
+    const warnings = [];
+    for (let i = 1; i < rows.length; i++) if (rows[i].pen < rows[i - 1].pen - 0.5) { warnings.push(`Depth decreases at ${rows[i].blows} blows. Check the readings.`); break; }
+    let top = 0;
+    const bands = (opts.bands || []).map((b) => {
+      const to = num(b.to), from = top; top = to ?? top;
+      if (to === null || to <= from) return { name: b.name, from, to, dn: null, cbr: null };
+      const bottom = Math.min(to, maxPen);
+      const b0 = blowsAtDepth(rows, from), b1 = blowsAtDepth(rows, bottom);
+      const partial = bottom < to;
+      if (b0 === null || b1 === null || bottom - from < 10 || b1 <= b0) return { name: b.name, from, to, dn: null, cbr: null, partial, short: true };
+      const dn = (bottom - from) / (b1 - b0);
+      return { name: b.name, from, to, dn, cbr: dcpCbr(dn, key), partial, tested: bottom - from };
+    });
+    const b800 = blowsAtDepth(rows, 800);
+    return { rows, maxPen, bands, layers: dcpLayers(rows, num(opts.tolerance) || 10, key), dsn800: b800, warnings };
+  }
+
+  // p-th percentile (0–100) with linear interpolation
+  function percentile(vals, p) {
+    const v = vals.filter((x) => x !== null && !isNaN(x)).sort((a, b) => a - b);
+    if (!v.length) return null;
+    const r = (p / 100) * (v.length - 1), lo = Math.floor(r), hi = Math.ceil(r);
+    return v[lo] + (r - lo) * (v[hi] - v[lo]);
+  }
+  /* Uniform sections by the cumulative difference method (AASHTO 1993, App. J).
+     series: [{x (chainage, m), v}] -> sections [{from, to, n, mean, p10}] split where the cumulative sum turns. */
+  function uniformSections(series, minPoints) {
+    const s = series.filter((p) => p.v !== null && p.x !== null).sort((a, b) => a.x - b.x);
+    minPoints = minPoints || 3;
+    if (s.length < 2) return { z: [], sections: s.length ? [{ from: s[0].x, to: s[0].x, n: 1, mean: s[0].v, p10: s[0].v }] : [] };
+    const mean = s.reduce((a, p) => a + p.v, 0) / s.length;
+    let acc = 0; const z = s.map((p) => ({ x: p.x, z: (acc += p.v - mean) }));
+    // turning points of z = where the series crosses the overall mean
+    let cuts = [];
+    for (let i = 1; i < s.length; i++) if ((s[i].v - mean) * (s[i - 1].v - mean) < 0) cuts.push(i);
+    // drop cuts that would leave a section shorter than minPoints
+    const bounds = [0];
+    cuts.forEach((c) => { if (c - bounds[bounds.length - 1] >= minPoints) bounds.push(c); });
+    if (s.length - bounds[bounds.length - 1] < minPoints && bounds.length > 1) bounds.pop();
+    bounds.push(s.length);
+    const sections = [];
+    for (let k = 0; k < bounds.length - 1; k++) {
+      const part = s.slice(bounds[k], bounds[k + 1]), v = part.map((p) => p.v);
+      sections.push({ from: part[0].x, to: part[part.length - 1].x, n: part.length, mean: v.reduce((a, b) => a + b, 0) / v.length, p10: percentile(v, 10), min: Math.min(...v) });
+    }
+    return { z, sections, mean };
+  }
+  // "6+450" or "6450" -> metres
+  function parseChainage(c) {
+    if (c === null || c === undefined || c === '') return null;
+    const m = String(c).trim().match(/^(\d+)\s*\+\s*(\d+(?:\.\d+)?)$/);
+    if (m) return +m[1] * 1000 + +m[2];
+    return num(c);
+  }
+  const fmtChainage = (x) => (x === null || x === undefined ? '' : `${Math.floor(x / 1000)}+${String(Math.round(x % 1000)).padStart(3, '0')}`);
+
   // ---------- Compliance ----------
   /* layer row: { layer, atPct (required relative compaction, %), minCbr, maxSwell, maxLL, maxPI, note }
      Blank limits are not checked. A required RC with no CBR limit is reported for information.
@@ -583,6 +698,7 @@
     COMPACTION_METHODS, CBR_METHODS, moistureFromTin, bulkDensity, dryDensity, airVoidsDensity,
     polyfit, polyval, analyseCompaction, originCorrection, analyseCbrFace, analyseCbrSpecimen,
     cbrAtCompaction, checkCompliance, fieldCompaction, fieldLots, interp,
+    DCP_CORRELATIONS, dcpCbr, dcpProfile, blowsAtDepth, dcpLayers, analyseDcp, percentile, uniformSections, parseChainage, fmtChainage,
     SIEVE_SETS, LIMIT_METHODS, analyseGrading, passingAt, sizeAtPassing, analyseLimits, aLine, fineGroup, classifyUSCS, classifyAASHTO, bsPlasticity, checkEnvelope,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
