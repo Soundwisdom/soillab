@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ title }}</title>
+<style>
+  :root {
+    --ink: #1f2933; --muted: #5f6b7a; --line: #d9dee5; --bg: #ffffff; --panel: #f6f8fa;
+    --accent: #2b6cb0; --pass: #2f855a; --pass-bg: #e6f4ea; --fail: #c53030; --fail-bg: #fdecec;
+    --warn-bg: #fff8e6; --warn: #8a5a00;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  main { max-width: 1120px; margin: 0 auto; padding: 32px 16px 64px; }
+  header { border-bottom: 2px solid var(--ink); padding-bottom: 12px; margin-bottom: 24px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 36px 0 12px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+  h3 { font-size: 15px; margin: 20px 0 8px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .table-wrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th { background: var(--panel); font-weight: 600; white-space: normal; vertical-align: bottom; }
+  th:first-child, td:first-child, td.text, th.text { text-align: left; }
+  td.wrap { white-space: normal; text-align: left; min-width: 180px; }
+  .sample { break-inside: avoid-page; }
+  .sample-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+  .uscs { font-weight: 700; color: var(--accent); }
+  .kv { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 12px 0; }
+  .kv div { background: var(--panel); border-radius: 6px; padding: 8px 10px; }
+  .kv span { display: block; color: var(--muted); font-size: 12px; }
+  .kv b { font-size: 16px; font-variant-numeric: tabular-nums; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+  .charts.single { grid-template-columns: minmax(0, 620px); }
+  .charts img { width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+  .notes { background: var(--warn-bg); color: var(--warn); border-radius: 6px; padding: 8px 12px 8px 28px; margin: 10px 0; }
+  .errors { background: var(--fail-bg); color: var(--fail); border-radius: 6px; padding: 8px 12px 8px 28px; margin: 10px 0; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-weight: 600; font-size: 12px; }
+  .PASS { background: var(--pass-bg); color: var(--pass); }
+  .FAIL { background: var(--fail-bg); color: var(--fail); }
+  .N\/A { background: var(--panel); color: var(--muted); }
+  .counts { display: flex; gap: 8px; margin-bottom: 8px; }
+  footer { margin-top: 48px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+  @media print { main { padding: 0; } h2 { break-after: avoid; } .sample { page-break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>{{ title }}</h1>
+  <div class="meta">{% if project %}{{ project }} &middot; {% endif %}Generated {{ generated }} &middot; soillab {{ version }}</div>
+</header>
+
+{% if samples %}
+<h2>Summary of laboratory results</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr>
+    <th>Sample</th><th class="text">Location</th><th>Depth (m)</th><th>w (%)</th>
+    <th>LL</th><th>PL</th><th>PI</th><th>Gravel (%)</th><th>Sand (%)</th><th>Fines (%)</th>
+    <th>MDD (Mg/m³)</th><th>OMC (%)</th><th class="text">USCS</th>
+  </tr></thead>
+  <tbody>
+  {% for e in samples %}{% set s = e.s %}{% set a = s.atterberg %}{% set p = s.psd %}{% set c = s.compaction %}
+  <tr>
+    <td>{{ s.sample_id }}</td>
+    <td class="text">{{ s.info.get('location', '') }}</td>
+    <td>{{ s.info.get('depth_m') | f(2) }}</td>
+    <td>{{ (s.moisture.mean if s.moisture else none) | f }}</td>
+    {% if a and a.non_plastic %}<td>NP</td><td>NP</td><td>NP</td>
+    {% else %}<td>{{ (a.liquid_limit if a else none) | f(0) }}</td><td>{{ (a.plastic_limit if a else none) | f(0) }}</td><td>{{ (a.plasticity_index if a else none) | f(0) }}</td>{% endif %}
+    <td>{{ (p.gravel if p else none) | f(0) }}</td><td>{{ (p.sand if p else none) | f(0) }}</td><td>{{ (p.fines if p else none) | f(0) }}</td>
+    <td>{{ (c.max_dry_density if c else none) | f(3) }}</td><td>{{ (c.optimum_moisture if c else none) | f }}</td>
+    <td class="text"><span class="uscs">{{ s.classification.symbol if s.classification else '' }}</span></td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+{% if plasticity %}
+<h2>Plasticity chart</h2>
+<div class="charts single"><img src="data:image/png;base64,{{ plasticity }}" alt="Plasticity chart"></div>
+{% endif %}
+
+{% if field %}
+<h2>Field density tests</h2>
+<div class="counts">
+  <span class="pill PASS">{{ field.passed }} pass</span>
+  <span class="pill FAIL">{{ field.failed }} fail</span>
+  {% if field.na %}<span class="pill N/A">{{ field.na }} not assessed</span>{% endif %}
+</div>
+<div class="table-wrap">
+<table>
+  <thead><tr>
+    <th>Test</th>{% if field.has.date %}<th class="text">Date</th>{% endif %}{% if field.has.location %}<th class="text">Location</th>{% endif %}{% if field.has.method %}<th class="text">Method</th>{% endif %}
+    <th>Wet density (Mg/m³)</th><th>w (%)</th><th>Dry density (Mg/m³)</th><th class="text">Reference<br>MDD / OMC</th>
+    <th>Rel. compaction (%)</th><th>w &minus; OMC</th>
+    <th class="text">Result</th><th class="text">Notes</th>
+  </tr></thead>
+  <tbody>
+  {% for r in field.rows %}
+  <tr>
+    <td>{{ r.test_id }}</td>{% if field.has.date %}<td class="text">{{ r.date if r.date == r.date and r.date is not none else '' }}</td>{% endif %}{% if field.has.location %}<td class="text">{{ r.location if r.location == r.location and r.location is not none else '' }}</td>{% endif %}{% if field.has.method %}<td class="text">{{ r.method if r.method == r.method and r.method is not none else '' }}</td>{% endif %}
+    <td>{{ r.wet_density_Mgm3 | f(3) }}</td><td>{{ r.moisture_pct | f }}</td><td>{{ r.dry_density_Mgm3 | f(3) }}</td>
+    <td class="text">{{ r.reference_sample or '' }}<br><small class="meta">{{ r.mdd_Mgm3 | f(3) }} / {{ r.omc_pct | f }}</small></td>
+    <td><b>{{ r.relative_compaction_pct | f }}</b><br><small class="meta">min {{ r.required_pct | f(0) }}</small></td>
+    <td>{% if r.moisture_deviation_pct is not none and r.moisture_deviation_pct == r.moisture_deviation_pct %}{{ '%+.1f' | format(r.moisture_deviation_pct) }}{% else %}&ndash;{% endif %}</td>
+    <td class="text"><span class="pill {{ r.result }}">{{ r.result }}</span></td>
+    <td class="wrap">{{ r.notes }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+{% if samples %}
+<h2>Sample results</h2>
+{% for e in samples %}{% set s = e.s %}{% set a = s.atterberg %}{% set p = s.psd %}{% set c = s.compaction %}
+<section class="sample">
+  <h3 class="sample-head">
+    <span>{{ s.sample_id }}</span>
+    {% if s.classification %}<span class="uscs">{{ s.classification.symbol }}</span><span>{{ s.classification.name }}</span>{% endif %}
+  </h3>
+  {% if s.info %}<div class="meta">
+    {% if s.info.get('location') %}{{ s.info.location }}{% endif %}{% if s.info.get('depth_m') is not none %} &middot; {{ s.info.depth_m | f(2) }} m{% endif %}{% if s.info.get('description') %} &middot; {{ s.info.description }}{% endif %}
+  </div>{% endif %}
+
+  <div class="kv">
+    {% if s.moisture %}<div><span>Moisture content</span><b>{{ s.moisture.mean | f }} %</b></div>{% endif %}
+    {% if a %}
+      {% if a.non_plastic %}<div><span>Plasticity</span><b>Non-plastic</b></div>
+      {% else %}
+        {% if a.liquid_limit is not none %}<div><span>Liquid limit{% if a.method %} ({{ a.method }}){% endif %}</span><b>{{ a.liquid_limit | f(0) }} %</b></div>{% endif %}
+        {% if a.plastic_limit is not none %}<div><span>Plastic limit</span><b>{{ a.plastic_limit | f(0) }} %</b></div>{% endif %}
+        {% if a.plasticity_index is not none %}<div><span>Plasticity index</span><b>{{ a.plasticity_index | f(0) }} %</b></div>{% endif %}
+      {% endif %}
+    {% endif %}
+    {% if p %}
+      <div><span>Gravel / sand / fines</span><b>{{ p.gravel | f(0) }} / {{ p.sand | f(0) }} / {{ p.fines | f(0) }} %</b></div>
+      <div><span>D10 / D30 / D60 (mm)</span><b>{{ p.d10 | g }} / {{ p.d30 | g }} / {{ p.d60 | g }}</b></div>
+      <div><span>Cu / Cc</span><b>{{ p.cu | f }} / {{ p.cc | f(2) }}</b></div>
+    {% endif %}
+    {% if c %}
+      <div><span>Max dry density{% if c.test_type %} ({{ c.test_type }}){% endif %}</span><b>{{ c.max_dry_density | f(3) }} Mg/m³</b></div>
+      <div><span>Optimum moisture</span><b>{{ c.optimum_moisture | f }} %</b></div>
+    {% endif %}
+  </div>
+
+  {% if s.errors %}<ul class="errors">{% for n in s.errors %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+  {% if s.notes %}<ul class="notes">{% for n in s.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+
+  {% if e.charts %}
+  <div class="charts">
+    {% if e.charts.psd %}<img src="data:image/png;base64,{{ e.charts.psd }}" alt="Grading curve {{ s.sample_id }}">{% endif %}
+    {% if e.charts.flow %}<img src="data:image/png;base64,{{ e.charts.flow }}" alt="Liquid limit flow curve {{ s.sample_id }}">{% endif %}
+    {% if e.charts.compaction %}<img src="data:image/png;base64,{{ e.charts.compaction }}" alt="Compaction curve {{ s.sample_id }}">{% endif %}
+  </div>
+  {% endif %}
+
+  {% if p %}
+  <details><summary>Grading data</summary>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Sieve (mm)</th>{% for sz in p.sieves_mm %}<th>{{ sz | g }}</th>{% endfor %}</tr></thead>
+    <tbody><tr><td>% passing</td>{% for v in p.percent_passing %}<td>{{ v | f }}</td>{% endfor %}</tr></tbody>
+  </table></div>
+  </details>
+  {% endif %}
+</section>
+{% endfor %}
+{% endif %}
+
+<footer>
+  Classification per USCS (ASTM D2487); organic soils are not identified. Liquid limit by Casagrande cup
+  (at 25 blows) or fall cone (at 20 mm penetration). Compaction MDD/OMC from a polynomial fit through the test points.
+  Results should be checked by a competent person before use.
+</footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,6 @@
+sample_id,test_type,point,mould_mass_g,mould_soil_mass_g,mould_volume_cm3,moisture_pct,specific_gravity
+BH1-3.0,Standard Proctor,1,4185.0,5986.2,944,6.0,2.65
+BH1-3.0,Standard Proctor,2,4185.0,6101.6,944,8.0,2.65
+BH1-3.0,Standard Proctor,3,4185.0,6178.7,944,10.0,2.65
+BH1-3.0,Standard Proctor,4,4185.0,6183.2,944,12.0,2.65
+BH1-3.0,Standard Proctor,5,4185.0,6143.6,944,14.0,2.65
