@@ -1,0 +1,5 @@
+sample_id,container_mass_g,wet_mass_g,dry_mass_g,moisture_pct
+BH1-1.0,20.00,75.30,64.10,
+BH1-1.0,18.50,70.20,59.80,
+BH1-3.0,,,,8.5
+TP2-0.5,25.10,412.60,380.20,

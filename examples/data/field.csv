@@ -1,0 +1,6 @@
+test_id,date,location,method,wet_density_Mgm3,moisture_pct,reference_sample,min_relative_compaction_pct,moisture_tolerance_pct
+FD-01,2026-11-24,Ch 0+020 Layer 1,Nuclear,2.05,9.5,BH1-3.0,95,2
+FD-02,2026-11-24,Ch 0+060 Layer 1,Nuclear,1.98,10.8,BH1-3.0,95,2
+FD-03,2026-11-25,Ch 0+020 Layer 2,Nuclear,2.08,11.0,BH1-3.0,95,2
+FD-04,2026-11-25,Ch 0+060 Layer 2,Sand replacement,2.02,13.0,BH1-3.0,95,2
+FD-05,2026-11-26,Ch 0+100 Layer 2,Nuclear,2.06,8.9,BH1-3.0,95,2
