@@ -1,10 +1,14 @@
-# Tests, builds and publishes the installable app to GitHub Pages on every push to main.
-# One-time setup: repository Settings > Pages > Build and deployment > Source: GitHub Actions.
-name: Publish app
+# GeoLab web app: tests, builds and publishes geolab/dist to GitHub Pages
+# whenever GeoLab changes on main. The Python package is not affected.
+# One-time setup: Settings > Pages > Build and deployment > Source: GitHub Actions.
+name: Publish GeoLab app
 
 on:
   push:
     branches: [main]
+    paths:
+      - 'geolab/**'
+      - '.github/workflows/geolab-pages.yml'
   workflow_dispatch:
 
 permissions:
@@ -19,6 +23,9 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: geolab
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,7 +40,7 @@ jobs:
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: geolab/dist
 
   deploy:
     needs: build

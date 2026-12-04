@@ -38,7 +38,7 @@ src/app.html    the page: layout, charts, specification library
 build.js        builds geolab.html (single file) and dist/ (installable app)
 geolab.html     built single-file app; open it in a browser
 pwa/            installable-app files: manifest, service worker, install/update script, icons
-.github/workflows/pages.yml  tests, builds and publishes dist/ to GitHub Pages
+docs/           sources used and an example report (PDF)
 test/test.js    calculation checks against hand-worked values
 test/seal.test.js  surface dressing checks against the manual's worked examples
 ```
@@ -62,7 +62,7 @@ Figures 5.1 (basic voids factor) and 5.2 (embedment allowance) are charts in the
 
 GeoLab is a Progressive Web App. Once it is hosted, users install it from the browser. It gets its own icon and window, works offline, and updates itself.
 
-**Publish (one time).** Push this repository to GitHub, then in the repository open *Settings > Pages > Build and deployment* and set *Source* to **GitHub Actions**. Every push to `main` then runs the tests, builds `dist/` and publishes it at `https://<owner>.github.io/<repository>/` (for this repository, `https://soundwisdom.github.io/geolab/`).
+**Publish (one time).** In the repository open *Settings > Pages > Build and deployment* and set *Source* to **GitHub Actions**. After that, every push to `main` that changes `geolab/` runs the tests, builds `dist/` and publishes it at **https://soundwisdom.github.io/soillab/**. The workflow is `.github/workflows/geolab-pages.yml` at the repository root (GitHub only runs workflows from there). It can also be run by hand from the *Actions* tab.
 
 **Install.**
 - Android (Chrome): open the link, then tap **Install** on the GeoLab bar or *menu > Install app*.
