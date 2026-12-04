@@ -89,6 +89,7 @@ def _render(results: ProjectResults, b: Branding) -> str:
         "cbr": any(s.cbr for s in results.samples.values()),
         "strength": any(s.triaxial for s in results.samples.values()),
         "compaction": any(s.compaction for s in results.samples.values()),
+        "clay": any(s.psd is not None and s.psd.has_hydrometer for s in results.samples.values()),
     }
 
     field = None
@@ -145,6 +146,15 @@ def write_excel(results: ProjectResults, path: str | Path) -> Path:
                     comp.append({"sample_id": sid, "moisture_pct": w, "dry_density_Mgm3": d})
         if comp:
             pd.DataFrame(comp).round(4).to_excel(xw, sheet_name="Compaction", index=False)
+
+        hyd = []
+        for sid, s in results.samples.items():
+            h = s.hydrometer
+            if h is not None:
+                for t, d, f in zip(h.time_min, h.diameter_mm, h.percent_finer):
+                    hyd.append({"sample_id": sid, "time_min": t, "diameter_mm": d, "percent_finer": f})
+        if hyd:
+            pd.DataFrame(hyd).round(5).to_excel(xw, sheet_name="Hydrometer", index=False)
 
         cbr = []
         for sid, s in results.samples.items():

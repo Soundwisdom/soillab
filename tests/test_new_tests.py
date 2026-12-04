@@ -155,7 +155,7 @@ def results():
 
 def test_example_new_results(results):
     clay = results.samples["BH1-1.0"]
-    assert clay.bs_description.text == "Stiff brown slightly sandy CLAY of intermediate plasticity"
+    assert clay.bs_description.text == "Stiff brown sandy CLAY of intermediate plasticity"
     assert clay.undrained_strength == pytest.approx(93)
     assert clay.bs_description.strength == "high"
     assert clay.effective_strength.phi_deg == pytest.approx(26, abs=0.1)
@@ -213,7 +213,7 @@ def test_branded_report(results):
     assert "Example Geotechnical Ltd" in html
     assert "--accent: #2f6b4f" in html
     assert "data:image/svg+xml;base64," in html
-    assert "Stiff brown slightly sandy CLAY" in html
+    assert "Stiff brown sandy CLAY" in html
     html2 = render_html(results, title="Override", branding=b)
     assert "<h1>Override</h1>" in html2
 

@@ -13,8 +13,9 @@ from .cbr import CBRResult, analyse_cbr
 from .classification import Classification, classify
 from .compaction import CompactionResult, analyse_compaction, dry_density
 from .field import assess_field_tests
+from .hydrometer import HydrometerResult, analyse_hydrometer
 from .moisture import MoistureResult, analyse_moisture
-from .psd import PSDResult, percent_passing
+from .psd import PSDResult, add_fine_points, from_fine_points, percent_passing
 from .triaxial import TriaxialResult, analyse_triaxial
 
 
@@ -25,6 +26,7 @@ class SampleResults:
     moisture: MoistureResult | None = None
     atterberg: AtterbergResult | None = None
     psd: PSDResult | None = None
+    hydrometer: HydrometerResult | None = None
     compaction: CompactionResult | None = None
     classification: Classification | None = None
     bs_description: BSDescription | None = None
@@ -52,6 +54,7 @@ class SampleResults:
             ("Moisture", self.moisture),
             ("Atterberg", self.atterberg),
             ("PSD", self.psd),
+            ("Hydrometer", self.hydrometer),
             ("Compaction", self.compaction),
             ("Classification", self.classification),
             ("BS 5930 description", self.bs_description),
@@ -90,6 +93,8 @@ class ProjectResults:
                     "gravel_pct": p.gravel if p else None,
                     "sand_pct": p.sand if p else None,
                     "fines_pct": p.fines if p else None,
+                    "silt_pct": p.silt if p else None,
+                    "clay_pct": p.clay if p else None,
                     "D10_mm": p.d10 if p else None,
                     "D30_mm": p.d30 if p else None,
                     "D60_mm": p.d60 if p else None,
@@ -127,7 +132,7 @@ def _first(series: pd.Series):
 def analyse_dataset(data: dict[str, pd.DataFrame]) -> ProjectResults:
     """Analyse every sample. Errors in one test are recorded, not raised."""
     ids: list[str] = []
-    for t in ("samples", "moisture", "atterberg", "psd", "compaction", "cbr", "triaxial"):
+    for t in ("samples", "moisture", "atterberg", "psd", "hydrometer", "compaction", "cbr", "triaxial"):
         if t in data:
             ids += [i for i in data[t]["sample_id"] if i not in ids]
     samples = {i: SampleResults(i) for i in ids}
@@ -155,6 +160,10 @@ def analyse_dataset(data: dict[str, pd.DataFrame]) -> ProjectResults:
                 lambda g=g, total=total: percent_passing(g["sieve_mm"], g["mass_retained_g"], total),
                 "psd",
             )
+
+    if "hydrometer" in data:
+        for sid, g in data["hydrometer"].groupby("sample_id", sort=False):
+            _run(samples[sid], "Hydrometer", lambda g=g, s=samples[sid]: _hydrometer(g, s), "hydrometer")
 
     if "compaction" in data:
         for sid, g in data["compaction"].groupby("sample_id", sort=False):
@@ -231,6 +240,53 @@ def _cbr(g: pd.DataFrame) -> CBRResult:
     w = _first(g["moisture_pct"]) if "moisture_pct" in g else None
     rho = _first(g["dry_density_mgm3"]) if "dry_density_mgm3" in g else None
     return analyse_cbr(faces, w, rho)
+
+
+def _col(g: pd.DataFrame, name: str):
+    return _first(g[name]) if name in g else None
+
+
+def _hydrometer(g: pd.DataFrame, sample: SampleResults) -> HydrometerResult:
+    """Analyse hydrometer readings and join them onto the sample's grading curve."""
+    notes = []
+    fraction = _col(g, "passing_separating_sieve_pct")
+    sep = _col(g, "separating_sieve_mm")
+    if fraction is None and sep is not None:
+        if sample.psd is None:
+            raise ValueError("separating_sieve_mm given but the sample has no sieve results")
+        fraction = sample.psd.passing_at(sep)
+        if fraction is None:
+            raise ValueError(f"no sieve result at the separating sieve ({sep:g} mm)")
+    if fraction is None:
+        fraction = 100.0
+        if sample.psd is not None:
+            notes.append(
+                "No separating sieve given: specimen taken to represent the whole sample. "
+                "Give separating_sieve_mm if it was sieved first."
+            )
+    gs = _col(g, "specific_gravity")
+    if gs is None:
+        notes.append("Particle density not given; 2.65 Mg/m3 assumed.")
+    depth = g["effective_depth_mm"] if "effective_depth_mm" in g and g["effective_depth_mm"].notna().all() else None
+    res = analyse_hydrometer(
+        g["time_min"],
+        g["reading"],
+        g["temperature_c"],
+        dry_mass_g=_col(g, "specimen_dry_mass_g"),
+        particle_density=gs or 2.65,
+        meniscus_correction=_col(g, "meniscus_correction") if _col(g, "meniscus_correction") is not None else 0.5,
+        dispersant_reading=_col(g, "dispersant_reading") or 0.0,
+        effective_depth_mm=depth,
+        calibration_a_mm=_col(g, "hydrometer_a_mm"),
+        calibration_b_mm=_col(g, "hydrometer_b_mm"),
+        fraction_pct=float(fraction),
+    )
+    res.notes = notes + res.notes
+    if sample.psd is not None:
+        sample.psd = add_fine_points(sample.psd, res.diameter_mm, res.percent_finer)
+    else:
+        sample.psd = from_fine_points(res.diameter_mm, res.percent_finer)
+    return res
 
 
 def _atterberg(g: pd.DataFrame) -> AtterbergResult:

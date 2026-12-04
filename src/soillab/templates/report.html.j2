@@ -84,7 +84,7 @@
 <table>
   <thead><tr>
     <th>Sample</th><th class="text">Location</th><th>Depth (m)</th><th>w (%)</th>
-    <th>LL</th><th>PL</th><th>PI</th><th>Gravel (%)</th><th>Sand (%)</th><th>Fines (%)</th>
+    <th>LL</th><th>PL</th><th>PI</th><th>Gravel (%)</th><th>Sand (%)</th><th>Fines (%)</th>{% if has.clay %}<th>Clay (%)</th>{% endif %}
     <th class="text">USCS</th>{% if has.bs %}<th class="text">BS 5930 description</th>{% endif %}
   </tr></thead>
   <tbody>
@@ -96,7 +96,7 @@
     <td>{{ (s.moisture.mean if s.moisture else none) | f }}</td>
     {% if a and a.non_plastic %}<td>NP</td><td>NP</td><td>NP</td>
     {% else %}<td>{{ (a.liquid_limit if a else none) | f(0) }}</td><td>{{ (a.plastic_limit if a else none) | f(0) }}</td><td>{{ (a.plasticity_index if a else none) | f(0) }}</td>{% endif %}
-    <td>{{ (p.gravel if p else none) | f(0) }}</td><td>{{ (p.sand if p else none) | f(0) }}</td><td>{{ (p.fines if p else none) | f(0) }}</td>
+    <td>{{ (p.gravel if p else none) | f(0) }}</td><td>{{ (p.sand if p else none) | f(0) }}</td><td>{{ (p.fines if p else none) | f(0) }}</td>{% if has.clay %}<td>{{ (p.clay if p else none) | f(0) }}</td>{% endif %}
     <td class="text"><span class="uscs">{{ s.classification.symbol if s.classification else '' }}</span></td>
     {% if has.bs %}<td class="wrap bsdesc">{{ s.bs_description.text if s.bs_description else '' }}{% if s.bs_description and s.bs_description.plasticity_class and s.bs_description.plasticity_class != 'NP' %} ({{ s.bs_description.plasticity_class }}){% endif %}</td>{% endif %}
   </tr>
@@ -196,6 +196,7 @@
     {% endif %}
     {% if p %}
       <div><span>Gravel / sand / fines</span><b>{{ p.gravel | f(0) }} / {{ p.sand | f(0) }} / {{ p.fines | f(0) }} %</b></div>
+      {% if p.has_hydrometer %}<div><span>Silt / clay (&lt;0.002 mm)</span><b>{{ p.silt | f(0) }} / {{ p.clay | f(0) }} %</b></div>{% endif %}
       <div><span>D10 / D30 / D60 (mm)</span><b>{{ p.d10 | g }} / {{ p.d30 | g }} / {{ p.d60 | g }}</b></div>
       <div><span>Cu / Cc</span><b>{{ p.cu | f }} / {{ p.cc | f(2) }}</b></div>
     {% endif %}
@@ -232,9 +233,20 @@
   {% if p %}
   <details><summary>Grading data</summary>
   <div class="table-wrap"><table>
-    <thead><tr><th>Sieve (mm)</th>{% for sz in p.sieves_mm %}<th>{{ sz | g }}</th>{% endfor %}</tr></thead>
+    <thead><tr><th>Size (mm)</th>{% for sz in p.sieves_mm %}<th>{{ sz | g }}</th>{% endfor %}</tr></thead>
     <tbody><tr><td>% passing</td>{% for v in p.percent_passing %}<td>{{ v | f }}</td>{% endfor %}</tr></tbody>
   </table></div>
+  {% if s.hydrometer %}{% set h = s.hydrometer %}
+  <p class="meta">Hydrometer: {{ h.dry_mass_g | f }} g in suspension, particle density {{ h.particle_density | f(2) }} Mg/m³,
+    specimen represents {{ h.fraction_pct | f }} % of the sample.</p>
+  <div class="table-wrap"><table>
+    <thead><tr><th>Time (min)</th>{% for t in h.time_min %}<th>{{ t | g }}</th>{% endfor %}</tr></thead>
+    <tbody>
+      <tr><td>Diameter (mm)</td>{% for d in h.diameter_mm %}<td>{{ d | g }}</td>{% endfor %}</tr>
+      <tr><td>% finer</td>{% for v in h.percent_finer %}<td>{{ v | f }}</td>{% endfor %}</tr>
+    </tbody>
+  </table></div>
+  {% endif %}
   </details>
   {% endif %}
 </section>
@@ -245,7 +257,7 @@
   {% if b.footer %}<p>{{ b.footer }}</p>{% else %}
   <p>Classification per USCS (ASTM D2487); organic soils are not identified. BS 5930 descriptions are generated
   from test results (fines taken at 0.075 mm where no 0.063 mm result is available) and should be read with the logged description. Liquid limit by Casagrande cup (25 blows) or
-  fall cone (20 mm). Compaction MDD/OMC from a polynomial fit through the test points. CBR at 2.5 mm and 5.0 mm
+  fall cone (20 mm). Hydrometer diameters by Stokes' law (BS 1377-2 9.5). Compaction MDD/OMC from a polynomial fit through the test points. CBR at 2.5 mm and 5.0 mm
   penetration, higher value reported. Results should be checked by a competent person before use.</p>{% endif %}
   <p>{% if b.company %}{{ b.company }} &middot; {% endif %}{% if b.report_number %}Report {{ b.report_number }}{% if b.revision %} rev {{ b.revision }}{% endif %} &middot; {% endif %}Generated {{ generated }} with soillab {{ version }}</p>
 </footer>
