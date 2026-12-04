@@ -2,6 +2,18 @@
 
 For analysing and reporting of laboratory and field test results.
 
+## What is in this repository
+
+| Folder | What it is | How to use it |
+|---|---|---|
+| `/` (this folder) | **soillab**, a Python command-line tool: reads test results from CSV or Excel and writes an HTML report and Excel summary | See *Install* and *Quick start* below |
+| [`geolab/`](geolab/) | **GeoLab**, a browser app for the lab and field: enter readings, get results, check against GHA 2007 or your own specification, DCP survey, surface dressing design, full project report. Installs on phones and desktops and works offline | Open **https://soundwisdom.github.io/soillab/**, or see [geolab/README.md](geolab/README.md) |
+
+Both tools are kept separate: changes to one do not affect the other. GeoLab is published to GitHub
+Pages automatically when `geolab/` changes on `main` (`.github/workflows/geolab-pages.yml`).
+
+## soillab (Python tool)
+
 `soillab` reads soil test data from CSV files or an Excel workbook, does the calculations, classifies
 and describes each sample, and produces a branded HTML report with charts and an Excel summary.
 
