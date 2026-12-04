@@ -9,14 +9,30 @@ import numpy as np
 # USCS (ASTM D2487) fraction boundaries, mm
 GRAVEL_SAND_MM = 4.75
 SAND_FINES_MM = 0.075
+SILT_CLAY_MM = 0.002
 
 
 @dataclass
 class PSDResult:
-    sieves_mm: np.ndarray  # descending, pan excluded
+    sieves_mm: np.ndarray  # particle sizes, descending (sieves, then any hydrometer diameters)
     percent_passing: np.ndarray
     total_dry_mass: float
     notes: list[str] = field(default_factory=list)
+    hydrometer: np.ndarray | None = None  # True where the point comes from sedimentation
+
+    @property
+    def has_hydrometer(self) -> bool:
+        return self.hydrometer is not None and bool(self.hydrometer.any())
+
+    @property
+    def clay(self) -> float | None:
+        """Percentage finer than 0.002 mm (needs sedimentation results)."""
+        return self.passing_at(SILT_CLAY_MM) if self.has_hydrometer else None
+
+    @property
+    def silt(self) -> float | None:
+        f, c = self.fines, self.clay
+        return None if f is None or c is None else f - c
 
     def passing_at(self, size_mm: float) -> float | None:
         return passing_at(self.sieves_mm, self.percent_passing, size_mm)
@@ -136,3 +152,40 @@ def d_value(sieves_desc, passing_desc, percent: float) -> float | None:
         return float(s[i])
     frac = (percent - p[i - 1]) / (p[i] - p[i - 1])
     return float(10 ** (np.log10(s[i - 1]) + frac * (np.log10(s[i]) - np.log10(s[i - 1]))))
+
+
+def add_fine_points(psd: PSDResult, diameters_mm, percent_finer) -> PSDResult:
+    """Return a new PSD with sedimentation (hydrometer) points joined below the sieves."""
+    d = np.asarray(diameters_mm, dtype=float)
+    f = np.asarray(percent_finer, dtype=float)
+    notes = list(psd.notes)
+    sieve_mask = ~psd.hydrometer if psd.hydrometer is not None else np.ones(len(psd.sieves_mm), bool)
+    sizes, passing = psd.sieves_mm[sieve_mask], psd.percent_passing[sieve_mask]
+    finest = sizes.min()
+
+    keep = d < finest
+    if not keep.all():
+        notes.append(f"{int((~keep).sum())} hydrometer point(s) coarser than the finest sieve were ignored.")
+    d, f = d[keep], f[keep]
+    order = np.argsort(d)[::-1]
+    d, f = d[order], f[order]
+    if len(f) and f.max() > passing[-1] + 2.0:
+        notes.append(
+            f"Hydrometer results ({f.max():.0f} %) exceed % passing the finest sieve "
+            f"({passing[-1]:.0f} %); check dry mass, particle density or separating sieve."
+        )
+    # the curve must not rise as size decreases
+    capped = np.minimum.accumulate(np.concatenate([[passing[-1]], f]))[1:]
+    all_sizes = np.concatenate([sizes, d])
+    all_pass = np.concatenate([passing, capped])
+    mask = np.concatenate([np.zeros(len(sizes), bool), np.ones(len(d), bool)])
+    return PSDResult(all_sizes, all_pass, psd.total_dry_mass, notes, mask)
+
+
+def from_fine_points(diameters_mm, percent_finer) -> PSDResult:
+    """PSD from sedimentation results alone (no sieving)."""
+    d = np.asarray(diameters_mm, dtype=float)
+    f = np.asarray(percent_finer, dtype=float)
+    order = np.argsort(d)[::-1]
+    d, f = d[order], np.minimum.accumulate(f[order])
+    return PSDResult(d, f, float("nan"), ["Grading from hydrometer only; no sieve results."], np.ones(len(d), bool))

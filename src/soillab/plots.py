@@ -13,7 +13,7 @@ import numpy as np  # noqa: E402
 
 from .atterberg import CASAGRANDE_BLOWS, CONE_PENETRATION_MM, AtterbergResult  # noqa: E402
 from .compaction import CompactionResult, air_voids_line  # noqa: E402
-from .psd import GRAVEL_SAND_MM, SAND_FINES_MM, PSDResult  # noqa: E402
+from .psd import GRAVEL_SAND_MM, SAND_FINES_MM, SILT_CLAY_MM, PSDResult  # noqa: E402
 
 INK = "#1f2933"
 ACCENT = "#2b6cb0"
@@ -39,14 +39,26 @@ def to_base64_png(fig) -> str:
 
 def psd_chart(psd: PSDResult, title: str = ""):
     fig, ax = plt.subplots(figsize=(7, 3.8))
-    ax.semilogx(psd.sieves_mm, psd.percent_passing, "-o", color=ACCENT, ms=4, lw=1.6)
+    ax.semilogx(psd.sieves_mm, psd.percent_passing, "-", color=ACCENT, lw=1.6)
+    hyd = psd.hydrometer if psd.hydrometer is not None else np.zeros(len(psd.sieves_mm), bool)
+    ax.semilogx(psd.sieves_mm[~hyd], psd.percent_passing[~hyd], "o", color=ACCENT, ms=4,
+                label="Sieve" if hyd.any() else None)
+    if hyd.any():
+        ax.semilogx(psd.sieves_mm[hyd], psd.percent_passing[hyd], "o", mfc="white", mec=ACCENT, ms=4,
+                    label="Hydrometer")
+        ax.legend(fontsize=7, frameon=False, loc="lower right")
     ax.set_xlim(0.001, 100)
     ax.set_ylim(0, 100)
     ax.set_xticks([0.001, 0.01, 0.1, 1, 10, 100])
     ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
     for x in (SAND_FINES_MM, GRAVEL_SAND_MM):
         ax.axvline(x, color=MUTED, lw=0.8, ls="--")
-    for x, label in ((0.008, "FINES"), (0.6, "SAND"), (22, "GRAVEL")):
+    if hyd.any():
+        ax.axvline(SILT_CLAY_MM, color=MUTED, lw=0.8, ls=":")
+        labels = ((0.0014, "CLAY"), (0.012, "SILT"), (0.6, "SAND"), (22, "GRAVEL"))
+    else:
+        labels = ((0.008, "FINES"), (0.6, "SAND"), (22, "GRAVEL"))
+    for x, label in labels:
         ax.text(x, 103, label, ha="center", fontsize=8, color=MUTED)
     for p, d in ((10, psd.d10), (30, psd.d30), (60, psd.d60)):
         if d:

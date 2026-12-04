@@ -19,7 +19,7 @@ import pandas as pd
 
 from .moisture import moisture_content
 
-TABLES = ("samples", "moisture", "atterberg", "psd", "compaction", "cbr", "triaxial", "field")
+TABLES = ("samples", "moisture", "atterberg", "psd", "hydrometer", "compaction", "cbr", "triaxial", "field")
 
 # Moisture may be given directly (moisture_pct) or from masses.
 _MOISTURE_COLS = [
@@ -52,6 +52,21 @@ COLUMNS: dict[str, list[tuple[str, str]]] = {
         ("sieve_mm", "Sieve aperture, mm; 0 for the pan (required)."),
         ("mass_retained_g", "Dry mass retained on this sieve, g (required)."),
         ("total_dry_mass_g", "Total dry mass before washing/sieving, g. Optional; defaults to sum incl. pan."),
+    ],
+    "hydrometer": [
+        ("sample_id", "Sample reference (required)."),
+        ("time_min", "Elapsed time since start of sedimentation, minutes (required)."),
+        ("reading", "Hydrometer reading Rh', e.g. 1.0215 or 21.5 (required)."),
+        ("temperature_c", "Suspension temperature at the reading, degC (required)."),
+        ("specimen_dry_mass_g", "Dry mass of soil in the 1000 ml suspension, g (required, first row is enough)."),
+        ("specific_gravity", "Particle density, Mg/m3 (default 2.65)."),
+        ("meniscus_correction", "Meniscus correction Cm in divisions (default 0.5)."),
+        ("dispersant_reading", "Reading R0' in dispersant solution only, e.g. 1.0010 or 1.0 (default 0)."),
+        ("effective_depth_mm", "Effective depth Hr for this reading, mm. Or give the calibration below."),
+        ("hydrometer_a_mm", "Calibration Hr = a - b x Rh: a, mm."),
+        ("hydrometer_b_mm", "Calibration Hr = a - b x Rh: b, mm per division."),
+        ("separating_sieve_mm", "Sieve the specimen passed, e.g. 2 or 0.063; % passing is read from the psd table."),
+        ("passing_separating_sieve_pct", "Or: % of the whole sample passing the separating sieve."),
     ],
     "compaction": [
         ("sample_id", "Sample reference (required)."),
@@ -102,6 +117,7 @@ REQUIRED = {
     "atterberg": ["sample_id", "test"],
     "psd": ["sample_id", "sieve_mm", "mass_retained_g"],
     "compaction": ["sample_id"],
+    "hydrometer": ["sample_id", "time_min", "reading", "temperature_c"],
     "cbr": ["sample_id", "penetration_mm", "force_kn"],
     "triaxial": ["sample_id", "test_type", "cell_pressure_kpa", "deviator_stress_kpa"],
     "field": ["test_id"],
@@ -113,7 +129,9 @@ NUMERIC = {
     "mould_volume_cm3", "bulk_density_mgm3", "specific_gravity", "wet_density_mgm3",
     "dry_density_mgm3", "mdd_mgm3", "omc_pct", "min_relative_compaction_pct",
     "moisture_tolerance_pct", "depth_m", "spt_n", "force_kn", "cell_pressure_kpa",
-    "deviator_stress_kpa", "pore_pressure_kpa",
+    "deviator_stress_kpa", "pore_pressure_kpa", "time_min", "reading", "temperature_c",
+    "specimen_dry_mass_g", "meniscus_correction", "dispersant_reading", "effective_depth_mm",
+    "hydrometer_a_mm", "hydrometer_b_mm", "separating_sieve_mm", "passing_separating_sieve_pct",
 }
 
 

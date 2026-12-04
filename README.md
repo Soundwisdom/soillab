@@ -10,6 +10,7 @@ and describes each sample, and produces a branded HTML report with charts and an
 | Moisture content (ASTM D2216 / BS 1377-2) | Moisture content from masses, mean of determinations |
 | Atterberg limits (ASTM D4318 / BS 1377-2) | Liquid limit by **Casagrande cup** (25 blows) or **fall cone** (20 mm), plastic limit, plasticity index, non-plastic |
 | Particle size distribution (ASTM D6913 / BS 1377-2) | % passing, gravel/sand/fines, D10, D30, D60, Cu, Cc |
+| Hydrometer / sedimentation (BS 1377-2 9.5 / ASTM D7928) | Particle diameters by Stokes' law, % finer, joined onto the sieve curve; silt and clay (<0.002 mm) percentages |
 | Compaction / Proctor (ASTM D698, D1557 / BS 1377-4) | Dry densities, MDD and OMC from a fitted curve, 0/5/10 % air-voids lines |
 | CBR (BS 1377-4 / ASTM D1883) | CBR at 2.5 mm and 5.0 mm, zero correction for concave-up curves, top/bottom faces |
 | Triaxial UU (BS 1377-7 / ASTM D2850) | Undrained shear strength c<sub>u</sub> per specimen and mean, Mohr circles |
@@ -59,6 +60,7 @@ of the same names. You only need the tables for the tests you ran.
 | `moisture` | determination | `sample_id` + moisture* |
 | `atterberg` | LL point or PL trial | `sample_id`, `test` (`LL`, `PL` or `NP`), `method` (`casagrande` / `cone`), `blows` or `penetration_mm` + moisture* |
 | `psd` | sieve | `sample_id`, `sieve_mm` (0 = pan), `mass_retained_g`, `total_dry_mass_g` (optional) |
+| `hydrometer` | hydrometer reading | `sample_id`, `time_min`, `reading` (1.0215 or 21.5), `temperature_C`, `specimen_dry_mass_g`, `specific_gravity`, `meniscus_correction`, `dispersant_reading`, `hydrometer_a_mm` + `hydrometer_b_mm` (or `effective_depth_mm`), `separating_sieve_mm` |
 | `compaction` | compaction point | `sample_id`, `mould_mass_g`, `mould_soil_mass_g`, `mould_volume_cm3` (or `bulk_density_Mgm3`), `specific_gravity`, `test_type` + moisture* |
 | `cbr` | force-penetration reading | `sample_id`, `face` (`top`/`bottom`, optional), `penetration_mm`, `force_kN`, `moisture_pct`, `dry_density_Mgm3` |
 | `triaxial` | specimen at failure | `sample_id`, `test_type` (`UU`, `CU`, `CD`), `cell_pressure_kPa`, `deviator_stress_kPa`, `pore_pressure_kPa` (CU/CD) |
@@ -140,6 +142,16 @@ The calculation functions in `soillab.moisture`, `soillab.atterberg`, `soillab.p
   - Editions and company practice differ, so all these thresholds are constants at the top of
     `src/soillab/bs5930.py` and can be changed. Colour and structure (fissures etc.) can't be measured.
     Give `colour` in the samples table and read the generated description alongside the logged one.
+- **Hydrometer:** D = 0.005531·√(η·H<sub>r</sub>/((ρ<sub>s</sub>−1)·t)) with water viscosity η from the
+  temperature. Effective depth comes from the hydrometer calibration H<sub>r</sub> = a − b·R<sub>h</sub>, where
+  R<sub>h</sub> = R<sub>h</sub>′ + C<sub>m</sub>. % finer = 100·ρ<sub>s</sub>·(R<sub>h</sub>′ − R<sub>0</sub>′)/(m·(ρ<sub>s</sub>−1))
+  for 1000 ml of suspension.
+  - If `separating_sieve_mm` is given (e.g. 2 for material passing 2 mm), results are scaled by the
+    % passing that sieve so they join the sieve curve.
+  - Points coarser than the finest sieve are dropped, and the curve is not allowed to rise as size
+    decreases. If hydrometer results exceed the sieve result, the report warns you.
+  - Silt and clay are given only when there are hydrometer results. Clay is the % finer than
+    0.002 mm, and silt is fines (at 0.075 mm) minus clay.
 - **CBR:** standard forces are 13.24 kN at 2.5 mm and 19.96 kN at 5.0 mm, and the higher value is
   reported. Where the curve is concave upwards at the start, the zero point moves to where a tangent
   through its steepest part meets zero force.
