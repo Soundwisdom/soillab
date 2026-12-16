@@ -14,12 +14,17 @@ each value can be checked against the original.
 | Compaction | BS 1377-4:1990 cl. 3.3–3.6; ASTM D698, D1557 |
 | CBR | BS 1377-4:1990 cl. 7; ASTM D1883 |
 | Classification | ASTM D2487 (USCS); AASHTO M 145 |
+| Field density | BS 1377-9:1990 cl. 2.1, 2.2 (sand replacement), 2.4 (core cutter), 2.5 (nuclear); ASTM D1556, D6938 |
+| Aggregate tests | BS 812-110 (ACV), BS 812-111 (10% fines); AASHTO T 96 / ASTM C131, C535 (LAA); BS EN 933-3 (flakiness); BS EN 1097-6, ASTM C127 (density, absorption); ASTM C88 (soundness) |
+| Stabilised materials | BS 1924-2 cl. 4.1, 4.3, 4.5; GHA Specification cl. 2.9.3 (gravel ICL) |
 | Dynamic Cone Penetrometer | ASTM D6951; TRL Overseas Road Note 8 / Kleyn correlations; AASHTO 1993 cumulative-difference method for uniform sections |
 
 ## Ghana Highway Authority
 | Topic | Reference |
 |---|---|
 | Material requirements (fill, subgrade, G60 subbase, G80 base, etc.) | GHA Standard Specification for Road and Bridge Works, 2007 (GSSRB), Series 1600–3600 |
+| Field density, aggregate and stabilisation requirements | GSSRB cl. 2.4.2(c), Table 2.2, Tables 12.1, 13.1, 16.6, 17.1, Section 14 (cl. 14.3.1, 14.5, 14.8.2) |
+| Chipping requirements | GHA Surface Dressing Manual, Table 3.1 |
 | Surface dressing and prime coat design | GHA Surface Dressing Manual, May 2005, Chapters 5–6 |
 
 ### Surface dressing chart readings

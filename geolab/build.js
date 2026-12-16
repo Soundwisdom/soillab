@@ -8,7 +8,8 @@ const read = (f) => fs.readFileSync(p(f), 'utf8');
 let html = read('src/app.html');
 html = html.replace('/*CORE*/', () => read('src/core.js'))
   .replace('/*SAMPLE*/', () => read('src/sample.js'))
-  .replace('/*SEAL*/', () => read('src/seal.js'));
+  .replace('/*SEAL*/', () => read('src/seal.js'))
+  .replace('/*ROAD*/', () => read('src/road.js'));
 fs.writeFileSync(p('geolab.html'), html);
 console.log('built geolab.html', html.length, 'bytes');
 
@@ -25,7 +26,7 @@ const head = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Soil laboratory worksheet and geotechnical report: grading, limits, compaction, CBR, GHA specification checks, DCP survey and surface dressing design.">
+<meta name="description" content="Soil laboratory worksheet and geotechnical report: grading, limits, compaction, CBR, GHA specification checks, DCP survey, field density, aggregate tests, stabilisation design, test certificates and surface dressing design.">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1b1f1d" media="(prefers-color-scheme: dark)">

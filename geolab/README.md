@@ -15,6 +15,7 @@ GeoLab is a prototype. A competent engineer must check all results before they a
 | CBR | BS 1377-4 / ASTM D1883 | CBR per specimen, with origin correction and swell; CBR at any % of MDD |
 | Specification check | Built-in GHA 2007 specifications plus your own | Pass/fail per layer, grading envelopes, field compaction (per test and per lot) |
 | DCP survey | TRL ORN 8, ASTM D6951 | In-situ CBR per layer band, layers found from the penetration curve, DSN800, CBR along the road, 10th percentiles, uniform sections (AASHTO 1993 cumulative difference) |
+| Road materials | BS 1377-9 cl. 2.1, 2.2, 2.4, 2.5 (GHA S5), ASTM D1556, D6938; BS 812-110, 812-111; AASHTO T 96 / ASTM C131, C535; BS EN 933-3, 1097-6; ASTM C127, C88; BS 1924-2; GHA Specification 2007 cl. 2.9.3, Tables 12.1, 13.1, 16.6, 17.1 and Section 14 | **Field density** from raw readings (sand replacement, sand cone, core cutter, nuclear gauge with offsets) feeding the field compaction check; **aggregate tests** (LAA, ACV, 10% fines dry and soaked, wet/dry, flakiness, particle density and absorption, sulfate soundness) checked against GHA base, subbase, chipping and asphalt aggregate classes; **stabilisation design** (gravel ICL, UCS, soaked CBR, treated PI/PM, design content ≥ ICL + 1%, spreading rate and bag spacing); printable **test certificates** |
 | Surface dressing | GHA Surface Dressing Manual (2005), Section 6 | Prime, primerseal, single, double and delayed double seals: voids factor (Fig 5.1), texture (Table 5.9), embedment (Fig 5.2), ALD from stone counts, sand patch, emulsion rates, spray rates at temperature, binder and chipping quantities |
 | Summary sheet | | One-sample result sheet, plus results as text |
 | Report | | Full report for the project: introduction, scope, methods, results for every sample, assessment against the specification, field compaction, DCP survey, surface dressing, drafted conclusions and recommendations, sign-off and an appendix of charts per sample. Copy into Word with tables and charts, copy as text, or print / save as PDF |
@@ -26,7 +27,7 @@ Taken from the *GHA Standard Specification for Road and Bridge Works (2007, v1.1
 - **Graded crushed stone** (Section 13): classes A–C base 0/30, 0/40 and subbase 0/40, 0/60; class D base and subbase.
 - **Material for stabilisation** (Section 14): natural material before cement or lime treatment.
 
-Not checked yet: stone tests (LAA, 10% FACT, flakiness, water absorption), organic matter, sulfate, and results after stabilisation (UCS, cured CBR).
+Stone tests and results after stabilisation are on the Road materials tab. Not checked yet: organic matter, sulfate content, methylene blue, sand equivalent, stripping and elongation index.
 
 ## Project layout
 
@@ -34,6 +35,7 @@ Not checked yet: stone tests (LAA, 10% FACT, flakiness, water absorption), organ
 src/core.js     calculation engine (no DOM); used by the page and the tests
 src/sample.js   example dataset (made up, for demonstration)
 src/seal.js     surface dressing design (GHA Surface Dressing Manual 2005)
+src/road.js     road materials: field density, aggregate tests, stabilisation design
 src/app.html    the page: layout, charts, specification library
 build.js        builds geolab.html (single file) and dist/ (installable app)
 geolab.html     built single-file app; open it in a browser
@@ -41,6 +43,7 @@ pwa/            installable-app files: manifest, service worker, install/update 
 docs/           sources used and an example report (PDF)
 test/test.js    calculation checks against hand-worked values
 test/seal.test.js  surface dressing checks against the manual's worked examples
+test/road.test.js  road materials checks against hand-worked values
 ```
 
 ## Build and test
@@ -50,10 +53,18 @@ Requires Node.js 18 or later. There are no dependencies.
 ```
 node test/test.js        # prints ALL TESTS PASSED
 node test/seal.test.js   # prints SEAL TESTS PASSED
+node test/road.test.js   # prints ROAD TESTS PASSED
 node build.js            # writes geolab.html and dist/
 ```
 
 Open `geolab.html` in any modern browser. Save each sample to the project on the Sample tab; the report covers every saved sample. Data is kept in that browser's local storage. Use **Copy sample data** and **Copy this specification** to move work between computers.
+
+### Road materials: assumptions to check
+- 10% fines value is rounded to the nearest 10 kN at 10 kN or more, otherwise to 1 kN (BS 812-111). Table 12.1 does not say whether its 10% fines minimum is dry or soaked; GeoLab checks the dry value, and reads "ratio dry/soaked ≥ 0.6" as wet/dry ≥ 60%.
+- Gravel ICL is the lowest content whose pH is within 0.02 of the 10% lime control (GHA cl. 2.9.3), rounded to 0.5%. Without a control it is taken where the pH stops rising.
+- Design stabiliser content is the lowest content meeting every target (interpolated between tested contents), at least ICL + 1% (cl. 14.5), rounded up to 0.5%. Treated PI and PM limits are checked as "not more than".
+- Spreading rate assumes the layer is built at the specified % of the mix MDD (97% base, 95% subbase).
+- UCS is load ÷ area with no height/diameter correction. Particle density by BS EN 1097-6 uses the density of water at the entered temperature.
 
 ### Surface dressing chart readings
 Figures 5.1 (basic voids factor) and 5.2 (embedment allowance) are charts in the manual. GeoLab uses values read from them, and reproduces the manual's worked examples (cl. 6.6). The basic voids factor is rounded to 0.01, as in those examples. Each reading can be overridden on the page.
