@@ -110,4 +110,19 @@ near(ha.points[0].passing, 80, 1e-9, '152H P'); // (46-6)*1*100/50
 // combined curve: D10 and clay fraction now available
 const grf = G.analyseGrading({ set: 'BS', totalDry: 1000, rows: [{ size: 2, retained: 0 }, { size: 0.063, retained: 600 }], fine: [{ size: 0.02, passing: 30 }, { size: 0.002, passing: 12 }, { size: 0.001, passing: 8 }] });
 near(grf.fractions.clay, 12, 1e-9, 'clay'); near(grf.fractions.silt, 28, 1e-9, 'silt'); assert.ok(grf.D.D10 > 0.001 && grf.D.D10 < 0.002);
+// Top 300 mm to formation level, placed as two 150 mm layers: each layer is its own lot
+{
+  const top = { layer: 'Top 300 mm', atPct: 95, minRc: '', lifts: 2, liftMm: 150 };
+  const fr = G.fieldCompaction([{ layer: 0, lift: 1, bulk: 2.10, w: 5 }, { layer: 0, lift: 1, bulk: 2.12, w: 5 }, { layer: 0, lift: 2, bulk: 2.05, w: 5 }, { layer: 0, lift: '', bulk: 2.10, w: 5 }], 2.1, [top]);
+  assert.strictEqual(fr[0].layer, 'Top 300 mm, lower 150 mm layer');
+  assert.strictEqual(fr[2].layer, 'Top 300 mm, upper 150 mm layer');
+  assert.strictEqual(fr[3].layer, 'Top 300 mm'); // layer not chosen
+  const lots = G.fieldLots(fr, [top]);
+  assert.strictEqual(lots.length, 3);
+  const lower = lots.find((l) => /lower/.test(l.layer)), upper = lots.find((l) => /upper/.test(l.layer));
+  assert.strictEqual(lower.n, 2); assert.strictEqual(lower.pass, true);   // 95.2 and 96.1
+  assert.strictEqual(upper.n, 1); assert.strictEqual(upper.pass, false);  // 93.0 < 95
+  assert.strictEqual(G.liftName({ lifts: 3, liftMm: 150 }, 2), 'layer 2 of 3 (150 mm)');
+  assert.strictEqual(G.liftName({ lifts: '' }, 1), '');                  // single layer: no name
+}
 console.log('ALL TESTS PASSED');

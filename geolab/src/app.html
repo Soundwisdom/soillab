@@ -227,17 +227,18 @@ const fc = (v) => (v === null || v === undefined || isNaN(v) ? '—' : v >= 10 ?
 
 /* GHA Standard Specification for Road and Bridge Works (2007, version 1.1). Values transcribed from the clauses and
    tables named in each note. atPct = required average field RC (% MDD, GHA S1); minRc = lowest individual result allowed;
-   cbrPct = density at which CBR is assessed when it differs from atPct. */
+   cbrPct = density at which CBR is assessed when it differs from atPct. lifts / liftMm = the layer is placed and accepted in
+   that many compacted layers of that thickness (each one is its own lot). */
 const GHA_REF = 'Ghana Highway Authority, Standard Specification for Road and Bridge Works, 2007';
 const L_ = (o) => Object.assign({ layer: '', atPct: '', minRc: '', cbrPct: '', minCbr: '', maxSwell: '', maxLL: '', maxPI: '', minPI: '', maxPM: '', maxLS: '',
-  maxFines: '', minGM: '', maxSize: '', minCu: '', gcMin: '', gcMax: '', spMin: '', spMax: '', envelope: [], note: '' }, o);
+  maxFines: '', minGM: '', maxSize: '', minCu: '', gcMin: '', gcMax: '', spMin: '', spMax: '', lifts: '', liftMm: '', envelope: [], note: '' }, o);
 const GHA_SPECS = [
   { id: 'gha-nat', name: 'GHA 2007: Earthworks and natural gravel', ref: GHA_REF + ', Sections 5, 8, 10, 12', builtin: true,
     info: 'Field RC is % of MDD by GHA S1 (4.5 kg rammer, equivalent to AASHTO T 180). Not checked here: 10% FACT and wet/dry ratio for G80 and G60 (Table 12.1), organic matter, and maximum particle size where it is set by layer thickness.',
     layers: [
-      L_({ layer: 'Embankment fill (below top 300 mm)', atPct: 93, maxLL: 65, maxFines: 80, note: 'Cl. 5.8(a); unsuitable if LL > 65 or > 80% passing 0.075 mm, cl. 5.2(d)' }),
+      L_({ layer: 'Fill below 300 mm from formation level', atPct: 93, maxLL: 65, maxFines: 80, note: 'Cl. 5.8(a): 93% MDD below the top 300 mm; unsuitable if LL > 65 or > 80% passing 0.075 mm, cl. 5.2(d)' }),
       L_({ layer: 'Selected fill', atPct: 93, maxSwell: 1.5, maxLL: 30, maxFines: 30, note: 'Cl. 5.2(f): LL below 30, ≤ 30% passing 0.075 mm, CBR swell ≤ 1.5%. RC by position, cl. 5.8' }),
-      L_({ layer: 'Subgrade, top 300 mm below formation', atPct: 95, cbrPct: 95, minCbr: 15, maxSwell: 1, maxPI: 30, maxSize: 50, note: 'Cl. 5.5 and 5.8(b),(c). Swell and PI are "less than" in the clause' }),
+      L_({ layer: 'Top 300 mm to formation level (subgrade)', atPct: 95, cbrPct: 95, minCbr: 15, maxSwell: 1, maxPI: 30, maxSize: 50, lifts: 2, liftMm: 150, note: 'Cl. 5.5 and 5.8(b),(c): 95% MDD, as for the subbase. Placed and tested as two 150 mm layers. Swell and PI are "less than" in the clause' }),
       L_({ layer: 'Culvert backfill', atPct: 93, cbrPct: 95, minCbr: 10, maxPI: 25, maxSize: 20, note: 'Cl. 8.8. PI is "less than 25" in the clause' }),
       L_({ layer: 'Gravel wearing course, Class 1', atPct: 95, cbrPct: 95, minCbr: 20, gcMin: 16, gcMax: 34, spMin: 100, spMax: 365,
         envelope: mkEnv([[20, 95, 100], [10, 65, 100], [5, 45, 85], [2, 30, 68], [0.425, 18, 44], [0.075, 12, 32]]),
@@ -300,8 +301,8 @@ function defaultLibrary() {
   ] };
 }
 const EXAMPLE_FIELD = [
-  { id: 'FD-01', location: 'ch. 6+500, RHS', layer: '2', bulk: '2.17', w: '8.6' },
-  { id: 'FD-02', location: 'ch. 6+550, LHS', layer: '2', bulk: '2.12', w: '9.4' },
+  { id: 'FD-01', location: 'ch. 6+500, RHS', layer: '2', lift: '1', bulk: '2.17', w: '8.6' },
+  { id: 'FD-02', location: 'ch. 6+550, LHS', layer: '2', lift: '2', bulk: '2.12', w: '9.4' },
   { id: 'FD-03', location: 'ch. 6+500, CL', layer: '8', bulk: '2.24', w: '7.9' },
   { id: 'FD-04', location: 'ch. 6+600, CL', layer: '8', bulk: '2.23', w: '8.1' },
 ];
@@ -379,7 +380,7 @@ function freshState() {
   const s2 = clone(window.GEO_SAMPLE2); s2.cbr.loadUnit = 'kN'; s2.cbr.ringFactor = 0.0222; s2.hyd = blankHyd();
   s.register = [{ data: pickSample(s), saved: Date.now() }, { data: s2, saved: Date.now() }];
   s.report = Object.assign(blankReport(), { ref: 'GL/EX/2026/001', consultant: 'Example Consulting Engineers' });
-  s.job = { 'gha-nat': ['Embankment fill (below top 300 mm)', 'Subgrade, top 300 mm below formation', 'Subbase G60', 'Base G80'] };
+  s.job = { 'gha-nat': ['Fill below 300 mm from formation level', 'Top 300 mm to formation level (subgrade)', 'Subbase G60', 'Base G80'] };
   s.cbr.loadUnit = 'kN'; s.cbr.ringFactor = 0.0222;
   s.ui = { tab: 'grading', specimen: 0, envLayer: '' };
   s.isExample = true;
@@ -410,11 +411,25 @@ function normaliseRoad(o) {
   (o.field || []).forEach(ensureFd);
 }
 S.lib.specs = S.lib.specs.filter((x) => x.id !== 'gha');
+/* Layer names changed in this version: rename them in saved data so nothing is duplicated or lost */
+const LAYER_RENAMES = { 'Embankment fill (below top 300 mm)': 'Fill below 300 mm from formation level', 'Subgrade, top 300 mm below formation': 'Top 300 mm to formation level (subgrade)' };
+const renameLayer = (n) => LAYER_RENAMES[n] || n;
+function renameLayersIn(o) {
+  if (!o) return;
+  if (o.job && Array.isArray(o.job['gha-nat'])) o.job['gha-nat'] = o.job['gha-nat'].map(renameLayer);
+  if (o.cert && o.cert.fdLayer) o.cert.fdLayer = Object.keys(LAYER_RENAMES).reduce((t, k) => t.split(k).join(LAYER_RENAMES[k]), o.cert.fdLayer);
+}
+S.lib.specs.filter((x) => x.id === 'gha-nat').forEach((x) => x.layers.forEach((L) => { L.layer = renameLayer(L.layer); }));
+renameLayersIn(S); (S.register || []).forEach((e) => renameLayersIn(e.data));
 GHA_SPECS.forEach((g, k) => {
   const i = S.lib.specs.findIndex((x) => x.id === g.id);
   if (i === -1) { S.lib.specs.splice(k, 0, clone(g)); return; }
   const have = S.lib.specs[i]; have.info = g.info;
-  g.layers.forEach((L, j) => { if (!have.layers.some((h) => h.layer === L.layer)) have.layers.splice(Math.min(j, have.layers.length), 0, clone(L)); });
+  g.layers.forEach((L, j) => {
+    const h = have.layers.find((x) => x.layer === L.layer);
+    if (!h) { have.layers.splice(Math.min(j, have.layers.length), 0, clone(L)); return; }
+    if (L.lifts && (h.lifts === undefined || h.lifts === '')) { h.lifts = L.lifts; h.liftMm = L.liftMm; }
+  });
 });
 if (S.lib.active === 'gha' || !S.lib.specs.some((x) => x.id === S.lib.active)) S.lib.active = 'gha-nat';
 S.lib.specs.forEach((sp) => sp.layers.forEach((L) => { Object.keys(L_({})).forEach((key) => { if (L[key] === undefined) L[key] = key === 'envelope' ? [] : ''; }); }));
@@ -1457,7 +1472,7 @@ function renderSpec() {
   const std = S.lib.specs.filter((x) => x.builtin), own = S.lib.specs.filter((x) => !x.builtin);
   const lp = (k, key) => cell(`lib.specs.${si}.layers.${k}.${key}`, key === 'layer' ? 'tag wide' : key === 'note' ? 'tag' : 'n');
   const EXTRA = [['maxPM', 'Max plasticity modulus'], ['maxLS', 'Max linear shrinkage (%)'], ['minPI', 'Min PI (%)'], ['maxFines', 'Max passing 0.075 mm (%)'], ['minGM', 'Min grading modulus'],
-    ['maxSize', 'Max particle size (mm)'], ['minCu', 'Min uniformity coeff. Cu'], ['gcMin', 'Grading coeff. Gc, min'], ['gcMax', 'Grading coeff. Gc, max'], ['spMin', 'Shrinkage product Sp, min'], ['spMax', 'Shrinkage product Sp, max']];
+    ['maxSize', 'Max particle size (mm)'], ['minCu', 'Min uniformity coeff. Cu'], ['gcMin', 'Grading coeff. Gc, min'], ['gcMax', 'Grading coeff. Gc, max'], ['spMin', 'Shrinkage product Sp, min'], ['spMax', 'Shrinkage product Sp, max'], ['lifts', 'Placed in how many layers'], ['liftMm', 'Each layer, compacted (mm)']];
   const extraCount = (c) => EXTRA.filter(([key]) => c[key] !== '' && c[key] != null).length + ((c.envelope || []).length ? 1 : 0);
   const envEditor = (c, k) => `<tr class="envrow"><td colspan="11"><div class="envbox">
       <div class="lbl" style="margin-bottom:6px">More limits for ${esc(c.layer)}</div>
@@ -1472,7 +1487,7 @@ function renderSpec() {
   const confirming = S.ui.confirmDel === sp.id;
   const fld = S.field.map((t, i) => { const r = R.field[i]; return `<tr>
       <td>${cell(`field.${i}.id`, 'tag')}</td><td>${cell(`field.${i}.location`, 'tag')}</td>
-      <td><select data-act="flayer" data-i="${i}" aria-label="Layer">${sp.layers.map((L, k) => inJob(k) || String(t.layer) === String(k) ? `<option value="${k}" ${String(t.layer) === String(k) ? 'selected' : ''}>${esc(L.layer)}${L.atPct !== '' ? ` (${L.atPct}%)` : ''}</option>` : '').join('')}</select></td>
+      <td><select data-act="flayer" data-i="${i}" aria-label="Layer">${sp.layers.map((L, k) => inJob(k) || String(t.layer) === String(k) ? `<option value="${k}" ${String(t.layer) === String(k) ? 'selected' : ''}>${esc(L.layer)}${L.atPct !== '' ? ` (${L.atPct}%${+L.lifts > 1 ? `, ${L.lifts} × ${L.liftMm || '?'} mm layers` : ''})` : ''}</option>` : '').join('')}</select></td><td>${liftSel(t, i)}</td>
       ${t.method && t.method !== 'direct' ? `<td class="calc" title="From the raw readings on the Road materials tab">${f(R.fdRaw[i].bulk, 3)}</td><td class="calc">${f(R.fdRaw[i].w, 1)}</td>` : `<td>${cell(`field.${i}.bulk`)}</td><td>${cell(`field.${i}.w`)}</td>`}
       <td class="calc" id="fd${i}">${f(r.dry, 3)}</td><td class="calc" id="fr${i}">${f(r.rc, 1)}</td><td class="num" id="fq${i}">${r.required ?? '—'}${r.minRc != null ? ` / ${r.minRc}` : ''}</td><td id="fp${i}">${fieldPass(r)}</td>
       <td><button class="rowx" data-act="delfd" data-i="${i}" aria-label="Remove test">×</button></td></tr>`; }).join('');
@@ -1511,7 +1526,7 @@ function renderSpec() {
     </div>
     <div class="sheet"><h2>Field compaction check</h2>
       <p class="sub">Relative compaction = field dry density ÷ laboratory MDD (<span class="num" id="fdMdd">${f(R.comp.mdd, 3)}</span> Mg/m³ from the Compaction tab). Field density by sand replacement (BS 1377-9) or nuclear gauge (ASTM D6938). Each test is checked against the lowest individual result allowed (or the average where no minimum is set). Each layer's tests together are checked against the required average.</p>
-      <div class="tbl-wrap"><table><thead><tr><th>Test no.</th><th style="text-align:left">Location / chainage</th><th style="text-align:left">Layer</th><th>Bulk density<br>(Mg/m³)</th><th>Moisture<br>(%)</th><th class="calc">Dry density<br>(Mg/m³)</th><th class="calc">RC<br>(%)</th><th>Required<br>avg / min</th><th style="text-align:left">Result</th><th></th></tr></thead><tbody>${fld}</tbody></table></div>
+      <div class="tbl-wrap"><table><thead><tr><th>Test no.</th><th style="text-align:left">Location / chainage</th><th style="text-align:left">Layer</th><th style="text-align:left">150 mm layer</th><th>Bulk density<br>(Mg/m³)</th><th>Moisture<br>(%)</th><th class="calc">Dry density<br>(Mg/m³)</th><th class="calc">RC<br>(%)</th><th>Required<br>avg / min</th><th style="text-align:left">Result</th><th></th></tr></thead><tbody>${fld}</tbody></table></div>
       <div class="btns"><button class="btn" data-act="addfd">Add field test</button></div>
       <h3 class="lbl" style="margin:16px 0 6px">Lot check by layer</h3><div id="fdLots">${lotsOut()}</div>
     </div>
@@ -1643,12 +1658,21 @@ function rmCalc() {
 }
 
 /* ---------- field density ---------- */
+/* Which compacted layer of a layer built in lifts (e.g. the top 300 mm as two 150 mm layers) */
+function liftSel(t, i, labelled) {
+  const L = layers()[+t.layer], n = L ? +L.lifts || 0 : 0;
+  if (n < 2) return labelled ? '' : '<span class="sub">—</span>';
+  const opts = `<option value="" ${!t.lift ? 'selected' : ''}>Choose…</option>` + Array.from({ length: n }, (_, j) => j + 1).reverse()
+    .map((j) => `<option value="${j}" ${String(t.lift) === String(j) ? 'selected' : ''}>${esc(G.liftName(L, j).replace(/^./, (c) => c.toUpperCase()))}${j === n ? ', at formation level' : j === 1 ? ', placed first' : ''}</option>`).join('');
+  return labelled ? `<div class="field wide"><label for="f-fdlift">Which ${L.liftMm ? esc(L.liftMm) + ' mm ' : ''}layer</label><select id="f-fdlift" data-act="flift" data-i="${i}">${opts}</select></div>`
+    : `<select data-act="flift" data-i="${i}" aria-label="Which layer">${opts}</select>`;
+}
 function renderFd() {
   const i = curOf(S.field, 'fdi'), t = ensureFd(S.field[i]), m = t.method, sp = spec(), P = `field.${i}`;
   const isSand = ['sand', 'sandLarge', 'cone'].includes(m);
   const chips = `<div class="chips" role="group" aria-label="Field tests">${S.field.map((q, k) => `<button class="chip" data-act="fdsel" data-i="${k}" aria-pressed="${k === i}">${esc(q.id)} <span class="num">${esc(q.location || '—')}</span></button>`).join('')}
     <button class="btn" data-act="addfdraw">Add field test</button>${S.field.length > 1 ? `<button class="btn" data-act="delfdcur">Remove ${esc(t.id)}</button>` : ''}</div>`;
-  const layerSel = `<div class="field wide"><label for="f-fdlayer">Layer (${esc(sp.name)})</label><select id="f-fdlayer" data-act="flayer" data-i="${i}">${sp.layers.map((L, k) => inJob(k) || String(t.layer) === String(k) ? `<option value="${k}" ${String(t.layer) === String(k) ? 'selected' : ''}>${esc(L.layer)}${L.atPct !== '' ? ` (${L.atPct}%)` : ''}</option>` : '').join('')}</select></div>`;
+  const layerSel = `<div class="field wide"><label for="f-fdlayer">Layer (${esc(sp.name)})</label><select id="f-fdlayer" data-act="flayer" data-i="${i}">${sp.layers.map((L, k) => inJob(k) || String(t.layer) === String(k) ? `<option value="${k}" ${String(t.layer) === String(k) ? 'selected' : ''}>${esc(L.layer)}${L.atPct !== '' ? ` (${L.atPct}%${+L.lifts > 1 ? `, ${L.lifts} × ${L.liftMm || '?'} mm layers` : ''})` : ''}</option>` : '').join('')}</select></div>`;
   const C = `fdCal.${m}`;
   const calSheet = isSand ? `<div class="sheet"><h2>Sand calibration</h2><p class="sub">${m === 'cone' ? 'ASTM D1556: calibrate the cone and the bulk density of the sand.' : `BS 1377-9 cl. 2.1 to 2.3: mass of sand in the cone, then the bulk density of the sand from the calibrating container. One calibration serves every ${m === 'sandLarge' ? 'large-cylinder' : 'small-cylinder'} test on this project.`}</p>
       <div class="fields">${field('Sand in the cone', `${C}.cone`, { num: 1, unit: 'g', ph: 'poured on a flat plate' })}
@@ -1666,11 +1690,18 @@ function renderFd() {
   return `${chips}
     <div class="grid2"><div class="sheet"><h2>Field test ${esc(t.id)}</h2><p class="sub">GHA cl. 2.4.2(c): field dry density by sand replacement (GHA S5) or nuclear gauge (BS 1377-9). Sand replacement is the reference in a dispute. These tests also appear in the field compaction table on the Specification tab.</p>
       <div class="fields">${field('Test no.', `${P}.id`)}${field('Location / chainage', `${P}.location`)}${field('Date', `${P}.date`, { ph: 'dd/mm/yyyy' })}${field('Test depth', `${P}.depth`, { num: 1, unit: 'mm' })}
-        ${layerSel}${sel(`${P}.method`, Object.fromEntries(Object.entries(RM.FD_METHODS).map(([k, v]) => [k, v.label])), m, 'Test method', true)}
+        ${layerSel}${liftSel(t, i, true)}${sel(`${P}.method`, Object.fromEntries(Object.entries(RM.FD_METHODS).map(([k, v]) => [k, v.label])), m, 'Test method', true)}
         ${field('MDD for this test', `${P}.mdd`, { num: 1, unit: 'Mg/m³', ph: `${f(R.comp.mdd, 3)} (sample ${sampleIdOf(S) || 'current'})` })}${field('OMC', `${P}.omc`, { num: 1, unit: '%', ph: f(R.comp.omc, 1) })}</div>
       <h3 class="lbl" style="margin:16px 0 6px">${FD_TITLE[m]}</h3><div class="fields">${testFields}</div>${tins}</div>
       <div><div class="sheet"><h2>Result</h2><div id="rmOut">${fdOut()}</div></div>${calSheet}</div></div>
     <div class="sheet"><h2>All field tests</h2><div id="rmOut2">${fdTable()}</div></div>`;
+}
+function liftWarnings(t) {
+  const L = layers()[+t.layer]; if (!L || !(+L.lifts > 1)) return [];
+  const w = [], mm = +L.liftMm || 0, d = +t.depth || +(t.nuc && t.method === 'nuclear' ? t.nuc.depth : 0) || 0;
+  if (!t.lift) w.push(`${L.layer} is placed in ${L.lifts} layers: choose which layer this test is on, so each layer is accepted on its own.`);
+  if (mm && d > mm) w.push(`Test depth ${d} mm is more than the ${mm} mm layer. The result then includes the layer below; test each layer to its own thickness.`);
+  return w;
 }
 function fdOut() {
   const i = S.ui.fdi, t = S.field[i], a = R.fdRaw[i], r = R.field[i]; if (!t || !a) return '';
@@ -1682,7 +1713,7 @@ function fdOut() {
   return `<div class="results">${tile('Bulk density', f(a.bulk, 3), 'Mg/m³')}${tile('Moisture', f(a.w, 1), '%', wr !== null ? `${f(wr, 0)}% of OMC` : '')}
       ${tile('Dry density', f(a.dry, 3), 'Mg/m³', '', true)}${tile('Relative compaction', f(r.rc, 1), '%', fdMdd(t) ? `of MDD ${f(fdMdd(t), 3)}` : 'no MDD', true)}
       ${tile('Required', r.required ?? '—', '%', r.minRc != null ? `lowest single ${r.minRc}%` : '')}</div>
-    <p>${fieldPass(r)} ${esc(r.layer || '')}</p>${steps}${notes(a.warnings)}
+    <p>${fieldPass(r)} ${esc(r.layer || '')}</p>${steps}${notes([...a.warnings, ...liftWarnings(t)])}
     ${/stabil|treat|cement|lime/i.test(r.layer || '') ? notes(['Treated layer: GHA cl. 14.8.2 needs 97% MDD for bases and 95% for subbases, at 90–105% of OMC when compacted.']) : ''}`;
 }
 function fdTable() {
@@ -1967,7 +1998,8 @@ document.addEventListener('change', (e) => {
   if (a === 'np') S.limits.nonPlastic = e.target.checked;
   if (a === 'gset') { const old = S.grading.rows; S.grading.set = v; S.grading.rows = G.SIEVE_SETS[v].sizes.map((size) => { const o = old.find((r) => +r.size === size); return { size, retained: o ? o.retained : '' }; });
     toast('Sieve sizes changed. Masses on sieves common to both sets were kept.'); }
-  if (a === 'flayer') S.field[+e.target.dataset.i].layer = v;
+  if (a === 'flayer') { const t = S.field[+e.target.dataset.i]; t.layer = v; const L = layers()[+v]; if (!L || !(+L.lifts > 1) || +t.lift > +L.lifts) t.lift = ''; }
+  if (a === 'flift') S.field[+e.target.dataset.i].lift = v;
   if (a === 'set') { const k = e.target.dataset.key; setPath(k, e.target.type === 'checkbox' ? e.target.checked : k === 'sd.climbing' ? !!v : v);
     if (/^stab\.list\.\d+\.shape$/.test(k)) getPath(k.replace(/\.shape$/, '')).rows.forEach((r) => r.specimens.forEach((x) => { x.d = v === 'cube' ? '150' : '100'; x.h = v === 'cube' ? '' : '200'; }));
     if (k === 'sd.binder' || k === 'sd.treatment' || k === 'sd.psBinder') { const b = S.sd.treatment === 'primerseal' ? S.sd.psBinder : S.sd.binder; S.sd.sprayTemp = b === 'emulsion' ? '60' : S.sd.treatment === 'primerseal' ? '135' : '165'; } }
@@ -2079,7 +2111,7 @@ document.addEventListener('click', (e) => {
     case 'copyreporttext': { const box = $('#reportbox'); copy(reportText(buildReport()), 'Report copied as plain text.', box); if (box) box.classList.add('show'); return; }
     case 'rmsub': S.ui.rmSub = btn.dataset.k; break;
     case 'fdsel': S.ui.fdi = i; if (S.ui.tab !== 'road') { S.ui.tab = 'road'; S.ui.rmSub = 'fd'; } break;
-    case 'addfdraw': { const prev = S.field[S.ui.fdi || 0]; S.field.push(ensureFd({ id: `FD-${String(S.field.length + 1).padStart(2, '0')}`, location: '', layer: prev ? prev.layer : '0', bulk: '', w: '', method: prev && prev.method !== 'direct' ? prev.method : 'sand' })); S.ui.fdi = S.field.length - 1; break; }
+    case 'addfdraw': { const prev = S.field[S.ui.fdi || 0]; S.field.push(ensureFd({ id: `FD-${String(S.field.length + 1).padStart(2, '0')}`, location: '', layer: prev ? prev.layer : '0', lift: prev ? prev.lift || '' : '', bulk: '', w: '', method: prev && prev.method !== 'direct' ? prev.method : 'sand' })); S.ui.fdi = S.field.length - 1; break; }
     case 'delfdcur': S.field.splice(S.ui.fdi, 1); S.ui.fdi = Math.max(0, S.ui.fdi - 1); break;
     case 'aggsel': S.ui.aggi = i; break;
     case 'addagg': S.agg.list.push(blankAgg(S.agg.list.length + 1)); S.ui.aggi = S.agg.list.length - 1; break;
