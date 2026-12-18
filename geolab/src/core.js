@@ -726,10 +726,16 @@
   }
 
   /* Field compaction: relative compaction = field dry density / laboratory MDD.
-     test: { id, location, layer (index into layers), bulk (Mg/m3), w (%) } */
-  /* Field compaction: relative compaction = field dry density / laboratory MDD.
      Layer: atPct = required average RC; minRc = lowest individual result allowed (e.g. GHA Table 12.2).
-     test: { id, location, layer (index into layers), bulk (Mg/m3), w (%) } */
+     A layer built in lifts (L.lifts, each L.liftMm thick, e.g. the top 300 mm to formation level in two 150 mm layers)
+     is accepted lift by lift: test.lift = 1 for the lowest. Each lift is its own lot.
+     test: { id, location, layer (index into layers), lift, bulk (Mg/m3), w (%) } */
+  function liftName(L, lift) {
+    const n = L ? num(L.lifts) : null, j = num(lift);
+    if (!n || n < 2 || !j || j > n) return '';
+    const mm = num(L.liftMm), t = mm ? ` ${mm} mm` : '';
+    return n === 2 ? `${j === 1 ? 'lower' : 'upper'}${t} layer` : `layer ${j} of ${n}${mm ? ` (${mm} mm)` : ''}${j === 1 ? ', lowest' : j === n ? ', top' : ''}`;
+  }
   function fieldCompaction(tests, mdd, layers) {
     return tests.map((t) => {
       const bulk = num(t.bulk), w = num(t.w);
@@ -738,19 +744,22 @@
       const L = layers[num(t.layer)];
       const req = L ? num(L.atPct) : null, min = L ? num(L.minRc) : null;
       const bar = min ?? req;
-      return { id: t.id, location: t.location, layerIdx: num(t.layer), layer: L ? L.layer : '', dry, rc, required: req, minRc: min,
+      const lift = liftName(L, t.lift);
+      return { id: t.id, location: t.location, layerIdx: num(t.layer), lift: lift ? num(t.lift) : null, liftName: lift,
+        baseLayer: L ? L.layer : '', layer: L ? L.layer + (lift ? `, ${lift}` : '') : '', dry, rc, required: req, minRc: min,
         pass: rc === null || bar === null ? null : rc >= bar };
     });
   }
   /* Lot check per layer: mean RC against the required average, lowest result against the individual minimum */
   function fieldLots(results, layers) {
     const by = {};
-    results.forEach((r) => { if (r.rc !== null && r.layerIdx !== null && layers[r.layerIdx]) (by[r.layerIdx] = by[r.layerIdx] || []).push(r.rc); });
-    return Object.keys(by).map((k) => {
-      const L = layers[k], v = by[k], mean = v.reduce((a, b) => a + b, 0) / v.length, low = Math.min(...v);
+    results.forEach((r) => { if (r.rc !== null && r.layerIdx !== null && layers[r.layerIdx]) {
+      const k = `${r.layerIdx}|${r.lift || 0}`; (by[k] = by[k] || { idx: r.layerIdx, label: r.layer, v: [] }).v.push(r.rc); } });
+    return Object.keys(by).sort((a, b) => by[a].idx - by[b].idx || a.localeCompare(b)).map((k) => {
+      const L = layers[by[k].idx], v = by[k].v, mean = v.reduce((a, b) => a + b, 0) / v.length, low = Math.min(...v);
       const req = num(L.atPct), min = num(L.minRc);
       const passMean = req === null ? null : mean >= req, passMin = min === null ? null : low >= min;
-      return { layer: L.layer, n: v.length, mean, low, required: req, minRc: min, passMean, passMin,
+      return { layer: by[k].label, n: v.length, mean, low, required: req, minRc: min, passMean, passMin,
         pass: passMean === false || passMin === false ? false : passMean === null && passMin === null ? null : true };
     });
   }
@@ -758,7 +767,7 @@
   const api = {
     COMPACTION_METHODS, CBR_METHODS, moistureFromTin, bulkDensity, dryDensity, airVoidsDensity,
     polyfit, polyval, analyseCompaction, originCorrection, analyseCbrFace, analyseCbrSpecimen,
-    cbrAtCompaction, checkCompliance, fieldCompaction, fieldLots, interp,
+    cbrAtCompaction, checkCompliance, fieldCompaction, fieldLots, liftName, interp,
     waterViscosity, HYDROMETER_TYPES, analyseHydrometer,
     DCP_CORRELATIONS, dcpCbr, dcpProfile, blowsAtDepth, dcpLayers, analyseDcp, percentile, uniformSections, parseChainage, fmtChainage,
     SIEVE_SETS, LIMIT_METHODS, analyseGrading, passingAt, sizeAtPassing, analyseLimits, aLine, fineGroup, classifyUSCS, classifyAASHTO, bsPlasticity, checkEnvelope,
