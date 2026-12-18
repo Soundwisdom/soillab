@@ -9,7 +9,10 @@ let html = read('src/app.html');
 html = html.replace('/*CORE*/', () => read('src/core.js'))
   .replace('/*SAMPLE*/', () => read('src/sample.js'))
   .replace('/*SEAL*/', () => read('src/seal.js'))
-  .replace('/*ROAD*/', () => read('src/road.js'));
+  .replace('/*ROAD*/', () => read('src/road.js'))
+  .replace('/*FOUND*/', () => read('src/found.js'))
+  .replace('/*FOUNDUI*/', () => read('src/found-ui.js'));
+if (/\/\*(CORE|SAMPLE|SEAL|ROAD|FOUND|FOUNDUI)\*\//.test(html)) throw new Error('a source file was not inlined');
 fs.writeFileSync(p('geolab.html'), html);
 console.log('built geolab.html', html.length, 'bytes');
 

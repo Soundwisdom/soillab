@@ -41,6 +41,9 @@ header.top { background: var(--surface); border-bottom: 1px solid var(--line); p
 .top .meta { margin-left: auto; color: var(--muted); font-size: 12px; display: flex; gap: 14px; flex-wrap: wrap; min-width: 0; }
 .top .meta b { color: var(--ink); font-weight: 600; }
 nav.tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.gk { text-transform: none; }
+.grid21 { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); align-items: start; } @media (min-width: 1000px) { .grid21 { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); } }
+@media (min-width: 760px) { nav.tabs { flex-wrap: wrap; overflow-x: visible; } nav.tabs button { padding: 10px 10px; } }
 nav.tabs button { font: 600 13px var(--f-body); color: var(--muted); background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 12px; cursor: pointer; white-space: nowrap; display: flex; gap: 8px; align-items: center; }
 nav.tabs button .n { font: 500 11px var(--f-mono); border: 1px solid var(--line-strong); border-radius: 999px; width: 20px; height: 20px; display: inline-grid; place-items: center; }
 nav.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
@@ -215,6 +218,7 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
 <script>/*SAMPLE*/</script>
 <script>/*SEAL*/</script>
 <script>/*ROAD*/</script>
+<script>/*FOUND*/</script>
 <script>
 (function () {
 'use strict';
@@ -325,7 +329,7 @@ const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands
 const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
 const blankDcpPoint = (n) => ({ id: `DCP-${String(n).padStart(2, '0')}`, chainage: '', offset: '', zero: '', readings: [{ blows: '0', reading: '' }, ...Array.from({ length: 9 }, (_, k) => ({ blows: String((k + 1) * 5), reading: '' }))] });
 const TABS = [
-  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['seal', 'Surface dressing'], ['summary', 'Summary'], ['report', 'Report'],
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['fdn', 'Foundations'], ['summary', 'Summary'], ['report', 'Report'],
 ];
 /* ---------- road materials data (field density raw readings, aggregates, stabilisation, certificates) ---------- */
 const tins2 = () => [{ no: '', tin: '', wet: '', dry: '' }, { no: '', tin: '', wet: '', dry: '' }];
@@ -409,6 +413,7 @@ function normaliseRoad(o) {
   if (!o.stab || !Array.isArray(o.stab.list) || !o.stab.list.length) o.stab = { list: [o.isExample ? clone(EXAMPLE_STAB) : blankStab(1)] };
   o.cert = Object.assign(blankCert(), o.cert || {});
   (o.field || []).forEach(ensureFd);
+  normaliseFound(o);
 }
 S.lib.specs = S.lib.specs.filter((x) => x.id !== 'gha');
 /* Layer names changed in this version: rename them in saved data so nothing is duplicated or lost */
@@ -480,6 +485,7 @@ function compute() {
   const dcp = computeDcp(), sd = computeSd();
   R = { sd, hyd, hydPass, comp, specs, comply, field, fdRaw, agg: RM.analyseAggregate(ag, ag.spec), icl, iclUsed, stab: RM.stabDesign({ ...st, icl: iclUsed }), lots: G.fieldLots(field, layers()), gr, lim, PM, Sp, PI: lim.PI, ...dcp,
     uscs: G.classifyUSCS(gr, lim), aashto: G.classifyAASHTO(gr, lim), bs: G.bsPlasticity(lim) };
+  computeFound();
 }
 
 const nn = (v) => (v === '' || v === null || v === undefined || isNaN(+v) ? null : +v);
@@ -845,7 +851,10 @@ function limOut() {
 }
 
 function renderTabs() {
-  $('#tabs').innerHTML = TABS.map(([id, name], i) => `<button role="tab" data-tab="${id}" aria-selected="${S.ui.tab === id}"><span class="n">${i + 1}</span>${name}</button>`).join('');
+  const tb = $('#tabs'), keep = tb.scrollLeft;
+  tb.innerHTML = TABS.map(([id, name], i) => `<button role="tab" data-tab="${id}" aria-selected="${S.ui.tab === id}"><span class="n">${i + 1}</span>${name}</button>`).join('');
+  tb.scrollLeft = keep; const cur = tb.querySelector('[aria-selected="true"]'); // phones: keep the open tab in view
+  if (cur && (cur.offsetLeft < tb.scrollLeft || cur.offsetLeft + cur.offsetWidth > tb.scrollLeft + tb.clientWidth)) tb.scrollLeft = cur.offsetLeft - 16;
   const p = S.project;
   $('#hdrMeta').innerHTML = `<span>Sample <b>${esc(p.sampleId || '—')}</b></span><span class="num">MDD <b>${f(R.comp.mdd, 3)}</b></span><span class="num">OMC <b>${f(R.comp.omc, 1)}%</b></span><span class="num">USCS <b>${esc((R.uscs && R.uscs.symbol) || '—')}</b></span>`;
 }
@@ -1181,6 +1190,7 @@ function buildReport() {
   }
   rmReportAgg().forEach(({ a, r }) => { if (r.spec && r.status !== 'NOLIMIT') con.push(`Aggregate ${a.id}${a.source ? ` (${a.source})` : ''}: ${r.status === 'PASS' ? 'meets' : r.status === 'FAIL' ? `does not meet (${r.checks.filter((c) => c.pass === false).map((c) => `${c.name} ${c.value}`).join(', ')})` : 'could not be fully assessed against'} the requirements for ${r.spec.name}.`); });
   rmReportStab().forEach(({ d, D }) => { if (D.design !== null) recs.push(`Use ${D.design}% ${d.stabiliser} by dry mass for ${d.material || d.id}, confirmed on a site trial section.`); });
+  foundConclusions(con, recs);
   if (S.sd.include) recs.push(sdSentence());
   recs.push(...P_(Rp.notes));
   return { Rp, proj, specName, jobLayers, samples, allTargets, con, recs,
@@ -1203,6 +1213,7 @@ function reportHtml(M) {
   if (rmReportAgg().length) meth.add('Aggregates: LAA AASHTO T 96 / ASTM C131; ACV BS 812-110; 10% fines BS 812-111; FI BS EN 933-3; density and absorption BS EN 1097-6 or ASTM C127; soundness ASTM C88');
   if (rmReportStab().length) meth.add('Stabilisation: ICL GHA Specification cl. 2.9.3; UCS BS 1924-2 cl. 4.1; design to GHA Section 14');
   if (S.sd.include) meth.add('Surface dressing: GHA Surface Dressing Manual (Ministry of Road Transport, 2005), Section 6');
+  foundMethods(meth);
   add('Test methods and standards', `<ul>${[...meth].map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`);
   const row = (label, fn) => `<tr><td style="text-align:left">${label}</td>${M.samples.map((x) => `<td class="num">${fn(x)}</td>`).join('')}</tr>`;
   const fr = (x) => x.gr.fractions || {};
@@ -1233,6 +1244,7 @@ function reportHtml(M) {
   if (rmS.length) add('Stabilisation design', rmS.map(({ d, D, U }) => `<p><b>${esc(d.id)}</b> ${esc(d.material)}. Stabiliser: ${esc(d.stabiliser)}; use: ${esc(U.label || 'as specified')}. ICL ${D.icl ?? '—'}%; targets met at ${D.fromTests === null ? '—' : f(D.fromTests, 1)}%; <b>design content ${D.design ?? '—'}%</b>.</p>
     <div class="tbl-wrap"><table>${thr(['Content (%)', 'Mean UCS (MPa)', 'Soaked CBR (%)', 'Treated PI', 'Treated PM'])}<tbody>${D.rows.map((r) => `<tr><td class="num">${r.pct}</td><td class="num">${f(r.ucs, 2)}</td><td class="num">${r.cbr ?? '—'}</td><td class="num">${r.pi ?? '—'}</td><td class="num">${r.pm ?? '—'}</td></tr>`).join('')}</tbody></table></div>`).join(''));
   if (S.sd.include) add('Surface dressing design', `<p>${esc(SD_TREAT[S.sd.treatment])} to the GHA Surface Dressing Manual (2005).</p>${sdOut()}`);
+  foundReport(add);
   add('Conclusions', `<ol>${M.con.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>`);
   add('Recommendations', `<ol>${M.recs.map((t) => `<li>${esc(t)}</li>`).join('')}</ol><p class="sub">Conclusions and recommendations are drafted from the test data. The responsible engineer must review and edit them before the report is issued.</p>`);
   const Rp = M.Rp;
@@ -1267,6 +1279,7 @@ function reportText(M) {
   if (rmA.length) { H('Aggregate tests'); rmA.forEach(({ a, r }) => L.push(`${a.id} ${a.size || ''}: LAA ${r.laa.value ?? '-'}%, ACV ${r.acv.value ?? '-'}%, 10% FACT ${r.tfvDry.value ?? '-'}/${r.tfvWet.value ?? '-'} kN, FI ${r.fi.value ?? '-'}%${r.spec ? `; ${r.spec.name}: ${STATUS_LABEL[r.status]}` : ''}`)); }
   if (rmS.length) { H('Stabilisation design'); rmS.forEach(({ d, D }) => L.push(`${d.id} ${d.material}: ${d.stabiliser}, ICL ${D.icl ?? '-'}%, design content ${D.design ?? '-'}%`)); }
   if (S.sd.include) { H('Surface dressing design'); sdSummaryText().forEach((l) => L.push(l.trim())); }
+  foundText(H, L);
   H('Conclusions'); M.con.forEach((t, i) => L.push(`${i + 1}. ${t}`));
   H('Recommendations'); M.recs.forEach((t, i) => L.push(`${i + 1}. ${t}`));
   L.push('', `Prepared by: ${M.Rp.preparedBy}   Checked by: ${M.Rp.checkedBy}   Approved by: ${M.Rp.approvedBy}`);
@@ -1927,7 +1940,9 @@ function refreshRoad() {
   if (sub === 'cert') set('certDoc', certHtml());
 }
 
-const RENDER = { project: renderProject, road: renderRoad, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
+/*FOUNDUI*/
+
+const RENDER = { project: renderProject, road: renderRoad, bh: renderBh, fdn: renderFdn, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
 function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
@@ -1962,6 +1977,10 @@ function refresh() {
     if ($('#sdT')) $('#sdT').textContent = R.sd.sand ? `${R.sd.sand.T.toFixed(2)} mm (D ${R.sd.sand.D.toFixed(0)} mm)` : '—';
   } else if (t === 'road') {
     refreshRoad();
+  } else if (t === 'bh') {
+    refreshBh();
+  } else if (t === 'fdn') {
+    refreshFdn();
   } else if (t === 'dcp') {
     const i = S.ui.dcpPoint, a = R.dcp[i];
     S.dcp.points[i].readings.forEach((r, k) => { const c = $('#dz' + k); if (c) { const d = a.rows.find((x) => String(x.blows) === String(+r.blows)); c.textContent = d ? f(d.pen, 0) : '—'; } });
@@ -2094,7 +2113,7 @@ document.addEventListener('click', (e) => {
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
         cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), sd: blankSd(), ui: { tab: 'project', specimen: 0 }, isExample: false,
-        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
+        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
       S.register = []; S.report = blankReport();
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       toast('New project started. Your specifications were kept.'); break;
@@ -2126,7 +2145,7 @@ document.addEventListener('click', (e) => {
     case 'delicl': S.stab.list[S.ui.stabi].iclPts.splice(i, 1); break;
     case 'printcert': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
     case 'printreport': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
-    default: return;
+    default: if (!foundClick(a, btn, i)) return;
   }
   render();
 });

@@ -32,6 +32,22 @@ Figures 5.1 (basic voids factor) and 5.2 (embedment allowance) of the Surface Dr
 charts. GeoLab uses values read from them (see `src/seal.js`) and reproduces the manual's worked
 examples in cl. 6.6 (`test/seal.test.js`). Each reading can be overridden on the page.
 
+## Boreholes and foundations
+| Topic | Reference |
+|---|---|
+| Logging and description | BS 5930:2015 Code of practice for ground investigations |
+| SPT | BS EN ISO 22476-3:2005 (rod length factors, Annex A); Skempton (1986) borehole diameter factors and (N1)60/Dr²; Liao & Whitman (1986) overburden factor, limited to 1.7 |
+| Sands | Peck, Hanson & Thornburn as fitted by Wolff (1989); Hatanaka & Uchida (1996) |
+| Clays | Stroud (1974) cu = f1 N60; Stroud & Butler (1975) mv = 1/(f2 N60); BS 8002:1994 φ'crit = 42 − 12.5 log PI |
+| Characteristic values | Cautious estimate of the mean, Xm − 0.5 s (Schneider 1999), as BS EN 1997-1 cl. 2.4.5.2 |
+| Bearing resistance | BS EN 1997-1:2004 Annex D; UK National Annex partial factors for DA1; BS 8004 for the global factor |
+| Settlement | Burland & Burbidge (1985) for sands and gravels; one-dimensional mv method, Boussinesq stresses (Newmark rectangle, strip and circle) for clays |
+| Bored piles | FHWA-IF-99-025, O'Neill & Reese (1999): α = 0.55 in clay, β method in sand, base 9 cu or 57.5 N60 |
+| Driven piles | API RP 2A-WSD (2000): α by cu/σ'v, sand table 6.4.3-1 |
+
+The f1 and f2 factors are read from published charts and are approximate. Enter measured cu and mv (triaxial and
+oedometer tests) where available; they take precedence over the SPT correlations.
+
 ## Example output
 `example-report.pdf` is the full project report GeoLab produces for its built-in example job
 (made-up data). It shows the report layout: sample register, results per sample, charts,
