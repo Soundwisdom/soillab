@@ -219,6 +219,7 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
 <script>/*SEAL*/</script>
 <script>/*ROAD*/</script>
 <script>/*FOUND*/</script>
+<script>/*LAB*/</script>
 <script>
 (function () {
 'use strict';
@@ -329,7 +330,7 @@ const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands
 const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
 const blankDcpPoint = (n) => ({ id: `DCP-${String(n).padStart(2, '0')}`, chainage: '', offset: '', zero: '', readings: [{ blows: '0', reading: '' }, ...Array.from({ length: 9 }, (_, k) => ({ blows: String((k + 1) * 5), reading: '' }))] });
 const TABS = [
-  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['fdn', 'Foundations'], ['summary', 'Summary'], ['report', 'Report'],
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['summary', 'Summary'], ['report', 'Report'],
 ];
 /* ---------- road materials data (field density raw readings, aggregates, stabilisation, certificates) ---------- */
 const tins2 = () => [{ no: '', tin: '', wet: '', dry: '' }, { no: '', tin: '', wet: '', dry: '' }];
@@ -1631,7 +1632,7 @@ const FD_TITLE = { direct: 'Readings', sand: 'Sand replacement', sandLarge: 'San
 let RC = {};
 const rcell = (id) => `<td class="calc" id="${id}">${RC[id] ?? '—'}</td>`;
 const rspan = (id) => `<span class="num" id="${id}">${RC[id] ?? '—'}</span>`;
-const thr = (cells) => `<thead><tr>${cells.map((c) => `<th${c[0] === '<' ? ' style="text-align:left"' : ''}>${c.replace(/^</, '')}</th>`).join('')}</tr></thead>`;
+const thr = (cells) => `<thead><tr>${cells.map((c) => { const left = c[0] === '<' && !/^<span/.test(c); return `<th${left ? ' style="text-align:left"' : ''}>${left ? c.slice(1) : c}</th>`; }).join('')}</tr></thead>`;
 const tile = (lbl, v, unit, s, key) => `<div class="result${key ? ' key' : ''}"><span class="lbl">${lbl}</span><span class="v">${v}${unit ? `<small>${unit}</small>` : ''}</span>${s ? `<span class="s">${s}</span>` : ''}</div>`;
 const curOf = (list, k) => { const i = Math.min(Math.max(+S.ui[k] || 0, 0), list.length - 1); S.ui[k] = i; return i; };
 
@@ -1863,7 +1864,7 @@ function spreadOut() {
 }
 
 /* ---------- certificates ---------- */
-const CERT_KINDS = { fd: 'Field density (compaction control)', agg: 'Aggregate tests', stab: 'Stabilisation mix design' };
+const CERT_KINDS = { fd: 'Field density (compaction control)', agg: 'Aggregate tests', stab: 'Stabilisation mix design', lab: 'Laboratory strength or consolidation test' };
 function certBody() {
   const C = S.cert, sp = spec();
   if (C.kind === 'fd') {
@@ -1876,6 +1877,7 @@ function certBody() {
         ${lots.length ? `<div class="tbl-wrap" style="margin-top:10px"><table>${thr(['<Layer (lot)', 'Tests', 'Mean RC (%)', 'Lowest (%)', 'Required mean / min (%)', '<Result'])}<tbody>${lots.map((l) => `<tr><td style="text-align:left">${esc(l.layer)}</td><td class="num">${l.n}</td><td class="num">${f(l.mean, 1)}</td><td class="num">${f(l.low, 1)}</td><td class="num">${l.required ?? '—'} / ${l.minRc ?? '—'}</td><td style="text-align:left">${fieldPass(l)}</td></tr>`).join('')}</tbody></table></div>` : ''}`,
       verdict: !rows.length ? '' : rows.some((x) => x.r.pass === null) ? 'Some tests could not be assessed (missing readings, MDD or layer requirement).' : bad.length ? `${bad.length} of ${rows.length} tests did not reach the required relative compaction: ${bad.map((x) => x.t.id).join(', ')}.` : `All ${rows.length} tests reached the required relative compaction.` };
   }
+  if (C.kind === 'lab') return labCert(+C.labt || 0);
   if (C.kind === 'agg') {
     const a = S.agg.list[Math.min(+C.agg || 0, S.agg.list.length - 1)]; if (!a) return null;
     const r = RM.analyseAggregate(a, a.spec), pd = r.pd;
@@ -1914,6 +1916,7 @@ function renderCert() {
   const fdLayers = [...new Set(R.field.map((r) => r.layer).filter(Boolean))];
   const pick = C.kind === 'fd' ? sel('cert.fdLayer', { '': 'All field tests', ...Object.fromEntries(fdLayers.map((l) => [l, l])) }, C.fdLayer, 'Tests to include', true)
     : C.kind === 'agg' ? sel('cert.agg', Object.fromEntries(S.agg.list.map((a, k) => [k, `${a.id} ${a.size || ''}`])), C.agg, 'Aggregate sample', true)
+    : C.kind === 'lab' ? (S.lab.list.length ? sel('cert.labt', Object.fromEntries(S.lab.list.map((t, k) => [k, `${t.id} ${labName(t)}${t.depth ? `, ${t.depth} m` : ''}`])), C.labt || 0, 'Test', true) : '<p class="sub">Add a test on the Lab strength tab first.</p>')
     : sel('cert.stab', Object.fromEntries(S.stab.list.map((d, k) => [k, `${d.id} ${d.material || ''}`])), C.stab, 'Mix design', true);
   return `<div class="sheet"><h2>Test certificate</h2><p class="sub">The laboratory details are kept for the project. The project name and client come from the Sample tab.</p>
       <div class="fields">${sel('cert.kind', CERT_KINDS, C.kind, 'Certificate for', true)}${pick}${field('Certificate no.', 'cert.no')}${field('Date of issue', 'cert.date', { ph: 'dd/mm/yyyy' })}
@@ -1941,8 +1944,9 @@ function refreshRoad() {
 }
 
 /*FOUNDUI*/
+/*LABUI*/
 
-const RENDER = { project: renderProject, road: renderRoad, bh: renderBh, fdn: renderFdn, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
+const RENDER = { project: renderProject, road: renderRoad, bh: renderBh, lab: renderLab, fdn: renderFdn, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
 function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
@@ -1981,6 +1985,8 @@ function refresh() {
     refreshBh();
   } else if (t === 'fdn') {
     refreshFdn();
+  } else if (t === 'lab') {
+    refreshLab();
   } else if (t === 'dcp') {
     const i = S.ui.dcpPoint, a = R.dcp[i];
     S.dcp.points[i].readings.forEach((r, k) => { const c = $('#dz' + k); if (c) { const d = a.rows.find((x) => String(x.blows) === String(+r.blows)); c.textContent = d ? f(d.pen, 0) : '—'; } });
@@ -2113,7 +2119,7 @@ document.addEventListener('click', (e) => {
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
         cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), sd: blankSd(), ui: { tab: 'project', specimen: 0 }, isExample: false,
-        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
+        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
       S.register = []; S.report = blankReport();
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       toast('New project started. Your specifications were kept.'); break;
@@ -2145,7 +2151,7 @@ document.addEventListener('click', (e) => {
     case 'delicl': S.stab.list[S.ui.stabi].iclPts.splice(i, 1); break;
     case 'printcert': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
     case 'printreport': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
-    default: if (!foundClick(a, btn, i)) return;
+    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i)) return;
   }
   render();
 });

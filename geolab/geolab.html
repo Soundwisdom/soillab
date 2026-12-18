@@ -1691,11 +1691,28 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
         const cu = charValue(cuAll), lab = charValue(T.map((t) => t.cuLab));
         derived = { cu: cu.k, cuStats: cu, cuLab: lab, phi: phiCrit(pi), c: 0, mv: nK.k ? 1 / (f2(pi) * nK.k) : null, f1: f1(pi), f2: f2(pi) };
       }
-      const pick = (key) => num(s[key]) ?? (derived[key] ?? null);
+      // laboratory results in this stratum (opts.lab: [{ id, depth, cu, phi, c, mvAt(p1, p2), cv, Cc }]): used before SPT correlations
+      const inL = (opts.lab || []).filter((x) => x.depth !== null && x.depth >= L.top - 1e-9 && x.depth < L.bottom + 1e-9 && (L.kind !== 'rock'));
+      const lab = {}, labTests = [];
+      if (inL.length) {
+        const cuV = inL.map((x) => x.cu).filter((v) => v != null);
+        if (L.kind === 'cohesive' && cuV.length) { const c = charValue([...cuV, ...T.map((t) => t.cuLab)]); lab.cu = c.k; lab.cuStats = c; }
+        const eff = inL.filter((x) => x.phi != null);
+        if (eff.length) { const ph = charValue(eff.map((x) => x.phi)), cc = charValue(eff.map((x) => x.c ?? 0)); lab.phi = ph.k; lab.c = cc.k; }
+        if (L.kind === 'cohesive') {
+          const mvs = inL.filter((x) => x.mvAt).map((x) => { const sv = stress(st, x.depth, zw).se, p2 = sv + (opts.mvRange ?? 100); return { id: x.id, depth: x.depth, sv, p2, mv: x.mvAt(Math.max(sv, 1), p2), cv: x.cvAt ? x.cvAt(sv, p2) : x.cv }; }).filter((x) => x.mv != null && x.mv > 0);
+          if (mvs.length) { const v = mvs.map((x) => x.mv), m = v.reduce((a, b) => a + b, 0) / v.length;
+            const sd = v.length >= 3 ? Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / (v.length - 1)) : 0;
+            lab.mv = v.length >= 3 ? m + 0.5 * sd : Math.max(...v); lab.mvTests = mvs; }
+          const cvs = [...(lab.mvTests || []).map((x) => x.cv), ...inL.filter((x) => !x.mvAt).map((x) => x.cv)].filter((v) => v != null && v > 0); if (cvs.length) lab.cv = Math.min(...cvs);
+        }
+        inL.forEach((x) => labTests.push(x.id));
+      }
+      const pick = (key) => num(s[key]) ?? lab[key] ?? (derived[key] ?? null);
       const design = { ...d, cu: L.kind === 'cohesive' ? pick('cu') : null, phi: L.kind === 'rock' ? null : pick('phi'), c: L.kind === 'rock' ? null : pick('c'),
-        mv: L.kind === 'cohesive' ? pick('mv') : null, N60: nK.k, N: nRaw.mean, qa: num(s.qa), qb: num(s.qb), qs: num(s.qs) };
-      const from = Object.fromEntries(['cu', 'phi', 'c', 'mv'].map((k) => [k, num(s[k]) !== null ? 'entered' : derived[k] != null ? 'derived' : null]));
-      return { ...L, tests: T, nStats: nK, nRaw, derived, design, from };
+        mv: L.kind === 'cohesive' ? pick('mv') : null, N60: nK.k, N: nRaw.mean, cv: lab.cv ?? null, qa: num(s.qa), qb: num(s.qb), qs: num(s.qs) };
+      const from = Object.fromEntries(['cu', 'phi', 'c', 'mv'].map((k) => [k, num(s[k]) !== null ? 'entered' : lab[k] != null ? 'lab' : derived[k] != null ? 'derived' : null]));
+      return { ...L, tests: T, nStats: nK, nRaw, derived, lab, labTests, design, from };
     });
     return { strata: layers, tests, zw, depth: last, warnings };
   }
@@ -1934,6 +1951,295 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
   else root.GeoFound = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
+<script>/* GeoLab laboratory strength and consolidation tests. No DOM; used by the page and the tests.
+     Oedometer: BS 1377-5:1990 cl. 3 (also ASTM D2435). cv by root time (Taylor) or log time (Casagrande): cv = 0.112 H̄²/t90 or
+                0.026 H̄²/t50 (m²/year, H̄ = mean specimen height in mm, t in minutes).
+     Triaxial:  BS 1377-7:1990 cl. 8 (UU); BS 1377-8:1990 cl. 7 and 8 (CU with pore pressure, CD). Area correction for barrelling;
+                envelope fitted in s'–t space (s' = (σ'1+σ'3)/2, t = (σ1−σ3)/2): sin φ' = slope, c' = intercept / cos φ'.
+     Shear box: BS 1377-7:1990 cl. 4 (also ASTM D3080). Peak and final (residual) strength, envelope by least squares.
+     Unconfined compression: BS 1377-7:1990 cl. 7 (also ASTM D2166). cu = qu / 2. */
+(function (root) {
+  'use strict';
+  const num = (v) => { if (v === '' || v === null || v === undefined) return null; const x = +v; return Number.isFinite(x) ? x : null; };
+  const deg = (r) => (r * 180) / Math.PI;
+  const mean = (v) => v.reduce((a, b) => a + b, 0) / v.length;
+
+  /* Least-squares line y = a + b x. With origin = true the line passes through zero. */
+  function fitLine(pts, origin) {
+    const p = pts.filter((q) => q[0] !== null && q[1] !== null);
+    if (origin) { if (!p.length) return null; const sxx = p.reduce((s, q) => s + q[0] * q[0], 0); return sxx ? { a: 0, b: p.reduce((s, q) => s + q[0] * q[1], 0) / sxx, n: p.length } : null; }
+    if (p.length < 2) return null;
+    const mx = mean(p.map((q) => q[0])), my = mean(p.map((q) => q[1]));
+    const sxx = p.reduce((s, q) => s + (q[0] - mx) ** 2, 0); if (!sxx) return null;
+    const b = p.reduce((s, q) => s + (q[0] - mx) * (q[1] - my), 0) / sxx;
+    return { a: my - b * mx, b, n: p.length };
+  }
+  /* Moisture and density of a specimen from its masses: wet (g), dry (g), volume (cm³) */
+  function specimenState(wet, dry, volCm3, Gs) {
+    const w = wet !== null && dry ? (100 * (wet - dry)) / dry : null, rho = wet !== null && volCm3 ? wet / volCm3 : null;
+    const rd = rho !== null && w !== null ? rho / (1 + w / 100) : null;
+    const e = rd && Gs ? Gs / rd - 1 : null, Sr = e && w !== null && Gs ? (w / 100) * Gs / e * 100 : null;
+    return { w, rho, rd, e, Sr };
+  }
+
+  /* ---------- oedometer ---------- */
+  /* Degree of consolidation for time factor T (Terzaghi, series solution) and its inverse */
+  function Uof(T) { if (T <= 0) return 0; let s = 0; for (let m = 0; m < 60; m++) { const M = (Math.PI * (2 * m + 1)) / 2; s += (2 / (M * M)) * Math.exp(-M * M * T); } return 1 - s; }
+  /* Taylor root-time t90 from readings [{ t (min), c (compression since the start of the stage, mm) }] */
+  function taylorT90(rd) {
+    const p = rd.filter((r) => r.t !== null && r.c !== null).sort((a, b) => a.t - b.t);
+    if (p.length < 4) return { t90: null, warning: 'Too few time readings for the root-time method.' };
+    const total = p[p.length - 1].c - p[0].c;
+    if (!(total > 0)) return { t90: null, warning: 'No compression in this stage.' };
+    // initial straight portion: readings after the start up to about 50% of the stage compression
+    const early = p.filter((r) => r.t > 0 && r.c - p[0].c <= 0.5 * total + 1e-12);
+    const line = fitLine(early.map((r) => [Math.sqrt(r.t), r.c]));
+    if (!line || line.b <= 0 || early.length < 2) return { t90: null, warning: 'The early readings do not give a straight line on the root-time plot.' };
+    // the 90% line has abscissae 1.15 times those of the initial line: c = a + b √t / 1.15
+    // the curve lies above the 1.15 line early on (g > 0) and crosses it at 90% consolidation
+    const g = (r) => r.c - (line.a + (line.b * Math.sqrt(r.t)) / 1.15), q = p.filter((r) => r.t > 0);
+    for (let i = 1; i < q.length; i++) {
+      const g0 = g(q[i - 1]), g1 = g(q[i]);
+      if (g0 > 0 && g1 <= 0) {
+        const p_ = q;
+        const s0 = Math.sqrt(p_[i - 1].t), s1 = Math.sqrt(p_[i].t), s = s0 + ((s1 - s0) * (0 - g0)) / (g1 - g0);
+        const d0 = line.a, c90 = line.a + (line.b * s) / 1.15, c100 = d0 + (c90 - d0) / 0.9;
+        return { t90: s * s, d0, c90, c100, line };
+      }
+    }
+    return { t90: null, warning: 'The readings do not cross the 1.15 line: consolidation may not have reached 90% (or read t90 by hand).' };
+  }
+  /* inp: { D (mm), H0 (mm), Gs, wet0 (g), dry (g), gauge0 (mm), increases (true if the gauge reading rises on compression),
+            stages: [{ p (kPa), gauge (final reading), deform (apparatus deflection, mm), t90 (min, optional), t50 (min, optional), readings: [{ t, gauge }] }] } */
+  function oedometer(inp) {
+    const out = { warnings: [], ok: false };
+    const D = num(inp.D), H0 = num(inp.H0), Gs = num(inp.Gs) ?? 2.65, g0 = num(inp.gauge0) ?? 0, sign = inp.increases === false ? -1 : 1;
+    if (!D || !H0) { out.warnings.push('Enter the ring diameter and the initial specimen height.'); return out; }
+    const A = (Math.PI * D * D) / 4, V0 = (A * H0) / 1000; // cm³
+    const st0 = specimenState(num(inp.wet0), num(inp.dry), V0, Gs);
+    let e0 = st0.e;
+    const dry = num(inp.dry);
+    if (e0 === null && dry) e0 = (Gs * V0) / dry - 1;
+    if (e0 === null) { out.warnings.push('Enter the dry mass of the specimen (and its initial mass) to find the voids ratio.'); return { ...out, A, V0, st0 }; }
+    const Hs = H0 / (1 + e0); // height of solids (mm)
+    const comp = (g) => (g === null ? null : sign * (g - g0));
+    let prev = { p: 0, dH: 0, e: e0, H: H0 }; const stages = [];
+    (inp.stages || []).forEach((s, i) => {
+      const p = num(s.p), g = num(s.gauge); if (p === null || g === null) return;
+      const dH = comp(g) - (num(s.deform) ?? 0), H = H0 - dH, e = H / Hs - 1;
+      const loading = p > prev.p, Hbar = (prev.H + H) / 2;
+      const mv = loading && prev.p >= 0 && p > prev.p ? ((prev.e - e) / (1 + prev.e)) / (p - prev.p) * 1000 : null;
+      // cv from the time readings of this stage
+      const rd = (s.readings || []).map((r) => ({ t: num(r.t), c: comp(num(r.gauge)) === null ? null : comp(num(r.gauge)) - prev.dH })).filter((r) => r.t !== null && r.c !== null);
+      const tay = rd.length ? taylorT90([{ t: 0, c: rd.some((r) => r.t === 0) ? rd.find((r) => r.t === 0).c : 0 }, ...rd.filter((r) => r.t > 0)]) : null;
+      const t90 = num(s.t90) ?? (tay ? tay.t90 : null), t50 = num(s.t50);
+      const cv = t90 ? (0.112 * Hbar * Hbar) / t90 : t50 ? (0.026 * Hbar * Hbar) / t50 : null;
+      stages.push({ i, p, dH, H, e, loading, mv, Hbar, t90, t50, t90From: num(s.t90) !== null ? 'entered' : tay && tay.t90 ? 'root time' : null, cv, taylor: tay, readings: rd,
+        k: cv !== null && mv !== null ? (cv / (365.25 * 24 * 3600)) * (mv / 1000) * 9.81 : null }); // k (m/s) = cv mv γw
+      prev = { p, dH, e, H };
+    });
+    if (stages.length < 2) { out.warnings.push('Enter at least two load stages.'); return { ...out, A, V0, st0, e0, stages }; }
+    const load = [], unload = [];
+    let peak = -Infinity; stages.forEach((s) => { if (s.p > peak) { load.push(s); peak = s.p; } else unload.push(s); });
+    // compression index from the last two loading stages; recompression/swelling index from the unloading stages
+    const slope = (a, b) => (a && b && a.p > 0 && b.p > 0 && a.p !== b.p ? (a.e - b.e) / Math.log10(b.p / a.p) : null);
+    const Cc = load.length >= 2 ? slope(load[load.length - 2], load[load.length - 1]) : null;
+    const Cs = unload.length ? slope(unload[unload.length - 1], load[load.length - 1]) : null;
+    // preconsolidation pressure: intersection of the lines through the first two and the last two loading points (e–log p)
+    let pc = null;
+    if (load.length >= 4) {
+      const L = (a, b) => { const m = (b.e - a.e) / (Math.log10(b.p) - Math.log10(a.p)); return { m, c: a.e - m * Math.log10(a.p) }; };
+      const l1 = L(load[0], load[1]), l2 = L(load[load.length - 2], load[load.length - 1]);
+      if (l1.m !== l2.m) { const x = (l2.c - l1.c) / (l1.m - l2.m); if (x > Math.log10(load[0].p) && x < Math.log10(load[load.length - 1].p)) pc = 10 ** x; }
+    }
+    if (stages.some((s) => s.e < 0)) out.warnings.push('A voids ratio below zero: check the gauge readings, the initial height and the dry mass.');
+    if (st0.Sr !== null && st0.Sr > 105) out.warnings.push(`Initial degree of saturation ${st0.Sr.toFixed(0)}%: check Gs, the masses and the dimensions.`);
+    return { ok: true, A, V0, st0, e0, Hs, stages, load, unload, Cc, Cs, pc, warnings: out.warnings };
+  }
+  /* mv over a stress range (kPa), interpolating e on log p between loading stages */
+  function mvRange(res, p1, p2) {
+    if (!res || !res.ok || !(p2 > p1)) return null;
+    const L = res.load.filter((s) => s.p > 0); if (L.length < 2) return null;
+    const eAt = (p) => {
+      if (p <= L[0].p) { const a = L[0], b = L[1]; return a.e + ((b.e - a.e) * Math.log10(Math.max(p, 1) / a.p)) / Math.log10(b.p / a.p); }
+      for (let i = 1; i < L.length; i++) if (p <= L[i].p) { const a = L[i - 1], b = L[i]; return a.e + ((b.e - a.e) * Math.log10(p / a.p)) / Math.log10(b.p / a.p); }
+      const a = L[L.length - 2], b = L[L.length - 1]; return b.e + ((b.e - a.e) * Math.log10(p / b.p)) / Math.log10(b.p / a.p);
+    };
+    const e1 = eAt(p1), e2 = eAt(p2);
+    return ((e1 - e2) / (1 + e1)) / (p2 - p1) * 1000;
+  }
+
+  /* cv for a stress range: the loading stages whose increment overlaps p1–p2 (lowest value, cautious); else the nearest stage */
+  function cvRange(res, p1, p2) {
+    if (!res || !res.ok) return null;
+    const L = res.load.filter((s) => s.cv !== null); if (!L.length) return null;
+    const prevP = (s) => { const k = res.stages.indexOf(s); return k > 0 ? res.stages[k - 1].p : 0; };
+    const over = L.filter((s) => s.p > p1 && prevP(s) < p2);
+    if (over.length) return Math.min(...over.map((s) => s.cv));
+    const mid = Math.sqrt(Math.max(p1, 1) * p2);
+    return L.reduce((a, s) => (Math.abs(Math.log(s.p / mid)) < Math.abs(Math.log(a.p / mid)) ? s : a)).cv;
+  }
+
+  /* ---------- triaxial ---------- */
+  const TX_TYPES = { UU: 'Unconsolidated undrained (UU), BS 1377-7 cl. 8', CU: 'Consolidated undrained with pore pressure (CU), BS 1377-8 cl. 7', CD: 'Consolidated drained (CD), BS 1377-8 cl. 8' };
+  /* sp: { cell (kPa), back (kPa), D (mm), H (mm), wet, dry (g), dVc (consolidation volume change, ml, decrease positive), B,
+           readings: [{ disp (mm), load, u (kPa), dV (ml, decrease positive) }] } ; loadFactor converts the load reading to N */
+  function triaxialSpecimen(sp, type, opts = {}) {
+    const D = num(sp.D), H0 = num(sp.H), cell = num(sp.cell), back = num(sp.back) ?? 0, k = num(opts.loadFactor) ?? 1, w = [];
+    if (!D || !H0 || cell === null) return { ok: false, warnings: ['Enter the diameter, height and cell pressure.'] };
+    const A0 = (Math.PI * D * D) / 4, V0 = (A0 * H0) / 1000;
+    const st0 = specimenState(num(sp.wet), num(sp.dry), V0, num(opts.Gs));
+    // after isotropic consolidation (BS 1377-8): Hc = H0 (1 − εvc/3), Ac = A0 (1 − 2εvc/3)
+    const evc = type === 'UU' ? 0 : (num(sp.dVc) ?? 0) / V0;
+    const Hc = H0 * (1 - evc / 3), Ac = A0 * (1 - (2 * evc) / 3), Vc = V0 * (1 - evc);
+    const s3e0 = type === 'UU' ? null : cell - back; // effective consolidation pressure
+    const rows = (sp.readings || []).map((r) => {
+      const d = num(r.disp), L = num(r.load); if (d === null || L === null) return null;
+      const ea = d / Hc, ev = type === 'CD' ? (num(r.dV) ?? 0) / Vc : 0;
+      const A = type === 'CD' ? (Ac * (1 - ev)) / (1 - ea) : Ac / (1 - ea);
+      const q = ((L * k) / A) * 1000; // kPa
+      const u = type === 'CU' ? num(r.u) : type === 'CD' ? back : null;
+      const s3 = u !== null ? cell - u : null, s1 = s3 !== null ? s3 + q : null;
+      return { d, ea: 100 * ea, ev: 100 * ev, A, q, u, du: u !== null && type === 'CU' ? u - back : null, s3, s1, ratio: s3 > 0 ? s1 / s3 : null };
+    }).filter(Boolean);
+    if (rows.length < 2) return { ok: false, warnings: ['Enter the readings.'], A0, st0 };
+    const crit = opts.criterion === 'ratio' && type !== 'UU' ? 'ratio' : 'q';
+    let f = rows.reduce((a, r) => (r[crit] !== null && (a === null || r[crit] > a[crit]) ? r : a), null);
+    const last = rows[rows.length - 1];
+    if (f === last) w.push(crit === 'q' ? 'The deviator stress was still rising at the last reading: failure is taken at the end of the test.' : 'σ\'1/σ\'3 was still rising at the last reading.');
+    if (last.ea < 15 && f === last) w.push('The test ended before 15% axial strain.');
+    const B = num(sp.B); if (type !== 'UU' && B !== null && B < 0.95) w.push(`B value ${B} is below 0.95: the specimen may not be fully saturated (BS 1377-8 cl. 5).`);
+    const fail = { ...f, cu: f.q / 2, s3total: cell, s1total: cell + f.q };
+    const Af = f.du !== null && f.q ? f.du / f.q : null; // Skempton's A at failure
+    return { ok: true, A0, V0, Hc, Ac, st0, s3e0, rows, fail, Af, warnings: w };
+  }
+  /* Envelope through the failure points, in s'–t space. Total stresses for UU (φu ≈ 0, cu = mean t). */
+  function envelope(points, forceOrigin) {
+    // points: [{ s3, s1 }]
+    const st = points.filter((p) => p.s3 !== null && p.s1 !== null).map((p) => [(p.s1 + p.s3) / 2, (p.s1 - p.s3) / 2]);
+    if (st.length < 2) return null;
+    let L = forceOrigin ? fitLine(st, true) : fitLine(st), forced = !!forceOrigin;
+    if (!L) return null;
+    if (!forced && L.a < 0) { L = fitLine(st, true); forced = true; }
+    const sinp = Math.min(0.99, Math.max(0, L.b)), phi = deg(Math.asin(sinp)), c = L.a / Math.cos(Math.asin(sinp));
+    return { phi, c: Math.max(0, c), a: L.a, slope: L.b, forced, n: st.length };
+  }
+  function triaxial(inp) {
+    const type = TX_TYPES[inp.type] ? inp.type : 'UU';
+    const specs = (inp.specimens || []).map((sp) => triaxialSpecimen(sp, type, inp));
+    const ok = specs.filter((s) => s.ok), warnings = [];
+    if (!ok.length) return { ok: false, type, specs, warnings: ['Enter at least one specimen with readings.'] };
+    let res = { ok: true, type, specs };
+    if (type === 'UU') {
+      const cu = ok.map((s) => s.fail.cu), tot = envelope(ok.map((s) => ({ s3: s.fail.s3total, s1: s.fail.s1total })));
+      res = { ...res, cu: mean(cu), cuMin: Math.min(...cu), cuMax: Math.max(...cu), phiU: tot ? tot.phi : null, cuEnv: tot };
+      if (tot && tot.phi > 5) warnings.push(`The total-stress circles rise with cell pressure (φu ≈ ${tot.phi.toFixed(0)}°): the specimens may be partly saturated or fissured.`);
+    } else {
+      const eff = envelope(ok.map((s) => ({ s3: s.fail.s3, s1: s.fail.s1 })), inp.forceOrigin);
+      // total stresses for CU, taken above the back pressure: σ3 = effective consolidation pressure
+      const tot = type === 'CU' ? envelope(ok.map((s) => ({ s3: s.s3e0, s1: s.s3e0 + s.fail.q }))) : null;
+      res = { ...res, eff, tot, phi: eff ? eff.phi : null, c: eff ? eff.c : null };
+      if (!eff) warnings.push('At least two specimens are needed for the strength envelope.');
+      else if (eff.forced && !inp.forceOrigin) warnings.push("The best-fit envelope gave a negative c': c' is taken as 0.");
+    }
+    return { ...res, warnings: [...warnings, ...ok.flatMap((s, i) => s.warnings.map((m) => `Specimen ${i + 1}: ${m}`))] };
+  }
+  /* Mohr circle at failure, for drawing */
+  const mohr = (s3, s1) => ({ c: (s1 + s3) / 2, r: (s1 - s3) / 2 });
+
+  /* ---------- shear box ---------- */
+  /* inp: { L (mm, square box side), loadFactor, areaCorrection, specimens: [{ normal (kg on hanger or kN?), sigma (kPa, normal stress), readings: [{ dx, force, dy }] }] } */
+  function shearBox(inp) {
+    const Lb = num(inp.L) ?? 60, A0 = Lb * Lb, k = num(inp.loadFactor) ?? 1, corr = !!inp.areaCorrection, warnings = [];
+    const specs = (inp.specimens || []).map((sp) => {
+      const sigma = num(sp.sigma); if (sigma === null) return { ok: false };
+      const rows = (sp.readings || []).map((r) => { const dx = num(r.dx), F = num(r.force); if (dx === null || F === null) return null;
+        const A = corr ? Lb * (Lb - dx) : A0; return { dx, F, dy: num(r.dy), A, tau: ((F * k) / A) * 1000, sn: corr ? (sigma * A0) / A : sigma }; }).filter(Boolean);
+      if (rows.length < 2) return { ok: false, sigma };
+      const pk = rows.reduce((a, r) => (r.tau > a.tau ? r : a), rows[0]), last = rows[rows.length - 1];
+      const w = pk === last ? ['shear stress still rising at the last reading'] : [];
+      return { ok: true, sigma, rows, peak: pk, final: last, warnings: w };
+    });
+    const ok = specs.filter((s) => s.ok);
+    if (!ok.length) return { ok: false, specs, warnings: ['Enter the normal stress and readings for each specimen.'] };
+    const fit = (key) => { let L = fitLine(ok.map((s) => [s[key].sn, s[key].tau])), forced = false; if (L && L.a < 0) { L = fitLine(ok.map((s) => [s[key].sn, s[key].tau]), true); forced = true; }
+      return L ? { phi: deg(Math.atan(Math.max(0, L.b))), c: Math.max(0, L.a), forced } : null; };
+    const peak = fit('peak'), fin = fit('final');
+    if (ok.length < 2) warnings.push('At least two specimens are needed for the strength envelope.');
+    if (peak && peak.forced) warnings.push("The best-fit peak envelope gave a negative c': c' is taken as 0.");
+    ok.forEach((s, i) => s.warnings.forEach((m) => warnings.push(`Specimen ${i + 1}: ${m}.`)));
+    return { ok: true, specs, peak, final: fin, phi: peak ? peak.phi : null, c: peak ? peak.c : null, A0, warnings };
+  }
+
+  /* ---------- unconfined compression ---------- */
+  /* inp: { D, H (mm), wet, dry (g), loadFactor, readings: [{ disp, load }], remoulded qu (kPa, optional) } */
+  function ucs(inp) {
+    const D = num(inp.D), H = num(inp.H), k = num(inp.loadFactor) ?? 1;
+    if (!D || !H) return { ok: false, warnings: ['Enter the specimen diameter and height.'] };
+    const A0 = (Math.PI * D * D) / 4, V0 = (A0 * H) / 1000, st0 = specimenState(num(inp.wet), num(inp.dry), V0, num(inp.Gs));
+    const rows = (inp.readings || []).map((r) => { const d = num(r.disp), L = num(r.load); if (d === null || L === null) return null;
+      const ea = d / H, A = A0 / (1 - ea); return { d, ea: 100 * ea, A, s: ((L * k) / A) * 1000 }; }).filter(Boolean);
+    if (rows.length < 2) return { ok: false, warnings: ['Enter the readings.'], A0, st0 };
+    let f = rows.reduce((a, r) => (r.s > a.s ? r : a), rows[0]); const w = [];
+    // BS 1377-7 cl. 7: if there is no peak, failure is taken at 20% strain
+    if (f === rows[rows.length - 1]) { const at20 = rows.find((r) => r.ea >= 20); if (at20) f = at20; w.push('No peak: failure taken at the maximum stress within the readings (20% strain if reached).'); }
+    const qu = f.s, rem = num(inp.remoulded);
+    if (H / D < 1.8) w.push(`Height/diameter ${(H / D).toFixed(2)}: BS 1377-7 needs about 2.`);
+    return { ok: true, A0, st0, rows, fail: f, qu, cu: qu / 2, sensitivity: rem ? qu / rem : null, warnings: w };
+  }
+
+  /* ---------- example data (made up), generated from known parameters so the tests can check that they are recovered ---------- */
+  const r = (v, d) => String(+v.toFixed(d));
+  const peakCurve = (x, xp) => (2 * (x / xp)) / (1 + (x / xp) ** 2); // rises to 1 at xp, then falls
+  function exampleOed() {
+    const D = 75, H0 = 19, Gs = 2.70, dry = 137.4, V0 = (Math.PI * D * D / 4) * H0 / 1000, e0 = Gs * V0 / dry - 1, Hs = H0 / (1 + e0);
+    const E = [[25, 0.643], [50, 0.637], [100, 0.627], [200, 0.608], [400, 0.570], [800, 0.522], [200, 0.533], [50, 0.545]];
+    const dH = (e) => (e0 - e) * Hs, T90 = { 100: 19, 200: 15 };
+    const times = [0, 0.1, 0.25, 0.5, 1, 2.25, 4, 6.25, 9, 16, 25, 36, 49, 64, 100, 225, 400, 1440];
+    let prev = 0;
+    const stages = E.map(([p, e]) => {
+      const fin = dH(e), st = { p: String(p), gauge: r(fin, 3), deform: '', t90: '', t50: '', readings: [] };
+      if (T90[p] && p > 50) st.readings = times.map((t) => ({ t: String(t), gauge: r(prev + Uof((0.848 * t) / T90[p]) * (fin - prev), 3) }));
+      prev = fin; return st;
+    });
+    return { kind: 'oed', id: 'OED-1', bh: '0', depth: '2.0', sample: 'U100', desc: 'Firm reddish-brown mottled grey sandy CLAY', D: String(D), H0: String(H0), Gs: String(Gs),
+      wet0: r(dry * 1.21, 1), dry: String(dry), gauge0: '0', increases: true, stages };
+  }
+  function exampleTx(type) {
+    const D = 38, H = 76, A0 = Math.PI * D * D / 4, V0 = A0 * H / 1000, disp = [0, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11.4, 13.3, 15.2];
+    const mk = (cell, back, dVc, qf, uf, ef) => {
+      const evc = dVc / V0, Hc = H * (1 - evc / 3), Ac = A0 * (1 - 2 * evc / 3);
+      return { cell: String(cell), back: String(back), D: String(D), H: String(H), wet: r(V0 * 2.0, 1), dry: r(V0 * 2.0 / 1.22, 1), dVc: type === 'UU' ? '' : r(dVc, 2), B: type === 'UU' ? '' : '0.97',
+        readings: disp.map((d) => { const ea = d / Hc, q = qf * peakCurve(100 * ea, ef), A = Ac / (1 - ea);
+          const u = type === 'CU' ? back + (uf - back) * (1 - Math.exp(-100 * ea / 2.5)) / (1 - Math.exp(-ef / 2.5)) : null;
+          return { disp: String(d), load: r(q * A / 1000, 1), u: u === null ? '' : r(u, 1), dV: '' }; }) };
+    };
+    if (type === 'UU') return { kind: 'tx', id: 'TX-1', bh: '0', depth: '2.0', sample: 'U100', desc: 'Firm reddish-brown mottled grey sandy CLAY', type: 'UU', loadFactor: '1', criterion: 'q', forceOrigin: false, Gs: '2.70',
+      specimens: [mk(50, 0, 0, 136, 0, 8), mk(100, 0, 0, 144, 0, 8), mk(200, 0, 0, 140, 0, 8)] };
+    // CU: c' = 5 kPa, φ' = 26°: q at failure = σ'3f (Nφ − 1) + 2 c' √Nφ
+    const Nf = Math.tan((58 * Math.PI) / 180) ** 2, qf = (s3) => s3 * (Nf - 1) + 2 * 5 * Math.sqrt(Nf);
+    return { kind: 'tx', id: 'TX-2', bh: '0', depth: '3.0', sample: 'U100', desc: 'Stiff reddish-brown mottled grey sandy CLAY', type: 'CU', loadFactor: '1', criterion: 'q', forceOrigin: false, Gs: '2.70',
+      specimens: [mk(300, 200, 1.2, qf(70), 230, 10), mk(400, 200, 2.0, qf(135), 265, 10), mk(600, 200, 3.4, qf(260), 340, 10)] };
+  }
+  function exampleSb() {
+    const dx = [0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0];
+    const mk = (sigma) => { const tp = 3 + sigma * Math.tan((32 * Math.PI) / 180);
+      return { sigma: String(sigma), readings: dx.map((x) => ({ dx: String(x), force: r((tp * peakCurve(x, 3) * 3600) / 1000, 1), dy: r(-0.05 * x + 0.02 * Math.max(0, x - 1), 3) })) }; };
+    return { kind: 'sb', id: 'SB-1', bh: '0', depth: '4.5', sample: 'B', desc: 'Medium dense brownish-yellow clayey SAND (remoulded to field density)', L: '60', loadFactor: '1', areaCorrection: false,
+      specimens: [mk(50), mk(100), mk(200)] };
+  }
+  function exampleUcs() {
+    const D = 38, H = 76, A0 = Math.PI * D * D / 4, disp = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8];
+    return { kind: 'ucs', id: 'UCS-1', bh: '0', depth: '1.5', sample: 'U100', desc: 'Firm reddish-brown sandy CLAY', D: String(D), H: String(H), wet: r(A0 * H / 1000 * 1.98, 1), dry: r(A0 * H / 1000 * 1.98 / 1.22, 1), loadFactor: '1', remoulded: '',
+      readings: disp.map((d) => { const ea = d / H; return { disp: String(d), load: r((132 * peakCurve(100 * ea, 6) * A0 / (1 - ea)) / 1000, 1) }; }) };
+  }
+  const examples = () => [exampleOed(), exampleTx('UU'), exampleTx('CU'), exampleSb(), exampleUcs()];
+
+  const api = { examples, fitLine, specimenState, Uof, taylorT90, oedometer, mvRange, cvRange, TX_TYPES, triaxialSpecimen, envelope, triaxial, mohr, shearBox, ucs };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.GeoLabTests = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
 <script>
 (function () {
 'use strict';
@@ -2044,7 +2350,7 @@ const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands
 const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
 const blankDcpPoint = (n) => ({ id: `DCP-${String(n).padStart(2, '0')}`, chainage: '', offset: '', zero: '', readings: [{ blows: '0', reading: '' }, ...Array.from({ length: 9 }, (_, k) => ({ blows: String((k + 1) * 5), reading: '' }))] });
 const TABS = [
-  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['fdn', 'Foundations'], ['summary', 'Summary'], ['report', 'Report'],
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['summary', 'Summary'], ['report', 'Report'],
 ];
 /* ---------- road materials data (field density raw readings, aggregates, stabilisation, certificates) ---------- */
 const tins2 = () => [{ no: '', tin: '', wet: '', dry: '' }, { no: '', tin: '', wet: '', dry: '' }];
@@ -3346,7 +3652,7 @@ const FD_TITLE = { direct: 'Readings', sand: 'Sand replacement', sandLarge: 'San
 let RC = {};
 const rcell = (id) => `<td class="calc" id="${id}">${RC[id] ?? '—'}</td>`;
 const rspan = (id) => `<span class="num" id="${id}">${RC[id] ?? '—'}</span>`;
-const thr = (cells) => `<thead><tr>${cells.map((c) => `<th${c[0] === '<' ? ' style="text-align:left"' : ''}>${c.replace(/^</, '')}</th>`).join('')}</tr></thead>`;
+const thr = (cells) => `<thead><tr>${cells.map((c) => { const left = c[0] === '<' && !/^<span/.test(c); return `<th${left ? ' style="text-align:left"' : ''}>${left ? c.slice(1) : c}</th>`; }).join('')}</tr></thead>`;
 const tile = (lbl, v, unit, s, key) => `<div class="result${key ? ' key' : ''}"><span class="lbl">${lbl}</span><span class="v">${v}${unit ? `<small>${unit}</small>` : ''}</span>${s ? `<span class="s">${s}</span>` : ''}</div>`;
 const curOf = (list, k) => { const i = Math.min(Math.max(+S.ui[k] || 0, 0), list.length - 1); S.ui[k] = i; return i; };
 
@@ -3578,7 +3884,7 @@ function spreadOut() {
 }
 
 /* ---------- certificates ---------- */
-const CERT_KINDS = { fd: 'Field density (compaction control)', agg: 'Aggregate tests', stab: 'Stabilisation mix design' };
+const CERT_KINDS = { fd: 'Field density (compaction control)', agg: 'Aggregate tests', stab: 'Stabilisation mix design', lab: 'Laboratory strength or consolidation test' };
 function certBody() {
   const C = S.cert, sp = spec();
   if (C.kind === 'fd') {
@@ -3591,6 +3897,7 @@ function certBody() {
         ${lots.length ? `<div class="tbl-wrap" style="margin-top:10px"><table>${thr(['<Layer (lot)', 'Tests', 'Mean RC (%)', 'Lowest (%)', 'Required mean / min (%)', '<Result'])}<tbody>${lots.map((l) => `<tr><td style="text-align:left">${esc(l.layer)}</td><td class="num">${l.n}</td><td class="num">${f(l.mean, 1)}</td><td class="num">${f(l.low, 1)}</td><td class="num">${l.required ?? '—'} / ${l.minRc ?? '—'}</td><td style="text-align:left">${fieldPass(l)}</td></tr>`).join('')}</tbody></table></div>` : ''}`,
       verdict: !rows.length ? '' : rows.some((x) => x.r.pass === null) ? 'Some tests could not be assessed (missing readings, MDD or layer requirement).' : bad.length ? `${bad.length} of ${rows.length} tests did not reach the required relative compaction: ${bad.map((x) => x.t.id).join(', ')}.` : `All ${rows.length} tests reached the required relative compaction.` };
   }
+  if (C.kind === 'lab') return labCert(+C.labt || 0);
   if (C.kind === 'agg') {
     const a = S.agg.list[Math.min(+C.agg || 0, S.agg.list.length - 1)]; if (!a) return null;
     const r = RM.analyseAggregate(a, a.spec), pd = r.pd;
@@ -3629,6 +3936,7 @@ function renderCert() {
   const fdLayers = [...new Set(R.field.map((r) => r.layer).filter(Boolean))];
   const pick = C.kind === 'fd' ? sel('cert.fdLayer', { '': 'All field tests', ...Object.fromEntries(fdLayers.map((l) => [l, l])) }, C.fdLayer, 'Tests to include', true)
     : C.kind === 'agg' ? sel('cert.agg', Object.fromEntries(S.agg.list.map((a, k) => [k, `${a.id} ${a.size || ''}`])), C.agg, 'Aggregate sample', true)
+    : C.kind === 'lab' ? (S.lab.list.length ? sel('cert.labt', Object.fromEntries(S.lab.list.map((t, k) => [k, `${t.id} ${labName(t)}${t.depth ? `, ${t.depth} m` : ''}`])), C.labt || 0, 'Test', true) : '<p class="sub">Add a test on the Lab strength tab first.</p>')
     : sel('cert.stab', Object.fromEntries(S.stab.list.map((d, k) => [k, `${d.id} ${d.material || ''}`])), C.stab, 'Mix design', true);
   return `<div class="sheet"><h2>Test certificate</h2><p class="sub">The laboratory details are kept for the project. The project name and client come from the Sample tab.</p>
       <div class="fields">${sel('cert.kind', CERT_KINDS, C.kind, 'Certificate for', true)}${pick}${field('Certificate no.', 'cert.no')}${field('Date of issue', 'cert.date', { ph: 'dd/mm/yyyy' })}
@@ -3681,7 +3989,7 @@ function exampleBh() {
     waterStruck: '4.5', waterStanding: '4.2', remarks: 'Groundwater struck at 4.5 m, rose to 4.2 m after 20 minutes. Borehole terminated at 15.0 m in very dense weathered granite.',
     strata: [
       Object.assign(blankStratum(), { bottom: '0.5', soil: 'topsoil', desc: 'Dark brown sandy SILT with rootlets (TOPSOIL)' }),
-      Object.assign(blankStratum(), { bottom: '3.5', soil: 'clay', desc: 'Firm becoming stiff reddish-brown mottled grey sandy CLAY with occasional lateritic gravel', uscs: 'CL', pi: '22', mv: '0.12' }),
+      Object.assign(blankStratum(), { bottom: '3.5', soil: 'clay', desc: 'Firm becoming stiff reddish-brown mottled grey sandy CLAY with occasional lateritic gravel', uscs: 'CL', pi: '22' }),
       Object.assign(blankStratum(), { bottom: '7.0', soil: 'sand', desc: 'Medium dense brownish-yellow clayey fine to coarse SAND', uscs: 'SC' }),
       Object.assign(blankStratum(), { bottom: '12.0', soil: 'residual', desc: 'Dense to very dense light grey silty SAND with relict rock fabric (completely weathered granite)', uscs: 'SM' }),
       Object.assign(blankStratum(), { bottom: '15.0', soil: 'residual', desc: 'Very dense highly weathered GRANITE, recovered as silty gravelly sand', uscs: 'SM' })],
@@ -3701,6 +4009,7 @@ function normaliseFound(o) {
     b.strata = (b.strata || []).map((s) => Object.assign(blankStratum(), s)); b.tests = (b.tests || []).map((t) => Object.assign(blankBhTest(), t)); });
   const d = o.fdn ? blankFdn() : o.isExample ? exampleFdn() : blankFdn();
   o.fdn = Object.assign(d, o.fdn || {}, { shallow: Object.assign(d.shallow, (o.fdn || {}).shallow || {}), pile: Object.assign(d.pile, (o.fdn || {}).pile || {}) });
+  normaliseLab(o);
 }
 
 /* ---------- computation ---------- */
@@ -3708,10 +4017,11 @@ const bhIdx = () => Math.min(+S.fdn.bh || 0, S.bh.list.length - 1);
 const curBh = () => Math.min(+S.ui.bhi || 0, S.bh.list.length - 1);
 function computeFound() {
   const pm = S.fdn.phiMethod;
-  R.bhA = S.bh.list.map((b) => GF.analyseBorehole(b, { phiMethod: pm }));
+  computeLab();
+  R.bhA = S.bh.list.map((b, j) => GF.analyseBorehole(b, { phiMethod: pm, lab: labFor(j) }));
   R.bhHas = R.bhA.some((A) => A.strata.length);
   const k = bhIdx(), B = S.bh.list[k], Sh = S.fdn.shallow, Pl = S.fdn.pile;
-  const withWater = (zw) => (nn(zw) === null ? R.bhA[k] : GF.analyseBorehole(B, { phiMethod: pm, zw: nn(zw) }));
+  const withWater = (zw) => (nn(zw) === null ? R.bhA[k] : GF.analyseBorehole(B, { phiMethod: pm, zw: nn(zw), lab: labFor(k) }));
   const As = withWater(Sh.zw), Ap = withWater(Pl.zw);
   const sin = { ...Sh, zw: '', selfWeight: Sh.selfWeight !== false };
   R.shal = GF.shallow(sin, As); R.settle = R.shal.ok ? GF.settlement(R.shal, As, Sh) : null; R.shalA = As;
@@ -3822,10 +4132,10 @@ function bhStrata(k) {
     <div class="btns"><button class="btn" data-act="addstrat">Add stratum</button></div>`;
 }
 function paramPh(L, key) {
-  const d = L.derived, v = d[key];
+  const d = L.derived, v = L.lab && L.lab[key] != null ? L.lab[key] : d[key];
   if (key === 'gamma') return String(GF.SOILS[L.soil].g); if (key === 'gsat') return String(GF.SOILS[L.soil].gs);
   if (v === null || v === undefined) return '';
-  return key === 'mv' ? f(v, 3) : key === 'phi' ? f(v, 1) : key === 'cu' ? f(v, 0) : String(v);
+  return key === 'mv' ? f(v, 3) : key === 'phi' || key === 'c' ? f(v, 1) : key === 'cu' ? f(v, 0) : String(v);
 }
 function bhParams(k) {
   const A = R.bhA[k], P = `bh.list.${k}.strata`;
@@ -3840,7 +4150,7 @@ function bhParams(k) {
       <td>${rk ? inp(L, 'qa') : ''}</td><td>${rk ? inp(L, 'qb') : ''}</td><td>${rk ? inp(L, 'qs') : ''}</td></tr>`;
   }).join('');
   return `<div class="tbl-wrap"><table>${thr(['Depth (m)', '<Soil', '<Analysed as', 'N60 range; characteristic (tests)', `${gk('γ')} (kN/m³)`, `${gk('γ')}sat (kN/m³)`, 'PI (%)', 'cu (kPa)', `${gk("φ'")} (°)`, "c' (kPa)", 'mv (m²/MN)', 'Rock: allowable bearing (kPa)', 'Rock: ult. base (kPa)', 'Rock: ult. shaft (kPa)'])}<tbody>${rows}</tbody></table></div>
-    <p class="sub">Grey values are derived and used unless you enter your own (for example from triaxial or oedometer tests). Characteristic value = mean − 0.5 × standard deviation (Schneider), or the lowest with fewer than three results.
+    <p class="sub">Grey values are used unless you enter your own: results of the tests on the Lab strength tab for samples in the stratum where there are any, otherwise SPT correlations. Characteristic value = mean − 0.5 × standard deviation (Schneider), or the lowest with fewer than three results.
     Sands: φ' from (N1)60 by ${esc(GF.PHI_METHODS[S.fdn.phiMethod].label)}, (N1)60 = N60 × (100/σ'v)^0.5. Clays: cu = f1 × N60 (Stroud 1974, f1 from PI) together with lab cu; mv = 1/(f2 × N60) (Stroud & Butler 1975, approximate); drained φ' = φ'crit = 42 − 12.5 log PI (BS 8002). Unit weights default to typical values: replace them with measured values.</p>
     <div class="fields" style="margin-top:8px">${sel('fdn.phiMethod', Object.fromEntries(Object.entries(GF.PHI_METHODS).map(([k2, v]) => [k2, v.label])), S.fdn.phiMethod, `${gk("φ'")} of sands from SPT`, true)}</div>`;
 }
@@ -3865,7 +4175,7 @@ function refreshBh() {
   S.bh.list[k].tests.forEach((_, j) => { const r = A.tests.find((x) => x.i === j); set('bn' + j, r && r.N !== null ? esc(r.reported) : '—'); set('b6' + j, r ? f(r.N60, 0) : '—'); });
   set('bhLog', bhLog(S.bh.list[k], A)); set('bhWarn', notes(A.warnings)); set('bhN', nDepthChart());
   A.strata.forEach((L) => { const n = L.nStats; set('bp' + L.i, n.n ? `${f(n.min, 0)}–${f(n.max, 0)}; <b>${f(n.k, 0)}</b> (${n.n})` : '—');
-    ['gamma', 'gsat', 'cu', 'phi', 'mv'].forEach((key) => { const el = document.getElementById(`f-bh.list.${k}.strata.${L.i}.${key}`); if (el) el.placeholder = paramPh(L, key); }); });
+    ['gamma', 'gsat', 'cu', 'phi', 'c', 'mv'].forEach((key) => { const el = document.getElementById(`f-bh.list.${k}.strata.${L.i}.${key}`); if (el) el.placeholder = paramPh(L, key); }); });
   document.querySelectorAll('.chip[data-act="bhsel"]').forEach((ch) => { const j = +ch.dataset.i; ch.firstChild.textContent = S.bh.list[j].id + ' '; ch.querySelector('.num').textContent = `${f(R.bhA[j].depth, 1)} m`; });
 }
 
@@ -4017,6 +4327,7 @@ function groundSummary(k) {
   return `${b.id}${b.location ? ` (${b.location})` : ''}, ${f(A.depth, 1)} m deep: ${st}. ${w !== null ? `Groundwater ${nn(b.waterStruck) !== null ? `was struck at ${b.waterStruck} m` : ''}${nn(b.waterStanding) !== null ? `${nn(b.waterStruck) !== null ? ' and stood' : 'stood'} at ${b.waterStanding} m` : ''}.` : 'No groundwater was encountered.'}`;
 }
 function foundMethods(meth) {
+  labMethods(meth);
   if (!R.bhHas) return;
   meth.add('Boreholes: BS 5930:2015; SPT BS EN ISO 22476-3, N60 with energy, rod length and borehole diameter corrections');
   meth.add(`Parameters: characteristic values as cautious estimates of the mean; sands ${GF.PHI_METHODS[S.fdn.phiMethod].label}; clays Stroud (1974) and Stroud & Butler (1975)`);
@@ -4024,17 +4335,18 @@ function foundMethods(meth) {
   if (R.pileHas) meth.add(`Piles: ${GF.PILE_TYPES[R.pile.type]}`);
 }
 function foundReport(add) {
-  if (!R.bhHas) return;
+  if (!R.bhHas) { labReport(add); return; }
   const bhs = S.bh.list.map((b, k) => ({ b, A: R.bhA[k], k })).filter((x) => x.A.strata.length);
   add('Ground investigation', `<div class="tbl-wrap"><table>${thr(['<Borehole', '<Location', 'Ground level (m)', 'Depth (m)', '<Method', 'Water struck / standing (m)', 'SPT'])}<tbody>
     ${bhs.map(({ b, A }) => `<tr><td style="text-align:left">${esc(b.id)}</td><td style="text-align:left">${esc(b.location)}</td><td class="num">${esc(b.gl || '—')}</td><td class="num">${f(A.depth, 2)}</td><td style="text-align:left">${esc(BH_METHODS[b.method] || '')}</td><td class="num">${esc(b.waterStruck || '—')} / ${esc(b.waterStanding || '—')}</td><td class="num">${A.tests.filter((t) => t.N !== null).length}</td></tr>`).join('')}</tbody></table></div>
     ${bhs.map(({ k }) => `<p>${esc(groundSummary(k))}</p>`).join('')}
     ${bhs.map(({ b, A }) => `<h4>Borehole log ${esc(b.id)}</h4>${bhLog(b, A, true)}${b.remarks ? `<p class="sub">${esc(b.remarks)}</p>` : ''}`).join('')}
     <h4>SPT N60 against depth</h4>${nDepthChart(true)}`);
+  labReport(add);
   add('Geotechnical parameters', bhs.map(({ b, A }) => `<p><b>${esc(b.id)}</b></p><div class="tbl-wrap"><table>${thr(['Depth (m)', '<Stratum', 'N60 (char.)', `${gk('γ')} / ${gk('γ')}sat (kN/m³)`, 'cu (kPa)', `${gk("φ'")} (°)`, "c' (kPa)", 'mv (m²/MN)'])}<tbody>
-    ${A.strata.map((L) => { const d = L.design, src = (key) => (L.from[key] === 'entered' ? '' : L.from[key] === 'derived' ? '*' : '');
+    ${A.strata.map((L) => { const d = L.design, src = (key) => (L.from[key] === 'lab' ? '†' : L.from[key] === 'derived' ? '*' : '');
       return `<tr><td>${f(L.top, 1)}–${f(L.bottom, 1)}</td><td style="text-align:left;white-space:normal">${esc(L.desc || GF.SOILS[L.soil].label)}</td><td class="num">${f(L.nStats.k, 0)}</td><td class="num">${f(d.gamma, 1)} / ${f(d.gsat, 1)}</td>
-        <td class="num">${d.cu !== null ? f(d.cu, 0) + src('cu') : '—'}</td><td class="num">${d.phi !== null ? f(d.phi, 1) + src('phi') : '—'}</td><td class="num">${d.c !== null ? f(d.c, 0) : '—'}</td><td class="num">${d.mv !== null ? f(d.mv, 3) + src('mv') : '—'}</td></tr>`; }).join('')}</tbody></table></div>`).join('') + '<p class="sub">* derived from SPT correlations; other values entered from tests or by the engineer.</p>');
+        <td class="num">${d.cu !== null ? f(d.cu, 0) + src('cu') : '—'}</td><td class="num">${d.phi !== null ? f(d.phi, 1) + src('phi') : '—'}</td><td class="num">${d.c !== null ? f(d.c, 0) + src('c') : '—'}</td><td class="num">${d.mv !== null ? f(d.mv, 3) + src('mv') : '—'}</td></tr>`; }).join('')}</tbody></table></div>`).join('') + '<p class="sub">† from the laboratory tests in the stratum (Laboratory strength and consolidation tests); * derived from SPT correlations; other values entered by the engineer.</p>');
   const parts = [];
   if (R.shalHas) parts.push(`<h4>Shallow foundation (${esc(S.bh.list[bhIdx()].id)})</h4>${shallowOut()}${bearingChart(true)}`);
   if (R.pileHas) parts.push(`<h4>Piles (${esc(S.bh.list[bhIdx()].id)})</h4>${pileOut()}${pileChart(true)}`);
@@ -4052,14 +4364,371 @@ function foundConclusions(con, recs) {
   if (R.pileHas) { con.push(pileVerdict()); recs.push('Confirm the pile design by a preliminary static load test (or working pile tests) before production piling, and record each pile against the borehole strata.'); }
 }
 function foundText(H, L) {
-  if (!R.bhHas) return;
+  if (!R.bhHas) { labText(H, L); return; }
   H('Ground investigation'); S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) L.push(t); });
+  labText(H, L);
   R.bhA.forEach((A, k) => { if (!A.strata.length) return; L.push('', `${S.bh.list[k].id} parameters:`); A.strata.forEach((x) => { const d = x.design; L.push(`  ${f(x.top, 1)}-${f(x.bottom, 1)} m ${GF.SOILS[x.soil].label}: N60 ${f(x.nStats.k, 0)}, cu ${d.cu !== null ? f(d.cu, 0) : '-'} kPa, phi' ${d.phi !== null ? f(d.phi, 1) : '-'}, mv ${d.mv !== null ? f(d.mv, 3) : '-'} m2/MN`); }); });
   if (R.shalHas || R.pileHas) { H('Foundation design'); if (R.shalHas) L.push(shallowVerdict()); if (R.pileHas) L.push(pileVerdict()); }
 }
 
+/* ---------- Lab strength and consolidation tab ----------
+   Inlined into the page script by build.js (at the LABUI marker in app.html). Uses the page's state and helpers like found-ui.js.
+   Calculations are in lab.js (window.GeoLabTests). Results feed the borehole strata through computeFound (labFor). */
+const GL = window.GeoLabTests;
+/* constants as a function so that saved data can be loaded (normaliseLab) before this part of the script has run */
+function LABC() {
+  return { kinds: { oed: 'Oedometer', tx: 'Triaxial', sb: 'Shear box', ucs: 'Unconfined compression' }, prefix: { oed: 'OED', tx: 'TX', sb: 'SB', ucs: 'UCS' },
+    P: [25, 50, 100, 200, 400, 800, 200, 50], T: [0, 0.1, 0.25, 0.5, 1, 2.25, 4, 6.25, 9, 16, 25, 36, 49, 64, 100, 225, 400, 1440],
+    TX: [0, 0.25, 0.5, 1, 1.5, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11.4, 13.3, 15.2], SB: [0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5, 4.0, 5.0, 6.0, 7.0, 8.0, 10.0],
+    UCS: [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5, 6, 7, 8, 9, 10, 12, 15] };
+}
+const LAB_KINDS = LABC().kinds, LAB_PREFIX = LABC().prefix;
+const LAB_SAMPLES = { U100: 'U100 undisturbed', UT100: 'UT100 thin-wall', Block: 'Block', Core: 'Core', B: 'Bulk (remoulded)', D: 'Small disturbed (remoulded)' };
+const SER = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--accent)'];
+function blankOedStage(p) { return { p: String(p), gauge: '', deform: '', t90: '', t50: '', readings: LABC().T.map((t) => ({ t: String(t), gauge: '' })) }; }
+function blankTxSpec(cell, back) { return { cell: String(cell), back: String(back || ''), D: '38', H: '76', wet: '', dry: '', dVc: '', B: '', readings: LABC().TX.map((d) => ({ disp: String(d), load: '', u: '', dV: '' })) }; }
+function blankSbSpec(sigma) { return { sigma: String(sigma), readings: LABC().SB.map((d) => ({ dx: String(d), force: '', dy: '' })) }; }
+function blankLab(kind, n) {
+  const c = { kind, id: `${LABC().prefix[kind]}-${n || 1}`, bh: '0', depth: '', sample: kind === 'sb' ? 'B' : 'U100', desc: '', date: '', remarks: '' };
+  if (kind === 'oed') return { ...c, D: '75', H0: '19', Gs: '', wet0: '', dry: '', gauge0: '0', increases: 'true', stages: LABC().P.map(blankOedStage) };
+  if (kind === 'tx') return { ...c, type: 'UU', loadFactor: '1', criterion: 'q', forceOrigin: false, Gs: '', specimens: [100, 200, 400].map((p) => blankTxSpec(p)) };
+  if (kind === 'sb') return { ...c, L: '60', loadFactor: '1', areaCorrection: false, specimens: [50, 100, 200].map(blankSbSpec) };
+  return { ...c, D: '38', H: '76', Gs: '', wet: '', dry: '', loadFactor: '1', remoulded: '', readings: LABC().UCS.map((d) => ({ disp: String(d), load: '' })) };
+}
+function normaliseLab(o) {
+  if (!o.lab || !Array.isArray(o.lab.list)) o.lab = { list: o.isExample ? window.GeoLabTests.examples() : [] };
+  o.lab.list = o.lab.list.filter((t) => t && LABC().kinds[t.kind]).map((t) => Object.assign(blankLab(t.kind), t));
+}
 
-const RENDER = { project: renderProject, road: renderRoad, bh: renderBh, fdn: renderFdn, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
+/* ---------- computation ---------- */
+/* the oedometer stage whose time readings are shown: the chosen one, else the first with readings */
+function oedStage(t) {
+  if (S.ui.labst == null || S.ui.labst === '') { const j = t.stages.findIndex((s) => (s.readings || []).some((x) => nn(x.gauge) !== null)); S.ui.labst = j < 0 ? 0 : j; }
+  return Math.min(+S.ui.labst || 0, t.stages.length - 1);
+}
+const labIdx = () => Math.min(Math.max(+S.ui.labi || 0, 0), Math.max(S.lab.list.length - 1, 0));
+function labAnalyse(t) {
+  if (t.kind === 'oed') return GL.oedometer({ ...t, increases: String(t.increases) !== 'false' });
+  if (t.kind === 'tx') return GL.triaxial(t);
+  if (t.kind === 'sb') return GL.shearBox(t);
+  return GL.ucs(t);
+}
+function computeLab() { R.lab = S.lab.list.map(labAnalyse); }
+/* Results for the strata of borehole k, as found.js analyseBorehole expects them */
+function labFor(k) {
+  return S.lab.list.map((t, j) => ({ t, r: R.lab[j] })).filter(({ t, r }) => +t.bh === k && nn(t.depth) !== null && r && r.ok).map(({ t, r }) => {
+    const x = { id: t.id, depth: nn(t.depth) };
+    if (t.kind === 'oed') { x.mvAt = (a, b) => GL.mvRange(r, a, b); x.cvAt = (a, b) => GL.cvRange(r, a, b); }
+    if (t.kind === 'tx' && r.type === 'UU') x.cu = r.cu;
+    if (t.kind === 'tx' && r.type !== 'UU' && r.phi !== null) { x.phi = r.phi; x.c = r.c; }
+    if (t.kind === 'sb' && r.phi !== null) { x.phi = r.phi; x.c = r.c; }
+    if (t.kind === 'ucs') x.cu = r.cu;
+    return x;
+  });
+}
+const labHas = () => S.lab.list.some((t, j) => R.lab[j] && R.lab[j].ok);
+/* the stratum (and its design values) a test sits in */
+function labStratum(t) {
+  const A = R.bhA && R.bhA[+t.bh]; if (!A) return null;
+  return A.strata.find((L) => (L.labTests || []).includes(t.id)) || null;
+}
+function labState(t, r) {
+  if (t.kind === 'oed') return r.st0 || null;
+  if (t.kind === 'ucs') return r.st0 || null;
+  if (t.kind === 'tx') { const s = (r.specs || []).filter((x) => x.ok && x.st0 && x.st0.w !== null); if (!s.length) return null;
+    const m = (k) => { const v = s.map((x) => x.st0[k]).filter((q) => q !== null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    return { w: m('w'), rho: m('rho'), rd: m('rd'), e: m('e'), Sr: m('Sr') }; }
+  return null;
+}
+/* one-line result for tables and text */
+function labResult(t, r, plain) {
+  if (!r || !r.ok) return 'incomplete';
+  const g = (x) => (plain ? x.replace(/<[^>]+>/g, '') : x), phi = plain ? "phi'" : "φ'", sp = plain ? "s'p" : "σ'p";
+  if (t.kind === 'oed') { const L = labStratum(t), m = L && L.lab.mvTests ? L.lab.mvTests.find((x) => x.id === t.id) : null;
+    return g([r.Cc !== null ? `Cc ${f(r.Cc, 3)}` : '', r.Cs !== null ? `Cs ${f(r.Cs, 3)}` : '', r.pc !== null ? `${sp} ≈ ${f(r.pc, 0)} kPa` : '', m ? `mv ${f(m.mv, 3)} m²/MN, cv ${m.cv !== null ? f(m.cv, 2) : '—'} m²/yr (${f(m.sv, 0)}–${f(m.p2, 0)} kPa)` : ''].filter(Boolean).join(', ')); }
+  if (t.kind === 'tx') return r.type === 'UU' ? `cu ${f(r.cu, 0)} kPa (${f(r.cuMin, 0)}–${f(r.cuMax, 0)})` : r.phi !== null ? `c' ${f(r.c, 1)} kPa, ${phi} ${f(r.phi, 1)}°${r.type === 'CU' && r.tot ? `; total c ${f(r.tot.c, 0)} kPa, ${plain ? 'phi' : 'φ'} ${f(r.tot.phi, 1)}°` : ''}` : 'one specimen';
+  if (t.kind === 'sb') return r.phi !== null ? `peak c' ${f(r.c, 1)} kPa, ${phi} ${f(r.phi, 1)}°${r.final ? `; final c' ${f(r.final.c, 1)}, ${phi} ${f(r.final.phi, 1)}°` : ''}` : 'one specimen';
+  return `qu ${f(r.qu, 0)} kPa, cu ${f(r.cu, 0)} kPa${r.sensitivity ? `, sensitivity ${f(r.sensitivity, 1)}` : ''}`;
+}
+const labStd = (t) => ({ oed: 'BS 1377-5:1990 cl. 3 (ASTM D2435)', sb: 'BS 1377-7:1990 cl. 4 (ASTM D3080)', ucs: 'BS 1377-7:1990 cl. 7 (ASTM D2166)' }[t.kind]
+  || { UU: 'BS 1377-7:1990 cl. 8 (ASTM D2850)', CU: 'BS 1377-8:1990 cl. 7 (ASTM D4767)', CD: 'BS 1377-8:1990 cl. 8 (ASTM D7181)' }[t.type]);
+const labName = (t) => (t.kind === 'tx' ? `Triaxial ${t.type}` : LAB_KINDS[t.kind]);
+
+/* ---------- charts ---------- */
+function niceMax(v) { if (!(v > 0)) return 1; const m = 10 ** Math.floor(Math.log10(v)), s = v / m; return (s <= 1 ? 1 : s <= 2 ? 2 : s <= 2.5 ? 2.5 : s <= 5 ? 5 : 10) * m; }
+/* series: [{ name, pts: [[x, y]], color, dash, marks }] */
+function lineChart(o) {
+  const all = o.series.flatMap((s) => s.pts); if (all.length < 2) return `<p class="sub">${o.empty || 'Enter the readings to draw the curve.'}</p>`;
+  const xs = all.map((p) => p[0]), ys = all.map((p) => p[1]);
+  const x = o.x || [Math.min(0, ...xs), niceMax(Math.max(...xs))], y = o.y || [Math.min(0, ...ys), niceMax(Math.max(...ys) * 1.05)];
+  const F = frame({ x, y, xl: o.xl, yl: o.yl, w: o.small ? 500 : 540, h: o.small ? 280 : 320, xd: o.xd, yd: o.yd, xGrid: true });
+  let s = F.open(o.label);
+  o.series.forEach((se, k) => { const c = se.color || SER[k % 4];
+    if (se.pts.length > 1) s += `<path d="${path(se.pts.map((p) => [F.X(p[0]), F.Y(p[1])]))}" fill="none" stroke="${c}" stroke-width="1.75" ${se.dash ? 'stroke-dasharray="6 4"' : ''} clip-path="url(#${F.clipId})"/>`;
+    if (se.marks !== false) se.pts.forEach((p, j) => { s += se.tips ? dot(F.X(p[0]), F.Y(p[1]), c, se.tips[j], 3) : `<circle cx="${F.X(p[0])}" cy="${F.Y(p[1])}" r="2.5" fill="${c}"/>`; });
+    if (se.peak) s += `<rect x="${F.X(se.peak[0]) - 4}" y="${F.Y(se.peak[1]) - 4}" width="8" height="8" fill="none" stroke="${c}" stroke-width="1.5" transform="rotate(45 ${F.X(se.peak[0])} ${F.Y(se.peak[1])})"/>`; });
+  if (o.extra) s += o.extra(F);
+  const leg = o.series.filter((se) => se.name).map((se, k) => `<span><i class="${se.dash ? 'dash' : ''}" style="border-color:${se.color || SER[k % 4]}"></i>${se.name}</span>`).join('');
+  return `${leg ? `<div class="legend">${leg}</div>` : ''}${s}${F.close}`;
+}
+function eLogP(r, small) {
+  if (!r.ok) return '<p class="sub">Enter the load stages to draw the e–log p curve.</p>';
+  const P = r.stages.filter((s) => s.p > 0), lo = Math.floor(Math.log10(Math.min(...P.map((s) => s.p)))), hi = Math.ceil(Math.log10(Math.max(...P.map((s) => s.p))));
+  const es = [...P.map((s) => s.e), r.e0], y0 = Math.floor((Math.min(...es) - 0.01) * 50) / 50, y1 = Math.ceil((Math.max(...es) + 0.01) * 50) / 50;
+  const ticks = []; for (let d = lo; d <= hi; d++) ticks.push([d, String(10 ** d)]);
+  const F = frame({ x: [lo, hi], y: [y0, y1], xl: 'Effective vertical pressure p (kPa, log scale)', yl: 'Voids ratio e', w: small ? 500 : 540, h: small ? 280 : 320, xTicks: ticks, xGrid: true, yd: 2 });
+  let s = F.open('Voids ratio against log pressure');
+  for (let d = lo; d < hi; d++) [2, 5].forEach((m) => { const x = F.X(d + Math.log10(m)); s += `<line x1="${x}" x2="${x}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--grid)" stroke-dasharray="2 3"/>`; });
+  const XY = (q) => [F.X(Math.log10(q.p)), F.Y(q.e)];
+  const ld = r.load.filter((q) => q.p > 0), ul = [ld[ld.length - 1], ...r.unload].filter((q) => q && q.p > 0);
+  s += `<path d="${path(ld.map(XY))}" fill="none" stroke="var(--s1)" stroke-width="2"/>`;
+  if (ul.length > 1) s += `<path d="${path(ul.map(XY))}" fill="none" stroke="var(--s2)" stroke-width="2" stroke-dasharray="6 4"/>`;
+  if (r.pc) s += `<line x1="${F.X(Math.log10(r.pc))}" x2="${F.X(Math.log10(r.pc))}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--accent)" stroke-dasharray="3 3"/><text x="${F.X(Math.log10(r.pc)) + 5}" y="${F.m.t + 14}" style="fill:var(--ink)">σ'p ≈ ${f(r.pc, 0)} kPa</text>`;
+  P.forEach((q) => { const [x, y] = XY(q); s += dot(x, y, q.loading ? 'var(--s1)' : 'var(--s2)', `${q.loading ? 'Loading' : 'Unloading'} ${q.p} kPa: e = <b>${f(q.e, 3)}</b>${q.mv !== null ? `, mv ${f(q.mv, 3)} m²/MN` : ''}${q.cv !== null ? `, cv ${f(q.cv, 2)} m²/yr` : ''}`, 3.5); });
+  s += `<text x="${F.m.l + 6}" y="${F.Y(r.e0) - 5}" style="font-size:10px">e0 = ${f(r.e0, 3)}</text><line x1="${F.m.l}" x2="${F.m.l + 14}" y1="${F.Y(r.e0)}" y2="${F.Y(r.e0)}" stroke="var(--ink)"/>`;
+  return `<div class="legend"><span><i style="border-color:var(--s1)"></i>Loading</span><span><i class="dash" style="border-color:var(--s2)"></i>Unloading</span></div>${s}${F.close}`;
+}
+function rootTime(st, small) {
+  if (!st || st.readings.length < 3) return '<p class="sub">Enter the time readings of this stage to find t90 by the root-time method.</p>';
+  const rd = st.readings, cmax = Math.max(...rd.map((q) => q.c)) * 1.08 || 0.1, tmax = Math.sqrt(Math.max(...rd.map((q) => q.t)));
+  const xr = Math.min(tmax, Math.max(8, st.taylor && st.taylor.t90 ? Math.sqrt(st.taylor.t90) * 2.5 : 12));
+  const F = frame({ x: [0, Math.ceil(xr)], y: [cmax, Math.min(0, ...rd.map((q) => q.c))], xl: '√time (√min)', yl: 'Compression (mm)', w: small ? 500 : 540, h: small ? 280 : 320, xd: 0, yd: 2, xGrid: true });
+  let s = F.open('Root-time plot');
+  const pts = rd.filter((q) => Math.sqrt(q.t) <= xr);
+  s += `<path d="${path(pts.map((q) => [F.X(Math.sqrt(q.t)), F.Y(q.c)]))}" fill="none" stroke="var(--s1)" stroke-width="1.75"/>`;
+  pts.forEach((q) => { s += dot(F.X(Math.sqrt(q.t)), F.Y(q.c), 'var(--s1)', `t = ${q.t} min: <b>${f(q.c, 3)}</b> mm`, 3); });
+  const T = st.taylor;
+  if (T && T.line) {
+    const ln = (k) => `<line x1="${F.X(0)}" y1="${F.Y(T.line.a)}" x2="${F.X(xr)}" y2="${F.Y(T.line.a + (T.line.b * xr) / k)}" stroke="${k === 1 ? 'var(--s3)' : 'var(--accent)'}" stroke-width="1.25" ${k === 1 ? '' : 'stroke-dasharray="6 4"'} clip-path="url(#${F.clipId})"/>`;
+    s += ln(1) + ln(1.15);
+    if (T.t90) s += `<line x1="${F.X(Math.sqrt(T.t90))}" x2="${F.X(Math.sqrt(T.t90))}" y1="${F.Y(T.c90)}" y2="${F.m.t + F.ph}" stroke="var(--accent)" stroke-dasharray="2 3"/><text x="${F.X(Math.sqrt(T.t90)) + 5}" y="${F.m.t + F.ph - 6}" style="fill:var(--ink)">t90 = ${f(T.t90, 1)} min</text>`;
+  }
+  return `<div class="legend"><span><i style="border-color:var(--s1)"></i>Readings</span><span><i style="border-color:var(--s3)"></i>Initial straight line</span><span><i class="dash" style="border-color:var(--accent)"></i>1.15 × abscissae</span></div>${s}${F.close}`;
+}
+/* Mohr circles at failure with the envelope (equal scales) */
+function mohrChart(r, small) {
+  const ok = (r.specs || []).filter((x) => x.ok); if (!ok.length) return '';
+  const uu = r.type === 'UU', C = ok.map((x) => (uu ? GL.mohr(x.fail.s3total, x.fail.s1total) : GL.mohr(x.fail.s3, x.fail.s1)));
+  const W = small ? 500 : 540, H = small ? 280 : 320, pw = W - 74, ph = H - 56;
+  const xmax = niceMax(Math.max(...C.map((c) => c.c + c.r)) * 1.05), ymax = (xmax * ph) / pw;
+  const F = frame({ x: [0, xmax], y: [0, ymax], xl: uu ? 'Total normal stress σ (kPa)' : "Effective normal stress σ' (kPa)", yl: 'Shear stress τ (kPa)', w: W, h: H, xd: 0, yd: 0, xGrid: true });
+  let s = F.open('Mohr circles at failure');
+  C.forEach((c, k) => { const rx = c.r * (F.pw / xmax), ry = c.r * (F.ph / ymax);
+    s += `<path d="M${F.X(c.c - c.r)} ${F.Y(0)} A${rx} ${ry} 0 0 1 ${F.X(c.c + c.r)} ${F.Y(0)}" fill="none" stroke="${SER[k % 4]}" stroke-width="1.75" clip-path="url(#${F.clipId})"/>`;
+    s += dot(F.X(c.c), F.Y(c.r), SER[k % 4], `Specimen ${k + 1}: ${uu ? 'σ3' : "σ'3"} ${f(c.c - c.r, 0)}, ${uu ? 'σ1' : "σ'1"} ${f(c.c + c.r, 0)} kPa, t = <b>${f(c.r, 0)}</b>`, 3); });
+  const env = uu ? (r.cu ? { c: r.cu, phi: 0 } : null) : r.eff;
+  if (env) { const tn = Math.tan((env.phi * Math.PI) / 180);
+    s += `<line x1="${F.X(0)}" y1="${F.Y(env.c)}" x2="${F.X(xmax)}" y2="${F.Y(env.c + tn * xmax)}" stroke="var(--ink)" stroke-width="1.25" stroke-dasharray="6 4" clip-path="url(#${F.clipId})"/>`;
+    s += `<text x="${F.m.l + 8}" y="${F.m.t + 14}" style="fill:var(--ink);font-weight:600">${uu ? `cu = ${f(env.c, 0)} kPa (φu = 0)` : `c' = ${f(env.c, 1)} kPa, φ' = ${f(env.phi, 1)}°`}</text>`; }
+  return s + F.close;
+}
+function sbEnvChart(r, small) {
+  const ok = r.specs.filter((x) => x.ok); if (!ok.length) return '';
+  const xmax = niceMax(Math.max(...ok.map((x) => x.peak.sn)) * 1.1), ymax = niceMax(Math.max(...ok.map((x) => x.peak.tau)) * 1.1);
+  const env = (e) => (F) => (e ? `<line x1="${F.X(0)}" y1="${F.Y(e.c)}" x2="${F.X(xmax)}" y2="${F.Y(e.c + Math.tan((e.phi * Math.PI) / 180) * xmax)}" stroke="var(--ink)" stroke-width="1.25" stroke-dasharray="6 4" clip-path="url(#${F.clipId})"/>` : '');
+  return lineChart({ label: 'Shear stress against normal stress', xl: "Normal stress σ'n (kPa)", yl: 'Shear stress τ (kPa)', small, x: [0, xmax], y: [0, ymax], xd: 0, yd: 0,
+    series: [{ name: 'Peak', pts: ok.map((x) => [x.peak.sn, x.peak.tau]), color: 'var(--s1)', tips: ok.map((x) => `σn ${x.sigma} kPa: peak τ <b>${f(x.peak.tau, 1)}</b> kPa`) },
+      { name: 'Final', pts: ok.map((x) => [x.final.sn, x.final.tau]), color: 'var(--s2)', dash: true, tips: ok.map((x) => `σn ${x.sigma} kPa: final τ <b>${f(x.final.tau, 1)}</b> kPa`) }].map((se) => ({ ...se, pts: se.pts })),
+    extra: (F) => env(r.peak)(F) + (r.peak ? `<text x="${F.m.l + 8}" y="${F.m.t + 14}" style="fill:var(--ink);font-weight:600">Peak: c' = ${f(r.peak.c, 1)} kPa, φ' = ${f(r.peak.phi, 1)}°</text>` : '') });
+}
+function labCharts(t, r, small) {
+  if (!r || !r.ok) return `<p class="sub">${esc((r && r.warnings[0]) || 'Enter the test readings.')}</p>`;
+  const sp = (r.specs || []).filter((x) => x.ok);
+  if (t.kind === 'oed') { const k = oedStage(t), st = r.stages.find((q) => q.i === k && q.readings.length >= 3);
+    const tay = small || !st ? r.stages.find((q) => q.taylor && q.taylor.t90) : st;
+    return `<div class="grid2"><div>${eLogP(r, small)}</div><div>${tay ? `<p class="sub" style="margin:0 0 4px">Stage ${f(tay.p, 0)} kPa</p>${rootTime(tay, small)}` : ''}</div></div>`; }
+  if (t.kind === 'tx') {
+    const q = lineChart({ label: 'Deviator stress against axial strain', xl: 'Axial strain εa (%)', yl: 'Deviator stress q (kPa)', small, xd: 0, yd: 0,
+      series: sp.map((x, k) => ({ name: `${r.type === 'UU' ? 'σ3' : "σ'3c"} ${f(r.type === 'UU' ? x.fail.s3total : x.s3e0, 0)} kPa`, pts: x.rows.map((w) => [w.ea, w.q]), marks: false, peak: [x.fail.ea, x.fail.q], color: SER[k % 4] })) });
+    const second = r.type === 'CU' ? lineChart({ label: 'Excess pore pressure against axial strain', xl: 'Axial strain εa (%)', yl: 'Excess pore pressure Δu (kPa)', small, xd: 0, yd: 0,
+      series: sp.map((x, k) => ({ pts: x.rows.filter((w) => w.du !== null).map((w) => [w.ea, w.du]), marks: false, color: SER[k % 4] })) })
+      : r.type === 'CD' ? lineChart({ label: 'Volumetric strain against axial strain', xl: 'Axial strain εa (%)', yl: 'Volumetric strain εv (%)', small, xd: 0, yd: 1,
+        series: sp.map((x, k) => ({ pts: x.rows.map((w) => [w.ea, w.ev]), marks: false, color: SER[k % 4] })) }) : '';
+    return `<div class="grid2"><div>${q}</div><div>${mohrChart(r, small)}</div></div>${second ? `<div class="grid2"><div>${second}</div><div></div></div>` : ''}`;
+  }
+  if (t.kind === 'sb') {
+    const c = lineChart({ label: 'Shear stress against horizontal displacement', xl: 'Horizontal displacement (mm)', yl: 'Shear stress τ (kPa)', small, xd: 0, yd: 0,
+      series: sp.map((x, k) => ({ name: `σn ${x.sigma} kPa`, pts: x.rows.map((w) => [w.dx, w.tau]), marks: false, peak: [x.peak.dx, x.peak.tau], color: SER[k % 4] })) });
+    return `<div class="grid2"><div>${c}</div><div>${sbEnvChart(r, small)}</div></div>`;
+  }
+  return `<div class="grid2"><div>${lineChart({ label: 'Stress against strain', xl: 'Axial strain (%)', yl: 'Compressive stress (kPa)', small, xd: 0, yd: 0,
+    series: [{ pts: r.rows.map((w) => [w.ea, w.s]), marks: false, peak: [r.fail.ea, r.fail.s] }] })}</div><div></div></div>`;
+}
+
+/* ---------- result tables ---------- */
+const stLine = (st) => (st && st.w !== null ? `w ${f(st.w, 1)}%${st.rho !== null ? `, ρ ${f(st.rho, 2)} Mg/m³, ρd ${f(st.rd, 2)} Mg/m³` : ''}${st.e !== null ? `, e ${f(st.e, 3)}` : ''}${st.Sr !== null ? `, Sr ${f(st.Sr, 0)}%` : ''}` : '');
+function labTiles(t, r) {
+  if (!r || !r.ok) return '';
+  const L = labStratum(t);
+  if (t.kind === 'oed') { const m = L && L.lab.mvTests ? L.lab.mvTests.find((x) => x.id === t.id) : null;
+    return `<div class="results">${tile('Initial voids ratio', f(r.e0, 3), '', stLine(r.st0).replace(/, e .*$/, ''))}${tile(gk('Cc'), r.Cc !== null ? f(r.Cc, 3) : '—', '', 'last two loading stages')}${tile(gk('Cs'), r.Cs !== null ? f(r.Cs, 3) : '—', '', 'unloading')}
+      ${tile(gk("σ'p"), r.pc !== null ? f(r.pc, 0) : '—', 'kPa', 'bilinear construction')}${m ? tile(`${gk('mv')} for design`, f(m.mv, 3), 'm²/MN', `${f(m.sv, 0)} → ${f(m.p2, 0)} kPa (σ'v0 + 100)`, true) + tile(gk('cv'), m.cv !== null ? f(m.cv, 2) : '—', 'm²/yr', 'same range') : ''}</div>`; }
+  if (t.kind === 'tx') return `<div class="results">${r.type === 'UU' ? tile(gk('cu'), f(r.cu, 0), 'kPa', `mean; ${f(r.cuMin, 0)}–${f(r.cuMax, 0)}`, true) : `${tile(gk("c'"), r.c !== null ? f(r.c, 1) : '—', 'kPa', r.eff && r.eff.forced ? 'through the origin' : 'effective', true)}${tile(`${gk("φ'")}`, r.phi !== null ? f(r.phi, 1) : '—', '°', 'effective', true)}${r.tot ? tile(`Total ${gk('c, φ')}`, `${f(r.tot.c, 0)}, ${f(r.tot.phi, 1)}°`, '', 'above back pressure') : ''}`}
+    ${stLine(labState(t, r)) ? tile('Specimen', f(labState(t, r).w, 1), '%', stLine(labState(t, r)).replace(/^w [^,]+, ?/, '')) : ''}</div>`;
+  if (t.kind === 'sb') return `<div class="results">${tile(`Peak ${gk("c'")}`, r.peak ? f(r.peak.c, 1) : '—', 'kPa', '', true)}${tile(`Peak ${gk("φ'")}`, r.peak ? f(r.peak.phi, 1) : '—', '°', '', true)}${tile(`Final ${gk("c'")}`, r.final ? f(r.final.c, 1) : '—', 'kPa')}${tile(`Final ${gk("φ'")}`, r.final ? f(r.final.phi, 1) : '—', '°')}</div>`;
+  return `<div class="results">${tile(gk('qu'), f(r.qu, 0), 'kPa', `at ${f(r.fail.ea, 1)}% strain`)}${tile(gk('cu = qu/2'), f(r.cu, 0), 'kPa', '', true)}${r.sensitivity ? tile('Sensitivity', f(r.sensitivity, 1), '', 'undisturbed / remoulded') : ''}${r.st0 && r.st0.w !== null ? tile('Specimen', f(r.st0.w, 1), '%', stLine(r.st0).replace(/^w [^,]+, ?/, '')) : ''}</div>`;
+}
+function labTable(t, r) {
+  if (!r || !r.ok) return '';
+  if (t.kind === 'oed') return `<div class="tbl-wrap"><table>${thr(['Pressure (kPa)', 'Height (mm)', ` ${gk("e")}`, ` ${gk("mv")} (m²/MN)`, ` ${gk("t90")} (min)`, ` ${gk("cv")} (m²/yr)`, ` ${gk("k")} (m/s)`])}<tbody>${r.stages.map((q) => `<tr><td class="num">${q.p}${q.loading ? '' : ' (unload)'}</td><td class="num">${f(q.H, 3)}</td><td class="num">${f(q.e, 3)}</td><td class="num">${q.mv !== null ? f(q.mv, 3) : '—'}</td><td class="num">${q.t90 !== null ? f(q.t90, 1) : q.t50 !== null ? `t50 ${q.t50}` : '—'}</td><td class="num">${q.cv !== null ? f(q.cv, 2) : '—'}</td><td class="num">${q.k !== null ? q.k.toExponential(1) : '—'}</td></tr>`).join('')}</tbody></table></div>`;
+  if (t.kind === 'tx') { const uu = r.type === 'UU';
+    return `<div class="tbl-wrap"><table>${thr(['Specimen', 'Cell (kPa)', ...(uu ? [] : ['Back (kPa)', ` ${gk("σ'3c")} (kPa)`, ` ${gk("B")}`]), ` ${gk("w")} (%)`, ` ${gk("ρd")} (Mg/m³)`, ` ${gk("εa")} at failure (%)`, ` ${gk("q")} at failure (kPa)`, ...(uu ? [` ${gk("cu")} (kPa)`] : [` ${gk("σ'3")} (kPa)`, ` ${gk("σ'1")} (kPa)`, ...(r.type === 'CU' ? [` ${gk("Δu")} (kPa)`, ` ${gk("Af")}`] : [])])])}<tbody>
+      ${r.specs.map((x, k) => { const s = t.specimens[k]; if (!x.ok) return `<tr><td>${k + 1}</td><td colspan="9" style="text-align:left">incomplete</td></tr>`;
+        return `<tr><td>${k + 1}</td><td class="num">${esc(s.cell)}</td>${uu ? '' : `<td class="num">${esc(s.back || '0')}</td><td class="num">${f(x.s3e0, 0)}</td><td class="num">${esc(s.B || '—')}</td>`}<td class="num">${x.st0.w !== null ? f(x.st0.w, 1) : '—'}</td><td class="num">${x.st0.rd !== null ? f(x.st0.rd, 2) : '—'}</td><td class="num">${f(x.fail.ea, 1)}</td><td class="num">${f(x.fail.q, 0)}</td>
+          ${uu ? `<td class="num">${f(x.fail.cu, 0)}</td>` : `<td class="num">${f(x.fail.s3, 0)}</td><td class="num">${f(x.fail.s1, 0)}</td>${r.type === 'CU' ? `<td class="num">${x.fail.du !== null ? f(x.fail.du, 0) : '—'}</td><td class="num">${x.Af !== null ? f(x.Af, 2) : '—'}</td>` : ''}`}</tr>`; }).join('')}</tbody></table></div>`; }
+  if (t.kind === 'sb') return `<div class="tbl-wrap"><table>${thr(['Specimen', 'Normal stress (kPa)', `Peak ${gk("τ")} (kPa)`, 'At (mm)', `Final ${gk("τ")} (kPa)`, 'At (mm)'])}<tbody>${r.specs.map((x, k) => (x.ok ? `<tr><td>${k + 1}</td><td class="num">${x.sigma}</td><td class="num">${f(x.peak.tau, 1)}</td><td class="num">${f(x.peak.dx, 2)}</td><td class="num">${f(x.final.tau, 1)}</td><td class="num">${f(x.final.dx, 2)}</td></tr>` : `<tr><td>${k + 1}</td><td colspan="5" style="text-align:left">incomplete</td></tr>`)).join('')}</tbody></table></div>`;
+  return '';
+}
+function labOut(t, r) {
+  const L = labStratum(t), b = S.bh.list[+t.bh];
+  const feed = L ? `<p class="sub">Used for design in ${esc(b ? b.id : '')} stratum ${f(L.top, 1)}–${f(L.bottom, 1)} m (${esc(GF.SOILS[L.soil].label)}, analysed as ${esc(GF.KINDS[L.kind].toLowerCase())}), unless a value is entered on the Boreholes tab.</p>`
+    : r && r.ok ? '<p class="sub">Enter the borehole and depth to use this result for the borehole strata.</p>' : '';
+  return `${labTiles(t, r)}${feed}${labTable(t, r)}${notes((r && r.ok && r.warnings) || [])}`;
+}
+
+/* ---------- input sheets ---------- */
+const lcell = (P, k) => cell(`${P}.${k}`);
+function oedInputs(t, P, r) {
+  const k = oedStage(t), st = t.stages[k], rs = r.ok ? r.stages.find((q) => q.i === k) : null;
+  const rows = t.stages.map((s, j) => { const q = r.ok ? r.stages.find((x) => x.i === j) : null;
+    return `<tr><td>${lcell(`${P}.stages.${j}`, 'p')}</td><td>${lcell(`${P}.stages.${j}`, 'gauge')}</td><td>${lcell(`${P}.stages.${j}`, 'deform')}</td><td>${lcell(`${P}.stages.${j}`, 't90')}</td><td>${lcell(`${P}.stages.${j}`, 't50')}</td>
+      <td class="calc" id="le${j}">${q ? f(q.e, 3) : '—'}</td><td class="calc" id="lm${j}">${q && q.mv !== null ? f(q.mv, 3) : '—'}</td><td class="calc" id="lt${j}">${q && q.t90 !== null ? f(q.t90, 1) : '—'}</td><td class="calc" id="lc${j}">${q && q.cv !== null ? f(q.cv, 2) : '—'}</td>
+      <td><button class="chip" data-act="labst" data-i="${j}" aria-pressed="${j === k}">Times</button></td><td><button class="rowx" data-act="labdelst" data-i="${j}" aria-label="Remove stage">×</button></td></tr>`; }).join('');
+  const tr = st ? st.readings.map((x, j) => `<tr><td>${lcell(`${P}.stages.${k}.readings.${j}`, 't')}</td><td class="calc">${nn(x.t) !== null ? f(Math.sqrt(nn(x.t)), 2) : '—'}</td><td>${lcell(`${P}.stages.${k}.readings.${j}`, 'gauge')}</td><td><button class="rowx" data-act="labdelrd" data-i="${j}" aria-label="Remove reading">×</button></td></tr>`).join('') : '';
+  return `<div class="sheet"><h2>Specimen</h2><div class="fields">${field('Ring diameter', `${P}.D`, { num: 1, unit: 'mm' })}${field('Initial height', `${P}.H0`, { num: 1, unit: 'mm' })}${field('Particle density Gs', `${P}.Gs`, { num: 1, ph: '2.65 if not measured' })}
+      ${field('Initial mass', `${P}.wet0`, { num: 1, unit: 'g' })}${field('Dry mass (after test)', `${P}.dry`, { num: 1, unit: 'g' })}${field('Gauge at start', `${P}.gauge0`, { num: 1, unit: 'mm' })}
+      ${sel(`${P}.increases`, { true: 'Rises as the specimen compresses', false: 'Falls as the specimen compresses' }, String(t.increases) !== 'false', 'Gauge reading', true)}</div>
+      <p class="sub" id="labSt">${stLine(r.st0 || null)}</p></div>
+    <div class="sheet"><h2>Load stages</h2><div class="tbl-wrap"><table>${thr(['Pressure (kPa)', 'Gauge at end (mm)', 'Apparatus deflection (mm)', ` ${gk("t90")} (min)`, ` ${gk("t50")} (min)`, ` ${gk("e")}`, ` ${gk("mv")} (m²/MN)`, ` ${gk("t90")} used`, ` ${gk("cv")} (m²/yr)`, '', ''])}<tbody>${rows}</tbody></table></div>
+      <p class="sub">Enter the gauge reading at the end of each stage (24 h, or end of primary consolidation). t90 is found from the time readings by Taylor's root-time method unless you enter it; t50 (Casagrande log-time) may be entered instead. cv = 0.112 H̄²/t90 or 0.026 H̄²/t50 with H̄ the mean specimen height in the stage (two-way drainage).</p>
+      <div class="btns"><button class="btn" data-act="labaddst">Add stage</button></div></div>
+    <div class="grid2"><div class="sheet"><h2>Time readings, ${esc(st ? st.p : '')} kPa stage</h2><div class="tbl-wrap"><table>${thr(['Time (min)', ` ${gk("√t")}`, 'Gauge (mm)', ''])}<tbody>${tr}</tbody></table></div>
+      <div class="btns"><button class="btn" data-act="labaddrd">Add reading</button></div></div>
+      <div class="sheet"><h2>Root-time plot</h2><div id="labRoot">${rootTime(rs)}</div></div></div>`;
+}
+function specChips(t, list, label) {
+  const k = Math.min(+S.ui.labsp || 0, list.length - 1);
+  return { k, html: `<div class="chips" role="group" aria-label="Specimens">${list.map((s, j) => `<button class="chip" data-act="labsp" data-i="${j}" aria-pressed="${j === k}">Specimen ${j + 1} <span class="num">${esc(label(s))}</span></button>`).join('')}
+    <button class="btn" data-act="labaddsp">Add specimen</button>${list.length > 1 ? `<button class="btn" data-act="labdelsp">Remove specimen ${k + 1}</button>` : ''}</div>` };
+}
+function txInputs(t, P, r) {
+  const { k, html } = specChips(t, t.specimens, (s) => `${s.cell || '—'} kPa`), s = t.specimens[k], Q = `${P}.specimens.${k}`, x = r.specs && r.specs[k], cu = t.type === 'CU', cd = t.type === 'CD';
+  const rows = s.readings.map((w, j) => { const c = x && x.ok ? x.rows.find((z) => z.d === nn(w.disp) && nn(w.load) !== null) : null;
+    return `<tr><td>${lcell(`${Q}.readings.${j}`, 'disp')}</td><td>${lcell(`${Q}.readings.${j}`, 'load')}</td>${cu ? `<td>${lcell(`${Q}.readings.${j}`, 'u')}</td>` : ''}${cd ? `<td>${lcell(`${Q}.readings.${j}`, 'dV')}</td>` : ''}
+      <td class="calc" id="lx${j}a">${c ? f(c.ea, 2) : '—'}</td><td class="calc" id="lx${j}q">${c ? f(c.q, 1) : '—'}</td>${cu || cd ? `<td class="calc" id="lx${j}s">${c && c.s3 !== null ? f(c.s3, 0) : '—'}</td><td class="calc" id="lx${j}r">${c && c.ratio !== null ? f(c.ratio, 2) : '—'}</td>` : ''}
+      <td><button class="rowx" data-act="labdelrd" data-i="${j}" aria-label="Remove reading">×</button></td></tr>`; }).join('');
+  return `<div class="sheet"><h2>Test</h2><div class="fields">${sel(`${P}.type`, GL.TX_TYPES, t.type, 'Test type', true)}${field('Load factor', `${P}.loadFactor`, { num: 1, unit: 'N per reading', ph: '1 if the load is in N' })}${field('Particle density Gs', `${P}.Gs`, { num: 1, ph: 'optional' })}
+      ${t.type === 'UU' ? '' : `${sel(`${P}.criterion`, { q: 'Maximum deviator stress', ratio: "Maximum σ'1/σ'3" }, t.criterion, 'Failure criterion', true)}<div class="field"><label class="check"><input type="checkbox" data-act="set" data-key="${P}.forceOrigin" ${t.forceOrigin ? 'checked' : ''}> Envelope through the origin (c' = 0)</label></div>`}</div></div>
+    <div class="sheet">${html}<div class="fields">${field('Cell pressure', `${Q}.cell`, { num: 1, unit: 'kPa' })}${t.type === 'UU' ? '' : `${field('Back pressure', `${Q}.back`, { num: 1, unit: 'kPa' })}${field('B value', `${Q}.B`, { num: 1 })}${field('Volume change in consolidation', `${Q}.dVc`, { num: 1, unit: 'ml' })}`}
+      ${field('Diameter', `${Q}.D`, { num: 1, unit: 'mm' })}${field('Height', `${Q}.H`, { num: 1, unit: 'mm' })}${field('Initial mass', `${Q}.wet`, { num: 1, unit: 'g' })}${field('Dry mass', `${Q}.dry`, { num: 1, unit: 'g' })}</div>
+      <p class="sub" id="labSt">${x && x.st0 ? stLine(x.st0) : ''}</p>
+      <div class="tbl-wrap"><table>${thr(['Axial displacement (mm)', 'Load reading', ...(cu ? ['Pore pressure (kPa)'] : []), ...(cd ? ['Volume out (ml)'] : []), ` ${gk("εa")} (%)`, ` ${gk("q")} (kPa)`, ...(cu || cd ? [` ${gk("σ'3")} (kPa)`, ` ${gk("σ'1/σ'3")}`] : []), ''])}<tbody>${rows}</tbody></table></div>
+      <p class="sub">The area is corrected for barrelling: A = Ac/(1 − εa)${cd ? ' × (1 − εv)' : ''}, with Ac and the height after consolidation from the consolidation volume change (BS 1377-8). Membrane and drain corrections are not applied.</p>
+      <div class="btns"><button class="btn" data-act="labaddrd">Add reading</button></div></div>`;
+}
+function sbInputs(t, P, r) {
+  const { k, html } = specChips(t, t.specimens, (s) => `${s.sigma || '—'} kPa`), s = t.specimens[k], Q = `${P}.specimens.${k}`, x = r.specs && r.specs[k];
+  const rows = s.readings.map((w, j) => { const c = x && x.ok ? x.rows.find((z) => z.dx === nn(w.dx) && nn(w.force) !== null) : null;
+    return `<tr><td>${lcell(`${Q}.readings.${j}`, 'dx')}</td><td>${lcell(`${Q}.readings.${j}`, 'force')}</td><td>${lcell(`${Q}.readings.${j}`, 'dy')}</td><td class="calc" id="lx${j}q">${c ? f(c.tau, 1) : '—'}</td><td><button class="rowx" data-act="labdelrd" data-i="${j}" aria-label="Remove reading">×</button></td></tr>`; }).join('');
+  return `<div class="sheet"><h2>Test</h2><div class="fields">${field('Box size', `${P}.L`, { num: 1, unit: 'mm square' })}${field('Load factor', `${P}.loadFactor`, { num: 1, unit: 'N per reading', ph: '1 if the force is in N' })}
+      <div class="field"><label class="check"><input type="checkbox" data-act="set" data-key="${P}.areaCorrection" ${t.areaCorrection ? 'checked' : ''}> Correct the area for displacement</label></div></div></div>
+    <div class="sheet">${html}<div class="fields">${field('Normal stress', `${Q}.sigma`, { num: 1, unit: 'kPa' })}</div>
+      <div class="tbl-wrap"><table>${thr(['Horizontal displacement (mm)', 'Shear force reading', 'Vertical movement (mm)', ` ${gk("τ")} (kPa)`, ''])}<tbody>${rows}</tbody></table></div>
+      <div class="btns"><button class="btn" data-act="labaddrd">Add reading</button></div></div>`;
+}
+function ucsInputs(t, P, r) {
+  const rows = t.readings.map((w, j) => { const c = r.ok ? r.rows.find((z) => z.d === nn(w.disp) && nn(w.load) !== null) : null;
+    return `<tr><td>${lcell(`${P}.readings.${j}`, 'disp')}</td><td>${lcell(`${P}.readings.${j}`, 'load')}</td><td class="calc" id="lx${j}a">${c ? f(c.ea, 2) : '—'}</td><td class="calc" id="lx${j}q">${c ? f(c.s, 1) : '—'}</td><td><button class="rowx" data-act="labdelrd" data-i="${j}" aria-label="Remove reading">×</button></td></tr>`; }).join('');
+  return `<div class="sheet"><h2>Specimen</h2><div class="fields">${field('Diameter', `${P}.D`, { num: 1, unit: 'mm' })}${field('Height', `${P}.H`, { num: 1, unit: 'mm' })}${field('Initial mass', `${P}.wet`, { num: 1, unit: 'g' })}${field('Dry mass', `${P}.dry`, { num: 1, unit: 'g' })}
+      ${field('Particle density Gs', `${P}.Gs`, { num: 1, ph: 'optional' })}${field('Load factor', `${P}.loadFactor`, { num: 1, unit: 'N per reading', ph: '1 if the load is in N' })}${field('Remoulded qu', `${P}.remoulded`, { num: 1, unit: 'kPa', ph: 'for sensitivity' })}</div>
+      <p class="sub" id="labSt">${r.st0 ? stLine(r.st0) : ''}</p>
+      <div class="tbl-wrap"><table>${thr(['Axial displacement (mm)', 'Load reading', 'Strain (%)', 'Stress (kPa)', ''])}<tbody>${rows}</tbody></table></div>
+      <div class="btns"><button class="btn" data-act="labaddrd">Add reading</button></div></div>`;
+}
+function renderLab() {
+  const list = S.lab.list, k = labIdx(), t = list[k];
+  const add = `<div class="btns" style="margin:0">${Object.entries(LAB_KINDS).map(([kk, n]) => `<button class="btn" data-act="labadd" data-k="${kk}">Add ${n.toLowerCase()}</button>`).join('')}</div>`;
+  if (!t) return `<section class="panel"><div class="sheet"><h2>Laboratory strength and consolidation tests</h2><p class="sub">Oedometer (BS 1377-5), triaxial UU, CU and CD (BS 1377-7 and -8), shear box (BS 1377-7) and unconfined compression (BS 1377-7). Results are used for the borehole strata at the depth of each sample.</p>${add}</div></section>`;
+  const r = R.lab[k], P = `lab.list.${k}`;
+  const chips = `<div class="chips" role="group" aria-label="Laboratory tests">${list.map((q, j) => `<button class="chip" data-act="labsel" data-i="${j}" aria-pressed="${j === k}">${esc(q.id)} <span class="num">${esc(q.kind === 'tx' ? q.type : LAB_PREFIX[q.kind])}${q.depth ? ` · ${esc(q.depth)} m` : ''}</span></button>`).join('')}</div>${add}`;
+  const bhs = Object.fromEntries(S.bh.list.map((b, j) => [j, b.id]));
+  const head = `<div class="sheet"><h2>${esc(labName(t))} ${esc(t.id)}</h2><p class="sub">${esc(labStd(t))}.</p>
+    <div class="fields">${field('Test no.', `${P}.id`)}${sel(`${P}.bh`, bhs, t.bh, 'Borehole')}${field('Sample depth', `${P}.depth`, { num: 1, unit: 'm' })}${sel(`${P}.sample`, LAB_SAMPLES, t.sample, 'Sample')}
+      ${field('Description', `${P}.desc`, { wide: true })}${field('Date tested', `${P}.date`, { ph: 'dd/mm/yyyy' })}${field('Remarks', `${P}.remarks`, { wide: true })}</div>
+    <div class="btns"><button class="btn" data-act="labdel">Remove ${esc(t.id)}</button></div></div>`;
+  const inputs = { oed: oedInputs, tx: txInputs, sb: sbInputs, ucs: ucsInputs }[t.kind](t, P, r);
+  return `<section class="panel"><div class="sheet">${chips}</div>${head}<div class="sheet"><h2>Results</h2><div id="labOut">${labOut(t, r)}</div><div id="labCharts">${labCharts(t, r)}</div></div>${inputs}</section>`;
+}
+function refreshLab() {
+  const k = labIdx(), t = S.lab.list[k]; if (!t) return;
+  const r = R.lab[k], set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+  set('labOut', labOut(t, r)); set('labCharts', labCharts(t, r));
+  if (t.kind === 'oed') {
+    t.stages.forEach((_, j) => { const q = r.ok ? r.stages.find((x) => x.i === j) : null; set('le' + j, q ? f(q.e, 3) : '—'); set('lm' + j, q && q.mv !== null ? f(q.mv, 3) : '—'); set('lt' + j, q && q.t90 !== null ? f(q.t90, 1) : '—'); set('lc' + j, q && q.cv !== null ? f(q.cv, 2) : '—'); });
+    set('labRoot', rootTime(r.ok ? r.stages.find((q) => q.i === oedStage(t)) : null)); set('labSt', stLine(r.st0 || null));
+  } else if (t.kind === 'ucs') {
+    t.readings.forEach((w, j) => { const c = r.ok ? r.rows.find((z) => z.d === nn(w.disp) && nn(w.load) !== null) : null; set(`lx${j}a`, c ? f(c.ea, 2) : '—'); set(`lx${j}q`, c ? f(c.s, 1) : '—'); });
+    set('labSt', r.st0 ? stLine(r.st0) : '');
+  } else {
+    const sk = Math.min(+S.ui.labsp || 0, t.specimens.length - 1), x = r.specs && r.specs[sk];
+    t.specimens[sk].readings.forEach((w, j) => {
+      if (t.kind === 'sb') { const c = x && x.ok ? x.rows.find((z) => z.dx === nn(w.dx) && nn(w.force) !== null) : null; set(`lx${j}q`, c ? f(c.tau, 1) : '—'); return; }
+      const c = x && x.ok ? x.rows.find((z) => z.d === nn(w.disp) && nn(w.load) !== null) : null;
+      set(`lx${j}a`, c ? f(c.ea, 2) : '—'); set(`lx${j}q`, c ? f(c.q, 1) : '—'); set(`lx${j}s`, c && c.s3 !== null ? f(c.s3, 0) : '—'); set(`lx${j}r`, c && c.ratio !== null ? f(c.ratio, 2) : '—');
+    });
+    if (t.kind === 'tx') set('labSt', x && x.st0 ? stLine(x.st0) : '');
+  }
+  document.querySelectorAll('.chip[data-act="labsel"]').forEach((ch) => { const q = S.lab.list[+ch.dataset.i]; ch.firstChild.textContent = q.id + ' '; ch.querySelector('.num').textContent = `${q.kind === 'tx' ? q.type : LAB_PREFIX[q.kind]}${q.depth ? ` · ${q.depth} m` : ''}`; });
+}
+function labClick(a, btn, i) {
+  const t = S.lab.list[labIdx()];
+  const rdList = () => (t.kind === 'oed' ? t.stages[oedStage(t)].readings : t.kind === 'ucs' ? t.readings : t.specimens[Math.min(+S.ui.labsp || 0, t.specimens.length - 1)].readings);
+  switch (a) {
+    case 'labsel': S.ui.labi = i; S.ui.labsp = 0; S.ui.labst = ''; return true;
+    case 'labadd': { const kind = btn.dataset.k, n = S.lab.list.filter((q) => q.kind === kind).length + 1; S.lab.list.push(blankLab(kind, n)); S.ui.labi = S.lab.list.length - 1; S.ui.labsp = 0; S.ui.labst = ''; return true; }
+    case 'labdel': S.lab.list.splice(labIdx(), 1); S.ui.labi = Math.max(0, labIdx() - 1); return true;
+    case 'labsp': S.ui.labsp = i; return true;
+    case 'labst': S.ui.labst = i; return true;
+    case 'labaddsp': { const L = t.specimens, last = L[L.length - 1];
+      L.push(t.kind === 'sb' ? blankSbSpec(String((nn(last && last.sigma) || 50) * 2)) : Object.assign(blankTxSpec((nn(last && last.cell) || 100) * 2, last ? last.back : ''), { D: last ? last.D : '38', H: last ? last.H : '76' })); S.ui.labsp = L.length - 1; return true; }
+    case 'labdelsp': t.specimens.splice(Math.min(+S.ui.labsp || 0, t.specimens.length - 1), 1); S.ui.labsp = 0; return true;
+    case 'labaddst': t.stages.push(blankOedStage('')); return true;
+    case 'labdelst': t.stages.splice(i, 1); S.ui.labst = ''; return true;
+    case 'labaddrd': { const L = rdList(); L.push(t.kind === 'oed' ? { t: '', gauge: '' } : t.kind === 'sb' ? { dx: '', force: '', dy: '' } : t.kind === 'ucs' ? { disp: '', load: '' } : { disp: '', load: '', u: '', dV: '' }); return true; }
+    case 'labdelrd': rdList().splice(i, 1); return true;
+    default: return false;
+  }
+}
+
+/* ---------- certificate, report ---------- */
+function labCert(k) {
+  const t = S.lab.list[Math.min(k || 0, S.lab.list.length - 1)]; if (!t) return null;
+  const r = R.lab[S.lab.list.indexOf(t)], b = S.bh.list[+t.bh];
+  return { title: `${labName(t)} test certificate`, std: labStd(t), items: `${t.id}: ${b ? b.id : ''}${t.depth ? ` at ${t.depth} m` : ''}, ${LAB_SAMPLES[t.sample] || t.sample}`,
+    extra: [['Description', t.desc], ['Date tested', t.date], ['Specimen', stLine(labState(t, r))]],
+    body: `${labTiles(t, r)}${labTable(t, r)}${labCharts(t, r, true)}`, verdict: r && r.ok ? `${labName(t)} ${t.id}: ${labResult(t, r)}.` : 'The test is incomplete.' };
+}
+function labMethods(meth) {
+  if (!labHas()) return;
+  const kinds = [...new Set(S.lab.list.filter((t, j) => R.lab[j] && R.lab[j].ok).map((t) => (t.kind === 'tx' ? `Triaxial ${t.type}: ${labStd(t)}` : `${LAB_KINDS[t.kind]}: ${labStd(t)}`)))];
+  kinds.forEach((x) => meth.add(x));
+  meth.add("Lab parameters for design: cu and c', φ' as characteristic values of the tests in each stratum; mv over σ'v0 to σ'v0 + 100 kPa at the sample depth");
+}
+function labReport(add) {
+  if (!labHas()) return;
+  const done = S.lab.list.map((t, j) => ({ t, r: R.lab[j] })).filter((x) => x.r && x.r.ok);
+  const sum = `<div class="tbl-wrap"><table>${thr(['<Test', '<Borehole', 'Depth (m)', '<Sample', '<Description', ` ${gk("w")} (%)`, ` ${gk("ρd")} (Mg/m³)`, '<Result'])}<tbody>
+    ${done.map(({ t, r }) => { const st = labState(t, r), b = S.bh.list[+t.bh]; return `<tr><td style="text-align:left">${esc(t.id)} ${esc(t.kind === 'tx' ? t.type : '')}</td><td style="text-align:left">${esc(b ? b.id : '')}</td><td class="num">${esc(t.depth || '—')}</td><td style="text-align:left">${esc(t.sample)}</td><td style="text-align:left;white-space:normal">${esc(t.desc)}</td><td class="num">${st && st.w !== null ? f(st.w, 1) : '—'}</td><td class="num">${st && st.rd !== null ? f(st.rd, 2) : '—'}</td><td style="text-align:left;white-space:normal">${labResult(t, r)}</td></tr>`; }).join('')}</tbody></table></div>`;
+  add('Laboratory strength and consolidation tests', sum + done.map(({ t, r }) => `<h4>${esc(labName(t))} ${esc(t.id)}${t.depth ? `, ${esc(t.depth)} m` : ''}</h4>${labTable(t, r)}${labCharts(t, r, true)}`).join(''));
+}
+function labText(H, L) {
+  if (!labHas()) return;
+  H('Laboratory strength and consolidation tests');
+  S.lab.list.forEach((t, j) => { const r = R.lab[j]; if (r && r.ok) L.push(`${t.id} ${labName(t)}, ${S.bh.list[+t.bh] ? S.bh.list[+t.bh].id : ''} ${t.depth} m: ${labResult(t, r, true)}`); });
+}
+
+
+const RENDER = { project: renderProject, road: renderRoad, bh: renderBh, lab: renderLab, fdn: renderFdn, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
 function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
@@ -4098,6 +4767,8 @@ function refresh() {
     refreshBh();
   } else if (t === 'fdn') {
     refreshFdn();
+  } else if (t === 'lab') {
+    refreshLab();
   } else if (t === 'dcp') {
     const i = S.ui.dcpPoint, a = R.dcp[i];
     S.dcp.points[i].readings.forEach((r, k) => { const c = $('#dz' + k); if (c) { const d = a.rows.find((x) => String(x.blows) === String(+r.blows)); c.textContent = d ? f(d.pen, 0) : '—'; } });
@@ -4230,7 +4901,7 @@ document.addEventListener('click', (e) => {
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
         cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), sd: blankSd(), ui: { tab: 'project', specimen: 0 }, isExample: false,
-        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
+        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
       S.register = []; S.report = blankReport();
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       toast('New project started. Your specifications were kept.'); break;
@@ -4262,7 +4933,7 @@ document.addEventListener('click', (e) => {
     case 'delicl': S.stab.list[S.ui.stabi].iclPts.splice(i, 1); break;
     case 'printcert': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
     case 'printreport': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
-    default: if (!foundClick(a, btn, i)) return;
+    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i)) return;
   }
   render();
 });

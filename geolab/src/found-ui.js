@@ -24,7 +24,7 @@ function exampleBh() {
     waterStruck: '4.5', waterStanding: '4.2', remarks: 'Groundwater struck at 4.5 m, rose to 4.2 m after 20 minutes. Borehole terminated at 15.0 m in very dense weathered granite.',
     strata: [
       Object.assign(blankStratum(), { bottom: '0.5', soil: 'topsoil', desc: 'Dark brown sandy SILT with rootlets (TOPSOIL)' }),
-      Object.assign(blankStratum(), { bottom: '3.5', soil: 'clay', desc: 'Firm becoming stiff reddish-brown mottled grey sandy CLAY with occasional lateritic gravel', uscs: 'CL', pi: '22', mv: '0.12' }),
+      Object.assign(blankStratum(), { bottom: '3.5', soil: 'clay', desc: 'Firm becoming stiff reddish-brown mottled grey sandy CLAY with occasional lateritic gravel', uscs: 'CL', pi: '22' }),
       Object.assign(blankStratum(), { bottom: '7.0', soil: 'sand', desc: 'Medium dense brownish-yellow clayey fine to coarse SAND', uscs: 'SC' }),
       Object.assign(blankStratum(), { bottom: '12.0', soil: 'residual', desc: 'Dense to very dense light grey silty SAND with relict rock fabric (completely weathered granite)', uscs: 'SM' }),
       Object.assign(blankStratum(), { bottom: '15.0', soil: 'residual', desc: 'Very dense highly weathered GRANITE, recovered as silty gravelly sand', uscs: 'SM' })],
@@ -44,6 +44,7 @@ function normaliseFound(o) {
     b.strata = (b.strata || []).map((s) => Object.assign(blankStratum(), s)); b.tests = (b.tests || []).map((t) => Object.assign(blankBhTest(), t)); });
   const d = o.fdn ? blankFdn() : o.isExample ? exampleFdn() : blankFdn();
   o.fdn = Object.assign(d, o.fdn || {}, { shallow: Object.assign(d.shallow, (o.fdn || {}).shallow || {}), pile: Object.assign(d.pile, (o.fdn || {}).pile || {}) });
+  normaliseLab(o);
 }
 
 /* ---------- computation ---------- */
@@ -51,10 +52,11 @@ const bhIdx = () => Math.min(+S.fdn.bh || 0, S.bh.list.length - 1);
 const curBh = () => Math.min(+S.ui.bhi || 0, S.bh.list.length - 1);
 function computeFound() {
   const pm = S.fdn.phiMethod;
-  R.bhA = S.bh.list.map((b) => GF.analyseBorehole(b, { phiMethod: pm }));
+  computeLab();
+  R.bhA = S.bh.list.map((b, j) => GF.analyseBorehole(b, { phiMethod: pm, lab: labFor(j) }));
   R.bhHas = R.bhA.some((A) => A.strata.length);
   const k = bhIdx(), B = S.bh.list[k], Sh = S.fdn.shallow, Pl = S.fdn.pile;
-  const withWater = (zw) => (nn(zw) === null ? R.bhA[k] : GF.analyseBorehole(B, { phiMethod: pm, zw: nn(zw) }));
+  const withWater = (zw) => (nn(zw) === null ? R.bhA[k] : GF.analyseBorehole(B, { phiMethod: pm, zw: nn(zw), lab: labFor(k) }));
   const As = withWater(Sh.zw), Ap = withWater(Pl.zw);
   const sin = { ...Sh, zw: '', selfWeight: Sh.selfWeight !== false };
   R.shal = GF.shallow(sin, As); R.settle = R.shal.ok ? GF.settlement(R.shal, As, Sh) : null; R.shalA = As;
@@ -165,10 +167,10 @@ function bhStrata(k) {
     <div class="btns"><button class="btn" data-act="addstrat">Add stratum</button></div>`;
 }
 function paramPh(L, key) {
-  const d = L.derived, v = d[key];
+  const d = L.derived, v = L.lab && L.lab[key] != null ? L.lab[key] : d[key];
   if (key === 'gamma') return String(GF.SOILS[L.soil].g); if (key === 'gsat') return String(GF.SOILS[L.soil].gs);
   if (v === null || v === undefined) return '';
-  return key === 'mv' ? f(v, 3) : key === 'phi' ? f(v, 1) : key === 'cu' ? f(v, 0) : String(v);
+  return key === 'mv' ? f(v, 3) : key === 'phi' || key === 'c' ? f(v, 1) : key === 'cu' ? f(v, 0) : String(v);
 }
 function bhParams(k) {
   const A = R.bhA[k], P = `bh.list.${k}.strata`;
@@ -183,7 +185,7 @@ function bhParams(k) {
       <td>${rk ? inp(L, 'qa') : ''}</td><td>${rk ? inp(L, 'qb') : ''}</td><td>${rk ? inp(L, 'qs') : ''}</td></tr>`;
   }).join('');
   return `<div class="tbl-wrap"><table>${thr(['Depth (m)', '<Soil', '<Analysed as', 'N60 range; characteristic (tests)', `${gk('γ')} (kN/m³)`, `${gk('γ')}sat (kN/m³)`, 'PI (%)', 'cu (kPa)', `${gk("φ'")} (°)`, "c' (kPa)", 'mv (m²/MN)', 'Rock: allowable bearing (kPa)', 'Rock: ult. base (kPa)', 'Rock: ult. shaft (kPa)'])}<tbody>${rows}</tbody></table></div>
-    <p class="sub">Grey values are derived and used unless you enter your own (for example from triaxial or oedometer tests). Characteristic value = mean − 0.5 × standard deviation (Schneider), or the lowest with fewer than three results.
+    <p class="sub">Grey values are used unless you enter your own: results of the tests on the Lab strength tab for samples in the stratum where there are any, otherwise SPT correlations. Characteristic value = mean − 0.5 × standard deviation (Schneider), or the lowest with fewer than three results.
     Sands: φ' from (N1)60 by ${esc(GF.PHI_METHODS[S.fdn.phiMethod].label)}, (N1)60 = N60 × (100/σ'v)^0.5. Clays: cu = f1 × N60 (Stroud 1974, f1 from PI) together with lab cu; mv = 1/(f2 × N60) (Stroud & Butler 1975, approximate); drained φ' = φ'crit = 42 − 12.5 log PI (BS 8002). Unit weights default to typical values: replace them with measured values.</p>
     <div class="fields" style="margin-top:8px">${sel('fdn.phiMethod', Object.fromEntries(Object.entries(GF.PHI_METHODS).map(([k2, v]) => [k2, v.label])), S.fdn.phiMethod, `${gk("φ'")} of sands from SPT`, true)}</div>`;
 }
@@ -208,7 +210,7 @@ function refreshBh() {
   S.bh.list[k].tests.forEach((_, j) => { const r = A.tests.find((x) => x.i === j); set('bn' + j, r && r.N !== null ? esc(r.reported) : '—'); set('b6' + j, r ? f(r.N60, 0) : '—'); });
   set('bhLog', bhLog(S.bh.list[k], A)); set('bhWarn', notes(A.warnings)); set('bhN', nDepthChart());
   A.strata.forEach((L) => { const n = L.nStats; set('bp' + L.i, n.n ? `${f(n.min, 0)}–${f(n.max, 0)}; <b>${f(n.k, 0)}</b> (${n.n})` : '—');
-    ['gamma', 'gsat', 'cu', 'phi', 'mv'].forEach((key) => { const el = document.getElementById(`f-bh.list.${k}.strata.${L.i}.${key}`); if (el) el.placeholder = paramPh(L, key); }); });
+    ['gamma', 'gsat', 'cu', 'phi', 'c', 'mv'].forEach((key) => { const el = document.getElementById(`f-bh.list.${k}.strata.${L.i}.${key}`); if (el) el.placeholder = paramPh(L, key); }); });
   document.querySelectorAll('.chip[data-act="bhsel"]').forEach((ch) => { const j = +ch.dataset.i; ch.firstChild.textContent = S.bh.list[j].id + ' '; ch.querySelector('.num').textContent = `${f(R.bhA[j].depth, 1)} m`; });
 }
 
@@ -360,6 +362,7 @@ function groundSummary(k) {
   return `${b.id}${b.location ? ` (${b.location})` : ''}, ${f(A.depth, 1)} m deep: ${st}. ${w !== null ? `Groundwater ${nn(b.waterStruck) !== null ? `was struck at ${b.waterStruck} m` : ''}${nn(b.waterStanding) !== null ? `${nn(b.waterStruck) !== null ? ' and stood' : 'stood'} at ${b.waterStanding} m` : ''}.` : 'No groundwater was encountered.'}`;
 }
 function foundMethods(meth) {
+  labMethods(meth);
   if (!R.bhHas) return;
   meth.add('Boreholes: BS 5930:2015; SPT BS EN ISO 22476-3, N60 with energy, rod length and borehole diameter corrections');
   meth.add(`Parameters: characteristic values as cautious estimates of the mean; sands ${GF.PHI_METHODS[S.fdn.phiMethod].label}; clays Stroud (1974) and Stroud & Butler (1975)`);
@@ -367,17 +370,18 @@ function foundMethods(meth) {
   if (R.pileHas) meth.add(`Piles: ${GF.PILE_TYPES[R.pile.type]}`);
 }
 function foundReport(add) {
-  if (!R.bhHas) return;
+  if (!R.bhHas) { labReport(add); return; }
   const bhs = S.bh.list.map((b, k) => ({ b, A: R.bhA[k], k })).filter((x) => x.A.strata.length);
   add('Ground investigation', `<div class="tbl-wrap"><table>${thr(['<Borehole', '<Location', 'Ground level (m)', 'Depth (m)', '<Method', 'Water struck / standing (m)', 'SPT'])}<tbody>
     ${bhs.map(({ b, A }) => `<tr><td style="text-align:left">${esc(b.id)}</td><td style="text-align:left">${esc(b.location)}</td><td class="num">${esc(b.gl || '—')}</td><td class="num">${f(A.depth, 2)}</td><td style="text-align:left">${esc(BH_METHODS[b.method] || '')}</td><td class="num">${esc(b.waterStruck || '—')} / ${esc(b.waterStanding || '—')}</td><td class="num">${A.tests.filter((t) => t.N !== null).length}</td></tr>`).join('')}</tbody></table></div>
     ${bhs.map(({ k }) => `<p>${esc(groundSummary(k))}</p>`).join('')}
     ${bhs.map(({ b, A }) => `<h4>Borehole log ${esc(b.id)}</h4>${bhLog(b, A, true)}${b.remarks ? `<p class="sub">${esc(b.remarks)}</p>` : ''}`).join('')}
     <h4>SPT N60 against depth</h4>${nDepthChart(true)}`);
+  labReport(add);
   add('Geotechnical parameters', bhs.map(({ b, A }) => `<p><b>${esc(b.id)}</b></p><div class="tbl-wrap"><table>${thr(['Depth (m)', '<Stratum', 'N60 (char.)', `${gk('γ')} / ${gk('γ')}sat (kN/m³)`, 'cu (kPa)', `${gk("φ'")} (°)`, "c' (kPa)", 'mv (m²/MN)'])}<tbody>
-    ${A.strata.map((L) => { const d = L.design, src = (key) => (L.from[key] === 'entered' ? '' : L.from[key] === 'derived' ? '*' : '');
+    ${A.strata.map((L) => { const d = L.design, src = (key) => (L.from[key] === 'lab' ? '†' : L.from[key] === 'derived' ? '*' : '');
       return `<tr><td>${f(L.top, 1)}–${f(L.bottom, 1)}</td><td style="text-align:left;white-space:normal">${esc(L.desc || GF.SOILS[L.soil].label)}</td><td class="num">${f(L.nStats.k, 0)}</td><td class="num">${f(d.gamma, 1)} / ${f(d.gsat, 1)}</td>
-        <td class="num">${d.cu !== null ? f(d.cu, 0) + src('cu') : '—'}</td><td class="num">${d.phi !== null ? f(d.phi, 1) + src('phi') : '—'}</td><td class="num">${d.c !== null ? f(d.c, 0) : '—'}</td><td class="num">${d.mv !== null ? f(d.mv, 3) + src('mv') : '—'}</td></tr>`; }).join('')}</tbody></table></div>`).join('') + '<p class="sub">* derived from SPT correlations; other values entered from tests or by the engineer.</p>');
+        <td class="num">${d.cu !== null ? f(d.cu, 0) + src('cu') : '—'}</td><td class="num">${d.phi !== null ? f(d.phi, 1) + src('phi') : '—'}</td><td class="num">${d.c !== null ? f(d.c, 0) + src('c') : '—'}</td><td class="num">${d.mv !== null ? f(d.mv, 3) + src('mv') : '—'}</td></tr>`; }).join('')}</tbody></table></div>`).join('') + '<p class="sub">† from the laboratory tests in the stratum (Laboratory strength and consolidation tests); * derived from SPT correlations; other values entered by the engineer.</p>');
   const parts = [];
   if (R.shalHas) parts.push(`<h4>Shallow foundation (${esc(S.bh.list[bhIdx()].id)})</h4>${shallowOut()}${bearingChart(true)}`);
   if (R.pileHas) parts.push(`<h4>Piles (${esc(S.bh.list[bhIdx()].id)})</h4>${pileOut()}${pileChart(true)}`);
@@ -395,8 +399,9 @@ function foundConclusions(con, recs) {
   if (R.pileHas) { con.push(pileVerdict()); recs.push('Confirm the pile design by a preliminary static load test (or working pile tests) before production piling, and record each pile against the borehole strata.'); }
 }
 function foundText(H, L) {
-  if (!R.bhHas) return;
+  if (!R.bhHas) { labText(H, L); return; }
   H('Ground investigation'); S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) L.push(t); });
+  labText(H, L);
   R.bhA.forEach((A, k) => { if (!A.strata.length) return; L.push('', `${S.bh.list[k].id} parameters:`); A.strata.forEach((x) => { const d = x.design; L.push(`  ${f(x.top, 1)}-${f(x.bottom, 1)} m ${GF.SOILS[x.soil].label}: N60 ${f(x.nStats.k, 0)}, cu ${d.cu !== null ? f(d.cu, 0) : '-'} kPa, phi' ${d.phi !== null ? f(d.phi, 1) : '-'}, mv ${d.mv !== null ? f(d.mv, 3) : '-'} m2/MN`); }); });
   if (R.shalHas || R.pileHas) { H('Foundation design'); if (R.shalHas) L.push(shallowVerdict()); if (R.pileHas) L.push(pileVerdict()); }
 }

@@ -150,11 +150,28 @@
         const cu = charValue(cuAll), lab = charValue(T.map((t) => t.cuLab));
         derived = { cu: cu.k, cuStats: cu, cuLab: lab, phi: phiCrit(pi), c: 0, mv: nK.k ? 1 / (f2(pi) * nK.k) : null, f1: f1(pi), f2: f2(pi) };
       }
-      const pick = (key) => num(s[key]) ?? (derived[key] ?? null);
+      // laboratory results in this stratum (opts.lab: [{ id, depth, cu, phi, c, mvAt(p1, p2), cv, Cc }]): used before SPT correlations
+      const inL = (opts.lab || []).filter((x) => x.depth !== null && x.depth >= L.top - 1e-9 && x.depth < L.bottom + 1e-9 && (L.kind !== 'rock'));
+      const lab = {}, labTests = [];
+      if (inL.length) {
+        const cuV = inL.map((x) => x.cu).filter((v) => v != null);
+        if (L.kind === 'cohesive' && cuV.length) { const c = charValue([...cuV, ...T.map((t) => t.cuLab)]); lab.cu = c.k; lab.cuStats = c; }
+        const eff = inL.filter((x) => x.phi != null);
+        if (eff.length) { const ph = charValue(eff.map((x) => x.phi)), cc = charValue(eff.map((x) => x.c ?? 0)); lab.phi = ph.k; lab.c = cc.k; }
+        if (L.kind === 'cohesive') {
+          const mvs = inL.filter((x) => x.mvAt).map((x) => { const sv = stress(st, x.depth, zw).se, p2 = sv + (opts.mvRange ?? 100); return { id: x.id, depth: x.depth, sv, p2, mv: x.mvAt(Math.max(sv, 1), p2), cv: x.cvAt ? x.cvAt(sv, p2) : x.cv }; }).filter((x) => x.mv != null && x.mv > 0);
+          if (mvs.length) { const v = mvs.map((x) => x.mv), m = v.reduce((a, b) => a + b, 0) / v.length;
+            const sd = v.length >= 3 ? Math.sqrt(v.reduce((a, b) => a + (b - m) ** 2, 0) / (v.length - 1)) : 0;
+            lab.mv = v.length >= 3 ? m + 0.5 * sd : Math.max(...v); lab.mvTests = mvs; }
+          const cvs = [...(lab.mvTests || []).map((x) => x.cv), ...inL.filter((x) => !x.mvAt).map((x) => x.cv)].filter((v) => v != null && v > 0); if (cvs.length) lab.cv = Math.min(...cvs);
+        }
+        inL.forEach((x) => labTests.push(x.id));
+      }
+      const pick = (key) => num(s[key]) ?? lab[key] ?? (derived[key] ?? null);
       const design = { ...d, cu: L.kind === 'cohesive' ? pick('cu') : null, phi: L.kind === 'rock' ? null : pick('phi'), c: L.kind === 'rock' ? null : pick('c'),
-        mv: L.kind === 'cohesive' ? pick('mv') : null, N60: nK.k, N: nRaw.mean, qa: num(s.qa), qb: num(s.qb), qs: num(s.qs) };
-      const from = Object.fromEntries(['cu', 'phi', 'c', 'mv'].map((k) => [k, num(s[k]) !== null ? 'entered' : derived[k] != null ? 'derived' : null]));
-      return { ...L, tests: T, nStats: nK, nRaw, derived, design, from };
+        mv: L.kind === 'cohesive' ? pick('mv') : null, N60: nK.k, N: nRaw.mean, cv: lab.cv ?? null, qa: num(s.qa), qb: num(s.qb), qs: num(s.qs) };
+      const from = Object.fromEntries(['cu', 'phi', 'c', 'mv'].map((k) => [k, num(s[k]) !== null ? 'entered' : lab[k] != null ? 'lab' : derived[k] != null ? 'derived' : null]));
+      return { ...L, tests: T, nStats: nK, nRaw, derived, lab, labTests, design, from };
     });
     return { strata: layers, tests, zw, depth: last, warnings };
   }
