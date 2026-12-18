@@ -37,6 +37,7 @@ jobs:
           node test/seal.test.js
           node test/road.test.js
           node test/found.test.js
+          node test/lab.test.js
       - name: Build
         run: node build.js
       - uses: actions/configure-pages@v5

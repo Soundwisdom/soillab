@@ -11,8 +11,10 @@ html = html.replace('/*CORE*/', () => read('src/core.js'))
   .replace('/*SEAL*/', () => read('src/seal.js'))
   .replace('/*ROAD*/', () => read('src/road.js'))
   .replace('/*FOUND*/', () => read('src/found.js'))
-  .replace('/*FOUNDUI*/', () => read('src/found-ui.js'));
-if (/\/\*(CORE|SAMPLE|SEAL|ROAD|FOUND|FOUNDUI)\*\//.test(html)) throw new Error('a source file was not inlined');
+  .replace('/*LAB*/', () => read('src/lab.js'))
+  .replace('/*FOUNDUI*/', () => read('src/found-ui.js'))
+  .replace('/*LABUI*/', () => read('src/lab-ui.js'));
+if (/\/\*(CORE|SAMPLE|SEAL|ROAD|FOUND|FOUNDUI|LAB|LABUI)\*\//.test(html)) throw new Error('a source file was not inlined');
 fs.writeFileSync(p('geolab.html'), html);
 console.log('built geolab.html', html.length, 'bytes');
 
@@ -29,7 +31,7 @@ const head = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Soil laboratory worksheet and geotechnical report: grading, limits, compaction, CBR, GHA specification checks, DCP survey, field density, aggregate tests, stabilisation design, test certificates and surface dressing design.">
+<meta name="description" content="Soil laboratory worksheet and geotechnical report: grading, limits, compaction, CBR, GHA specification checks, DCP survey, field density, aggregate tests, stabilisation design, test certificates, surface dressing design, boreholes, laboratory strength and consolidation tests, and foundation design.">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1b1f1d" media="(prefers-color-scheme: dark)">

@@ -45,8 +45,22 @@ examples in cl. 6.6 (`test/seal.test.js`). Each reading can be overridden on the
 | Bored piles | FHWA-IF-99-025, O'Neill & Reese (1999): α = 0.55 in clay, β method in sand, base 9 cu or 57.5 N60 |
 | Driven piles | API RP 2A-WSD (2000): α by cu/σ'v, sand table 6.4.3-1 |
 
-The f1 and f2 factors are read from published charts and are approximate. Enter measured cu and mv (triaxial and
-oedometer tests) where available; they take precedence over the SPT correlations.
+The f1 and f2 factors are read from published charts and are approximate. Results of the laboratory tests on the
+Lab strength tab take precedence over the SPT correlations for the stratum the sample is in; values typed on the
+Boreholes tab take precedence over both.
+
+## Laboratory strength and consolidation
+| Test | Reference |
+|---|---|
+| Oedometer | BS 1377-5:1990 cl. 3; ASTM D2435. cv = 0.112 H̄²/t90 (Taylor root time) or 0.026 H̄²/t50 (Casagrande log time), two-way drainage, H̄ mean height in the stage; k = cv mv γw; σ'p by the bilinear (two-line) construction on e–log p, a simplification of Casagrande's method |
+| Triaxial UU | BS 1377-7:1990 cl. 8; ASTM D2850. Area correction A = A0/(1 − εa) |
+| Triaxial CU, CD | BS 1377-8:1990 cl. 7 and 8; ASTM D4767, D7181. Height and area after consolidation from the volume change (Hc = H0(1 − εvc/3), Ac = A0(1 − 2εvc/3)); envelope fitted in s'–t space, sin φ' = slope, c' = intercept / cos φ'. Membrane and filter drain corrections are not applied |
+| Shear box | BS 1377-7:1990 cl. 4; ASTM D3080. Peak and final (end of test) envelopes by least squares |
+| Unconfined compression | BS 1377-7:1990 cl. 7; ASTM D2166. cu = qu/2; failure at peak or at 20% strain |
+| Design values from tests | Characteristic value per stratum as for the SPT (mean − 0.5 s, lowest with fewer than three); mv over σ'v0 to σ'v0 + 100 kPa at the sample depth, the higher (cautious) value where there are several |
+
+The example tests in the app are made up from chosen parameters (for example c' = 5 kPa, φ' = 26° for the CU test);
+`test/lab.test.js` checks that the calculations recover them.
 
 ## Example output
 `example-report.pdf` is the full project report GeoLab produces for its built-in example job
