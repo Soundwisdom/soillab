@@ -220,6 +220,7 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
 <script>/*ROAD*/</script>
 <script>/*FOUND*/</script>
 <script>/*LAB*/</script>
+<script>/*PAVE*/</script>
 <script>
 (function () {
 'use strict';
@@ -330,7 +331,7 @@ const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands
 const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
 const blankDcpPoint = (n) => ({ id: `DCP-${String(n).padStart(2, '0')}`, chainage: '', offset: '', zero: '', readings: [{ blows: '0', reading: '' }, ...Array.from({ length: 9 }, (_, k) => ({ blows: String((k + 1) * 5), reading: '' }))] });
 const TABS = [
-  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['summary', 'Summary'], ['report', 'Report'],
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['pave', 'Pavement design'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['summary', 'Summary'], ['report', 'Report'],
 ];
 /* ---------- road materials data (field density raw readings, aggregates, stabilisation, certificates) ---------- */
 const tins2 = () => [{ no: '', tin: '', wet: '', dry: '' }, { no: '', tin: '', wet: '', dry: '' }];
@@ -1945,8 +1946,9 @@ function refreshRoad() {
 
 /*FOUNDUI*/
 /*LABUI*/
+/*PAVEUI*/
 
-const RENDER = { project: renderProject, road: renderRoad, bh: renderBh, lab: renderLab, fdn: renderFdn, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
+const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, bh: renderBh, lab: renderLab, fdn: renderFdn, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
 function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
@@ -1987,6 +1989,8 @@ function refresh() {
     refreshFdn();
   } else if (t === 'lab') {
     refreshLab();
+  } else if (t === 'pave') {
+    refreshPave();
   } else if (t === 'dcp') {
     const i = S.ui.dcpPoint, a = R.dcp[i];
     S.dcp.points[i].readings.forEach((r, k) => { const c = $('#dz' + k); if (c) { const d = a.rows.find((x) => String(x.blows) === String(+r.blows)); c.textContent = d ? f(d.pen, 0) : '—'; } });
@@ -2119,7 +2123,7 @@ document.addEventListener('click', (e) => {
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
         cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), sd: blankSd(), ui: { tab: 'project', specimen: 0 }, isExample: false,
-        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
+        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
       S.register = []; S.report = blankReport();
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       toast('New project started. Your specifications were kept.'); break;
@@ -2151,7 +2155,7 @@ document.addEventListener('click', (e) => {
     case 'delicl': S.stab.list[S.ui.stabi].iclPts.splice(i, 1); break;
     case 'printcert': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
     case 'printreport': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
-    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i)) return;
+    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i)) return;
   }
   render();
 });

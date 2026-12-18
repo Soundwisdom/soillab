@@ -49,6 +49,18 @@ The f1 and f2 factors are read from published charts and are approximate. Result
 Lab strength tab take precedence over the SPT correlations for the stratum the sample is in; values typed on the
 Boreholes tab take precedence over both.
 
+## Pavement design
+| Topic | Reference |
+|---|---|
+| Design traffic | TRL Overseas Road Note 40 (2004): cumulative standard axles, equivalence factor (P/8.16)^4.5 per axle, growth, directional and lane factors |
+| Classes | TRL Overseas Road Note 31 (1993): traffic classes T1–T8 (Table 3.1), subgrade classes S1–S6 (Table 3.2) |
+| Structural design | AASHTO Guide for Design of Pavement Structures (1993), Part II ch. 3: flexible pavement equation, reliability (Table 4.1 ZR), layered design (Figure 3.2), layer coefficients (Figures 2.5–2.7), drainage coefficients (Table 2.4), minimum thicknesses (3.6.2) |
+| Resilient modulus | MR = 1500 × CBR psi (Heukelom & Klomp, as AASHTO 1993) or 2555 × CBR^0.64 psi (NCHRP 1-37A) |
+| Uniform sections | AASHTO 1993 Appendix J cumulative difference method, applied to the DCP band used for the design CBR |
+
+The default layer coefficients and moduli are typical values: replace them with values for the materials used. The
+GHA pavement design guide (catalogue designs and its own rules) is to be added when it is provided.
+
 ## Laboratory strength and consolidation
 | Test | Reference |
 |---|---|
