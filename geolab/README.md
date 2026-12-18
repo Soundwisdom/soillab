@@ -18,7 +18,9 @@ GeoLab is a prototype. A competent engineer must check all results before they a
 | Road materials | BS 1377-9 cl. 2.1, 2.2, 2.4, 2.5 (GHA S5), ASTM D1556, D6938; BS 812-110, 812-111; AASHTO T 96 / ASTM C131, C535; BS EN 933-3, 1097-6; ASTM C127, C88; BS 1924-2; GHA Specification 2007 cl. 2.9.3, Tables 12.1, 13.1, 16.6, 17.1 and Section 14 | **Field density** from raw readings (sand replacement, sand cone, core cutter, nuclear gauge with offsets) feeding the field compaction check; **aggregate tests** (LAA, ACV, 10% fines dry and soaked, wet/dry, flakiness, particle density and absorption, sulfate soundness) checked against GHA base, subbase, chipping and asphalt aggregate classes; **stabilisation design** (gravel ICL, UCS, soaked CBR, treated PI/PM, design content ≥ ICL + 1%, spreading rate and bag spacing); printable **test certificates** |
 | Surface dressing | GHA Surface Dressing Manual (2005), Section 6 | Prime, primerseal, single, double and delayed double seals: voids factor (Fig 5.1), texture (Table 5.9), embedment (Fig 5.2), ALD from stone counts, sand patch, emulsion rates, spray rates at temperature, binder and chipping quantities |
 | Summary sheet | | One-sample result sheet, plus results as text |
-| Report | | Full report for the project: introduction, scope, methods, results for every sample, assessment against the specification, field compaction, DCP survey, surface dressing, drafted conclusions and recommendations, sign-off and an appendix of charts per sample. Copy into Word with tables and charts, copy as text, or print / save as PDF |
+| Boreholes | BS 5930:2015; BS EN ISO 22476-3 (SPT); Skempton (1986); Liao & Whitman (1986); Peck, Hanson & Thornburn (Wolff 1989) or Hatanaka & Uchida (1996); Stroud (1974); Stroud & Butler (1975); BS 8002 | Borehole details, strata, samples and SPT from blow counts (refusal handled), N60 and (N1)60, drawn **borehole log** and N60 against depth, **geotechnical parameters** per stratum (φ', Dr, cu, mv, characteristic values) with your own test values taking precedence |
+| Foundations | BS EN 1997-1 Annex D with a global factor (BS 8004) or DA1 (UK National Annex); Burland & Burbidge (1985); one-dimensional settlement with Boussinesq stresses; FHWA-IF-99-025 (bored piles); API RP 2A-WSD (driven piles) | **Shallow foundations** (strip, square, rectangular, circular; eccentric and inclined loads; groundwater): undrained and drained bearing, settlement, allowable bearing pressure and a pressure-against-width chart. **Single piles**: shaft and base capacity by stratum, allowable load, capacity against toe depth |
+| Report | | Full report for the project: introduction, scope, methods, results for every sample, assessment against the specification, field compaction, DCP survey, surface dressing, ground investigation with borehole logs, geotechnical parameters, foundation design, drafted conclusions and recommendations, sign-off and an appendix of charts per sample. Copy into Word with tables and charts, copy as text, or print / save as PDF |
 
 ### Built-in GHA specifications
 Taken from the *GHA Standard Specification for Road and Bridge Works (2007, v1.1)*. Each layer's note gives the clause or table its values came from.
@@ -36,6 +38,8 @@ src/core.js     calculation engine (no DOM); used by the page and the tests
 src/sample.js   example dataset (made up, for demonstration)
 src/seal.js     surface dressing design (GHA Surface Dressing Manual 2005)
 src/road.js     road materials: field density, aggregate tests, stabilisation design
+src/found.js    boreholes, SPT, parameters, shallow foundations and piles (no DOM)
+src/found-ui.js Boreholes and Foundations tabs (inlined into the page by build.js)
 src/app.html    the page: layout, charts, specification library
 build.js        builds geolab.html (single file) and dist/ (installable app)
 geolab.html     built single-file app; open it in a browser
@@ -44,6 +48,7 @@ docs/           sources used and an example report (PDF)
 test/test.js    calculation checks against hand-worked values
 test/seal.test.js  surface dressing checks against the manual's worked examples
 test/road.test.js  road materials checks against hand-worked values
+test/found.test.js boreholes and foundations checks against hand-worked values and published tables
 ```
 
 ## Build and test
@@ -54,6 +59,7 @@ Requires Node.js 18 or later. There are no dependencies.
 node test/test.js        # prints ALL TESTS PASSED
 node test/seal.test.js   # prints SEAL TESTS PASSED
 node test/road.test.js   # prints ROAD TESTS PASSED
+node test/found.test.js  # prints FOUNDATION TESTS PASSED
 node build.js            # writes geolab.html and dist/
 ```
 
