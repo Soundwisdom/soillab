@@ -56,6 +56,8 @@ Boreholes tab take precedence over both.
 | Classes | TRL Overseas Road Note 31 (1993): traffic classes T1–T8 (Table 3.1), subgrade classes S1–S6 (Table 3.2) |
 | Structural design | AASHTO Guide for Design of Pavement Structures (1993), Part II ch. 3: flexible pavement equation, reliability (Table 4.1 ZR), layered design (Figure 3.2), layer coefficients (Figures 2.5–2.7), drainage coefficients (Table 2.4), minimum thicknesses (3.6.2) |
 | Resilient modulus | MR = 1500 × CBR psi (Heukelom & Klomp, as AASHTO 1993) or 2555 × CBR^0.64 psi (NCHRP 1-37A) |
+| Road classes and widths | MRH Standard Details (1991) MRH/SD/3 and SD/4: classes A–F by average daily traffic; structural layers to the edge of construction; prime 0.15 m beyond the surfacing |
+| Subgrade moisture | Ghana Road Design Guide (2023) cl. 13.9.2: subgrade about 1.2 m above the water table, otherwise design on soaked conditions |
 | Uniform sections | AASHTO 1993 Appendix J cumulative difference method, applied to the DCP band used for the design CBR |
 
 The default layer coefficients and moduli are typical values: replace them with values for the materials used. The

@@ -15,6 +15,9 @@
   /* ---------- traffic ---------- */
   const TRAFFIC_CLASSES = [['T1', 0, 0.3], ['T2', 0.3, 0.7], ['T3', 0.7, 1.5], ['T4', 1.5, 3.0], ['T5', 3.0, 6.0], ['T6', 6.0, 10], ['T7', 10, 17], ['T8', 17, 30]];
   const SUBGRADE_CLASSES = [['S1', 0, 3, '2'], ['S2', 3, 5, '3–4'], ['S3', 5, 8, '5–7'], ['S4', 8, 15, '8–14'], ['S5', 15, 30, '15–29'], ['S6', 30, Infinity, '30+']];
+  /* road classes by average daily traffic, MRH Standard Details (1991) drawing MRH/SD/4 */
+  const ROAD_CLASSES = [['A', 5000, 15000], ['B', 1000, 5000], ['C', 400, 1000], ['D', 100, 400], ['E', 20, 100], ['F', 0, 20]];
+  const roadClass = (adt) => (adt === null ? null : adt > 15000 ? 'above A' : ROAD_CLASSES.find((c) => adt >= c[1]) [0]);
   const trafficClass = (msa) => (msa === null ? null : msa > 30 ? 'above T8' : (TRAFFIC_CLASSES.find((c) => msa < c[2] + 1e-12) || TRAFFIC_CLASSES[7])[0]);
   const subgradeClass = (cbr) => (cbr === null ? null : cbr < 2 ? 'below S1' : SUBGRADE_CLASSES.find((c) => cbr < c[2])[0]);
   /* equivalence factor of one vehicle from its axle loads (tonnes) */
@@ -45,7 +48,8 @@
     if (!valid.length) return { ok: false, rows, warnings: ['Enter the traffic counts and the equivalence factors (or an axle load survey).'] };
     rows.filter((x) => x.aadt !== null && x.ef === null).forEach((x) => w.push(`${x.name}: no equivalence factor; the class is left out.`));
     const total = valid.reduce((s, x) => s + x.cum, 0), heavy = rows.filter((x) => x.ef !== null && x.ef >= 0.1 && x.aadt !== null).reduce((s, x) => s + x.open, 0);
-    return { ok: true, rows, total, msa: total / 1e6, cls: trafficClass(total / 1e6), heavy, N, D, L, survey: sv, warnings: w };
+    const adt = rows.filter((x) => x.aadt !== null).reduce((s, x) => s + x.aadt, 0);
+    return { ok: true, rows, total, msa: total / 1e6, cls: trafficClass(total / 1e6), heavy, adt, roadClass: roadClass(adt), N, D, L, survey: sv, warnings: w };
   }
 
   /* ---------- AASHTO 1993 ---------- */
@@ -135,6 +139,8 @@
     const sd = out.find((x) => x.type === 'sd');
     if (sd && !mins.sdAllowed) w.push(`A surface dressing is used for ${(W18 / 1e6).toFixed(2)} msa. AASHTO 1993 calls for asphalt concrete above 50,000 ESA; tropical manuals (ORN 31, GHA) allow surface dressings on granular bases for lighter traffic classes: confirm with the governing manual.`);
     if (cbr !== null && MRin === null && inp.mrMethod !== 'mepdg' && cbr > 10) w.push(`MR = 1500 × CBR is intended for fine-grained soils with CBR up to about 10; with CBR ${cbr} it may overestimate MR.`);
+    const wt = num(inp.wt);
+    if (wt !== null && wt < 1.2) w.push(`Water table ${wt} m below formation level. The Ghana Road Design Guide (2023) cl. 13.9.2 suggests raising the subgrade about 1.2 m above the water table; where this is not possible, design on the soaked CBR and consider subsoil drains or a stabilised subbase or base.`);
     if (cbr !== null && cbr < 3) w.push(`Design CBR ${cbr}%: below 3%, treat or replace the subgrade (or add a capping layer) before the pavement is built.`);
     return { ok: true, W18, cbr, MR, MRmpa: MR * PSI_MPA, ZR, R: Rel, S0, p0, pt, dPSI, SN, SNp, adequate: ok, layers: out, mins, cls: { T: trafficClass(W18 / 1e6), S: subgradeClass(cbr) }, warnings: w };
   }
@@ -154,12 +160,12 @@
         survey: [[3, '5.0, 8.6'], [3, '4.2, 7.1'], [4, '4.6, 10.4'], [4, '3.1, 4.9'], [4, '5.2, 11.8'], [4, '2.9, 3.8'], [5, '6.0, 9.6, 9.4'], [5, '4.4, 4.1, 4.0'], [5, '6.4, 10.8, 10.6'], [6, '6.1, 9.2, 8.8, 8.9'], [6, '5.8, 10.2, 9.6, 9.7, 9.4'], [6, '5.0, 4.6, 4.2, 4.4']]
           .map(([cls, axles]) => ({ cls: String(cls), axles })) },
       design: { method: 'minsurf', cbrSource: 'dcp', cbr: '', rc: '95', band: '', mrMethod: 'aashto', MR: '', R: '90', S0: '0.45', p0: '4.2', pt: '2.0', W18: '',
-        cw: '7.3', sh: '1.5', len: '5.6',
-        layers: [{ type: 'ac', a: '', m: '', E: '', D: '', width: '7.3' }, { type: 'g80', a: '', m: '1.0', E: '', D: '', width: '10.3' }, { type: 'g60', a: '', m: '1.0', E: '', D: '', width: '10.9' }] },
+        cw: '7.3', sh: '2.5', len: '5.6', wt: '',
+        layers: [{ type: 'ac', a: '', m: '', E: '', D: '', width: '7.3' }, { type: 'g80', a: '', m: '1.0', E: '', D: '', width: '12.3' }, { type: 'g60', a: '', m: '1.0', E: '', D: '', width: '12.3' }] },
     };
   }
 
-  const api = { PSI_MPA, TRAFFIC_CLASSES, SUBGRADE_CLASSES, trafficClass, subgradeClass, axleEsa, parseAxles, surveyFactors, growthSum, cumulativeEsa,
+  const api = { ROAD_CLASSES, roadClass, PSI_MPA, TRAFFIC_CLASSES, SUBGRADE_CLASSES, trafficClass, subgradeClass, axleEsa, parseAxles, surveyFactors, growthSum, cumulativeEsa,
     METHODS: { layered: 'AASHTO layered design (each layer sized on SN over the layer below)', minsurf: 'Minimum surfacing; granular layers make up the structural number' }, RELIABILITY, log10W18, solveSN, mrFromCbr, baseModulus, subbaseModulus, minThickness, LAYER_TYPES, layerE, design, quantities, example };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GeoPave = api;

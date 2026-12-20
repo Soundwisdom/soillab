@@ -26,6 +26,8 @@ near(P.axleEsa([8.16]), 1, 1e-12, 'standard axle'); near(P.axleEsa(['10', '5']),
   near(t.rows[0].ef, 1.5, 1e-12, 'mean survey EF'); near(t.total, 365 * 1.5, 1e-9, 'survey traffic');
 }
 // Classes
+assert.strictEqual(P.roadClass(1100), 'B'); assert.strictEqual(P.roadClass(400), 'C'); assert.strictEqual(P.roadClass(10), 'F'); assert.strictEqual(P.roadClass(20000), 'above A');
+assert.ok(P.design({ W18: '1e6', cbr: '8', wt: '0.8', layers: [{ type: 'ac' }, { type: 'g80' }] }).warnings.some((w) => /13\.9\.2/.test(w)));
 assert.strictEqual(P.trafficClass(0.2), 'T1'); assert.strictEqual(P.trafficClass(1.5), 'T3'); assert.strictEqual(P.trafficClass(12), 'T7');
 assert.strictEqual(P.subgradeClass(2), 'S1'); assert.strictEqual(P.subgradeClass(4), 'S2'); assert.strictEqual(P.subgradeClass(15), 'S5'); assert.strictEqual(P.subgradeClass(35), 'S6');
 
@@ -50,6 +52,6 @@ assert.strictEqual(P.subgradeClass(2), 'S1'); assert.strictEqual(P.subgradeClass
   const ex = P.example(), t = P.cumulativeEsa(ex.traffic); assert.ok(t.ok); assert.ok(t.msa > 0.3 && t.msa < 6, 'example msa ' + t.msa);
   const d = P.design({ ...ex.design, W18: t.total, cbr: '8' }); assert.ok(d.ok && d.adequate, d.warnings.join());
   const q = P.quantities(d.layers.map((L, k) => ({ ...L, width: ex.design.layers[k].width })), '1');
-  near(q[1].vol, 10.3 * d.layers[1].D / 1000 * 1000, 1e-9, 'base volume per km'); near(q[0].tonnes, q[0].vol * 2.35, 1e-9, 'AC tonnes');
+  near(q[1].vol, 12.3 * d.layers[1].D / 1000 * 1000, 1e-9, 'base volume per km'); near(q[0].tonnes, q[0].vol * 2.35, 1e-9, 'AC tonnes');
 }
 console.log('PAVEMENT TESTS PASSED');

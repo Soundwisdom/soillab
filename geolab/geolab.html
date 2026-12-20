@@ -2257,6 +2257,9 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
   /* ---------- traffic ---------- */
   const TRAFFIC_CLASSES = [['T1', 0, 0.3], ['T2', 0.3, 0.7], ['T3', 0.7, 1.5], ['T4', 1.5, 3.0], ['T5', 3.0, 6.0], ['T6', 6.0, 10], ['T7', 10, 17], ['T8', 17, 30]];
   const SUBGRADE_CLASSES = [['S1', 0, 3, '2'], ['S2', 3, 5, '3–4'], ['S3', 5, 8, '5–7'], ['S4', 8, 15, '8–14'], ['S5', 15, 30, '15–29'], ['S6', 30, Infinity, '30+']];
+  /* road classes by average daily traffic, MRH Standard Details (1991) drawing MRH/SD/4 */
+  const ROAD_CLASSES = [['A', 5000, 15000], ['B', 1000, 5000], ['C', 400, 1000], ['D', 100, 400], ['E', 20, 100], ['F', 0, 20]];
+  const roadClass = (adt) => (adt === null ? null : adt > 15000 ? 'above A' : ROAD_CLASSES.find((c) => adt >= c[1]) [0]);
   const trafficClass = (msa) => (msa === null ? null : msa > 30 ? 'above T8' : (TRAFFIC_CLASSES.find((c) => msa < c[2] + 1e-12) || TRAFFIC_CLASSES[7])[0]);
   const subgradeClass = (cbr) => (cbr === null ? null : cbr < 2 ? 'below S1' : SUBGRADE_CLASSES.find((c) => cbr < c[2])[0]);
   /* equivalence factor of one vehicle from its axle loads (tonnes) */
@@ -2287,7 +2290,8 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
     if (!valid.length) return { ok: false, rows, warnings: ['Enter the traffic counts and the equivalence factors (or an axle load survey).'] };
     rows.filter((x) => x.aadt !== null && x.ef === null).forEach((x) => w.push(`${x.name}: no equivalence factor; the class is left out.`));
     const total = valid.reduce((s, x) => s + x.cum, 0), heavy = rows.filter((x) => x.ef !== null && x.ef >= 0.1 && x.aadt !== null).reduce((s, x) => s + x.open, 0);
-    return { ok: true, rows, total, msa: total / 1e6, cls: trafficClass(total / 1e6), heavy, N, D, L, survey: sv, warnings: w };
+    const adt = rows.filter((x) => x.aadt !== null).reduce((s, x) => s + x.aadt, 0);
+    return { ok: true, rows, total, msa: total / 1e6, cls: trafficClass(total / 1e6), heavy, adt, roadClass: roadClass(adt), N, D, L, survey: sv, warnings: w };
   }
 
   /* ---------- AASHTO 1993 ---------- */
@@ -2377,6 +2381,8 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
     const sd = out.find((x) => x.type === 'sd');
     if (sd && !mins.sdAllowed) w.push(`A surface dressing is used for ${(W18 / 1e6).toFixed(2)} msa. AASHTO 1993 calls for asphalt concrete above 50,000 ESA; tropical manuals (ORN 31, GHA) allow surface dressings on granular bases for lighter traffic classes: confirm with the governing manual.`);
     if (cbr !== null && MRin === null && inp.mrMethod !== 'mepdg' && cbr > 10) w.push(`MR = 1500 × CBR is intended for fine-grained soils with CBR up to about 10; with CBR ${cbr} it may overestimate MR.`);
+    const wt = num(inp.wt);
+    if (wt !== null && wt < 1.2) w.push(`Water table ${wt} m below formation level. The Ghana Road Design Guide (2023) cl. 13.9.2 suggests raising the subgrade about 1.2 m above the water table; where this is not possible, design on the soaked CBR and consider subsoil drains or a stabilised subbase or base.`);
     if (cbr !== null && cbr < 3) w.push(`Design CBR ${cbr}%: below 3%, treat or replace the subgrade (or add a capping layer) before the pavement is built.`);
     return { ok: true, W18, cbr, MR, MRmpa: MR * PSI_MPA, ZR, R: Rel, S0, p0, pt, dPSI, SN, SNp, adequate: ok, layers: out, mins, cls: { T: trafficClass(W18 / 1e6), S: subgradeClass(cbr) }, warnings: w };
   }
@@ -2396,12 +2402,12 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
         survey: [[3, '5.0, 8.6'], [3, '4.2, 7.1'], [4, '4.6, 10.4'], [4, '3.1, 4.9'], [4, '5.2, 11.8'], [4, '2.9, 3.8'], [5, '6.0, 9.6, 9.4'], [5, '4.4, 4.1, 4.0'], [5, '6.4, 10.8, 10.6'], [6, '6.1, 9.2, 8.8, 8.9'], [6, '5.8, 10.2, 9.6, 9.7, 9.4'], [6, '5.0, 4.6, 4.2, 4.4']]
           .map(([cls, axles]) => ({ cls: String(cls), axles })) },
       design: { method: 'minsurf', cbrSource: 'dcp', cbr: '', rc: '95', band: '', mrMethod: 'aashto', MR: '', R: '90', S0: '0.45', p0: '4.2', pt: '2.0', W18: '',
-        cw: '7.3', sh: '1.5', len: '5.6',
-        layers: [{ type: 'ac', a: '', m: '', E: '', D: '', width: '7.3' }, { type: 'g80', a: '', m: '1.0', E: '', D: '', width: '10.3' }, { type: 'g60', a: '', m: '1.0', E: '', D: '', width: '10.9' }] },
+        cw: '7.3', sh: '2.5', len: '5.6', wt: '',
+        layers: [{ type: 'ac', a: '', m: '', E: '', D: '', width: '7.3' }, { type: 'g80', a: '', m: '1.0', E: '', D: '', width: '12.3' }, { type: 'g60', a: '', m: '1.0', E: '', D: '', width: '12.3' }] },
     };
   }
 
-  const api = { PSI_MPA, TRAFFIC_CLASSES, SUBGRADE_CLASSES, trafficClass, subgradeClass, axleEsa, parseAxles, surveyFactors, growthSum, cumulativeEsa,
+  const api = { ROAD_CLASSES, roadClass, PSI_MPA, TRAFFIC_CLASSES, SUBGRADE_CLASSES, trafficClass, subgradeClass, axleEsa, parseAxles, surveyFactors, growthSum, cumulativeEsa,
     METHODS: { layered: 'AASHTO layered design (each layer sized on SN over the layer below)', minsurf: 'Minimum surfacing; granular layers make up the structural number' }, RELIABILITY, log10W18, solveSN, mrFromCbr, baseModulus, subbaseModulus, minThickness, LAYER_TYPES, layerE, design, quantities, example };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GeoPave = api;
@@ -4911,8 +4917,8 @@ function blankPave() {
   return { sub: 'traffic',
     traffic: { growth: '5', life: '15', toOpen: '0', dir: '0.5', lane: '1.0', exponent: '4.5', survey: [],
       classes: ['Cars and taxis', 'Pick-ups and light goods', 'Small buses (mini-bus)', 'Large buses', 'Medium goods (2 axles)', 'Heavy goods (3 axles)', 'Articulated (4+ axles)'].map((name) => ({ name, aadt: '', ef: '', growth: '' })) },
-    design: { method: 'layered', cbrSource: 'manual', cbr: '', rc: '95', band: '', mrMethod: 'aashto', MR: '', R: '90', S0: '0.45', p0: '4.2', pt: '2.0', W18: '', cw: '7.3', sh: '1.5', len: '1',
-      layers: [{ type: 'ac', a: '', m: '', E: '', D: '', width: '7.3', lift: '', mat: '' }, { type: 'g80', a: '', m: '1.0', E: '', D: '', width: '10.3', lift: '', mat: '' }, { type: 'g60', a: '', m: '1.0', E: '', D: '', width: '10.3', lift: '', mat: '' }] } };
+    design: { method: 'layered', cbrSource: 'manual', cbr: '', rc: '95', band: '', mrMethod: 'aashto', MR: '', R: '90', S0: '0.45', p0: '4.2', pt: '2.0', W18: '', cw: '7.3', sh: '2.5', len: '1', wt: '',
+      layers: [{ type: 'ac', a: '', m: '', E: '', D: '', width: '7.3', lift: '', mat: '' }, { type: 'g80', a: '', m: '1.0', E: '', D: '', width: '12.3', lift: '', mat: '' }, { type: 'g60', a: '', m: '1.0', E: '', D: '', width: '12.3', lift: '', mat: '' }] } };
 }
 function normalisePave(o) {
   const b = blankPave();
@@ -4970,7 +4976,7 @@ function esaBars(t, small) {
 }
 function trafficOut() {
   const t = R.paveT; if (!t.ok) return notes(t.warnings);
-  return `<div class="results">${tile('Cumulative ESA', msa(t.msa), 'msa', `${t.N} years, one lane`, true)}${tile('Traffic class', t.cls, '', 'ORN 31 Table 3.1')}${tile('Heavy vehicles at opening', f(t.heavy, 0), 'per day', 'both directions, EF ≥ 0.1')}</div>${esaBars(t)}${notes(t.warnings)}`;
+  return `<div class="results">${tile('Cumulative ESA', msa(t.msa), 'msa', `${t.N} years, one lane`, true)}${tile('Traffic class', t.cls, '', 'ORN 31 Table 3.1')}${tile('Heavy vehicles at opening', f(t.heavy, 0), 'per day', 'both directions, EF ≥ 0.1')}${tile('Road class', t.roadClass || '—', '', `ADT ${f(t.adt, 0)} (MRH/SD/4)`)}</div>${esaBars(t)}${notes(t.warnings)}`;
 }
 function renderTraffic() {
   const T = S.pave.traffic, P = 'pave.traffic', t = R.paveT;
@@ -5037,7 +5043,7 @@ function quantOut() {
   const d = R.pave; if (!d.ok) return '';
   const D = S.pave.design, q = GP.quantities(d.layers.map((L) => ({ ...L, width: D.layers[L.i].width })), D.len);
   return `<div class="tbl-wrap"><table>${thr(['<Layer', 'Width (m)', 'Thickness (mm)', 'Area (m²)', 'Compacted volume (m³)', 'Mass (t)'])}<tbody>${q.map((x) => `<tr><td style="text-align:left">${esc(x.label.replace(/ \(.*\)$/, ''))}</td><td class="num">${x.width ?? '—'}</td><td class="num">${f(x.D, 0)}</td><td class="num">${x.area === null ? '—' : kn(x.area)}</td><td class="num">${x.vol === null || x.type === 'sd' ? '—' : kn(x.vol)}</td><td class="num">${x.tonnes === null ? '—' : kn(x.tonnes)}</td></tr>`).join('')}</tbody></table></div>
-    <p class="sub">For ${esc(D.len || '1')} km. Compacted quantities; add for wastage, bulking and haul. Surface dressing quantities are on the Surface dressing tab.</p>`;
+    <p class="sub">For ${esc(D.len || '1')} km. Compacted quantities; add for wastage, bulking and haul. Surface dressing quantities are on the Surface dressing tab. MRH/SD/4: structural layers extend to the edge of construction; the prime extends 0.15 m beyond the edge of the surfacing.</p>`;
 }
 function sectionsOut() {
   if (!R.paveSec.length) return '';
@@ -5065,7 +5071,7 @@ function renderStructure() {
       <h3 class="lbl" style="margin:16px 0 6px">Subgrade</h3>
       <div class="fields">${sel(`${P}.cbrSource`, PAVE_SOURCES, D.cbrSource, 'Design CBR from', true)}
         ${D.cbrSource === 'dcp' ? sel(`${P}.band`, bands, paveBand(), 'DCP band', true) : D.cbrSource === 'lab' ? field('Relative compaction', `${P}.rc`, { num: 1, unit: '% MDD' }) : field('Design CBR', `${P}.cbr`, { num: 1, unit: '%' })}
-        ${sel(`${P}.mrMethod`, { aashto: 'MR = 1500 × CBR (AASHTO 1993)', mepdg: 'MR = 2555 × CBR^0.64 (NCHRP 1-37A)' }, D.mrMethod, 'Resilient modulus', true)}${field('Or enter MR', `${P}.MR`, { num: 1, unit: 'MPa' })}</div>
+        ${sel(`${P}.mrMethod`, { aashto: 'MR = 1500 × CBR (AASHTO 1993)', mepdg: 'MR = 2555 × CBR^0.64 (NCHRP 1-37A)' }, D.mrMethod, 'Resilient modulus', true)}${field('Or enter MR', `${P}.MR`, { num: 1, unit: 'MPa' })}${field('Water table below formation', `${P}.wt`, { num: 1, unit: 'm', ph: 'if known' })}</div>
       <p class="sub" id="pvCbr">${esc(c.note)}${c.cbr !== null ? `: <b>${f(c.cbr, 1)}%</b>` : ''}</p></div>
     <div class="sheet"><h2>Layers (top down)</h2><div class="tbl-wrap"><table>${thr(['<Material', ` ${gk('a')}`, ` ${gk('m')} (drainage)`, 'E (MPa)', 'Thickness (mm)', 'Width (m)', 'Compacted lift (mm)', '<Tested as', ''])}<tbody>${rows}</tbody></table></div>
       <p class="sub">a = layer coefficient, m = drainage coefficient (1.0 for good drainage, AASHTO Table 2.4), E = modulus for the layered design (from a for granular layers, AASHTO Figures 2.6 and 2.7). Leave the thickness blank to use the proposed value. "Tested as" shows the current sample against a layer of the specification.</p>
