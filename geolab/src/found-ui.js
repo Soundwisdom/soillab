@@ -46,6 +46,7 @@ function normaliseFound(o) {
   o.fdn = Object.assign(d, o.fdn || {}, { shallow: Object.assign(d.shallow, (o.fdn || {}).shallow || {}), pile: Object.assign(d.pile, (o.fdn || {}).pile || {}) });
   normaliseLab(o);
   normalisePave(o);
+  normaliseMix(o);
 }
 
 /* ---------- computation ---------- */

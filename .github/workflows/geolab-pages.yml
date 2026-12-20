@@ -39,6 +39,7 @@ jobs:
           node test/found.test.js
           node test/lab.test.js
           node test/pave.test.js
+          node test/asphalt.test.js
       - name: Build
         run: node build.js
       - uses: actions/configure-pages@v5

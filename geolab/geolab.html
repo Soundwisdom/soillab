@@ -2564,6 +2564,226 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
   else root.GeoPave = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
+<script>/* GeoLab asphalt mix design (Marshall). No DOM; used by the page and the tests.
+     Specification: GHA Standard Specification for Road and Bridge Works (2007), Section 17: grading envelopes
+               (Table 17.3 asphalt concrete, Table 17.8 dense bitumen macadam), Marshall requirements (Tables 17.5,
+               17.9), minimum VMA (Table 17.6), temperatures (cl. 17.3.5, 17.4.4) and compaction (cl. 17.3.6, Table 2.8).
+     Methods:  AASHTO T 245 (Marshall stability and flow, 2 × 75 blows, stability correlation ratios), T 166 (bulk
+               specific gravity Gmb), T 209 (maximum specific gravity Gmm), Asphalt Institute MS-2 (volumetrics:
+               Gse, Pba, Pbe, Va, VMA, VFA, dust proportion; optimum binder content at the design air voids, or the
+               average of the binder contents at maximum stability, maximum density and the design air voids). */
+(function (root) {
+  'use strict';
+  const num = (v) => { if (v === '' || v === null || v === undefined) return null; const x = +v; return Number.isFinite(x) ? x : null; };
+  const mean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+
+  /* ---------- specification ---------- */
+  const SIEVES = [50, 37.5, 28, 20, 14, 10, 6.3, 4, 2, 1, 0.425, 0.3, 0.15, 0.075];
+  const R_ = (lo, hi) => [lo, hi];
+  const ENV = (sizes, ranges) => Object.fromEntries(sizes.map((s, k) => [s, ranges[k]]).filter(([, r]) => r));
+  const S173 = [28, 20, 14, 10, 6.3, 4, 2, 1, 0.425, 0.3, 0.15, 0.075], S178 = [50, 37.5, 28, 20, 14, 6.3, 2, 1, 0.3, 0.15, 0.075];
+  const C_WC1 = { stab: [9, 18], flow: [2, 4], va: [3, 5], vfa: [65, 75], vma: true };
+  const C_BC1 = { stab: [8.2, 18], flow: [2, 4], va: [3, 5], vfa: [65, 75], vma: true };
+  const C_WC2 = { stab: [8.2, 18], flow: [3, 5], va: [3, 5], vfa: [70, 80], vma: true };
+  const C_DBM = { stab: [8.2, 18], flow: [2, 4], va: [4, 8], vfa: null, vma: false, retained: 65 };
+  const MIXES = {
+    'I-WC14': { name: 'Asphalt concrete Type I wearing course 0/14', nmps: 14, crit: C_WC1, env: ENV(S173, [null, R_(100, 100), R_(90, 100), R_(70, 90), R_(55, 75), R_(45, 63), R_(33, 48), R_(23, 38), R_(14, 25), R_(12, 22), R_(8, 16), R_(5, 10)]) },
+    'I-WC10': { name: 'Asphalt concrete Type I wearing course 0/10', nmps: 10, crit: C_WC1, env: ENV(S173, [null, null, R_(100, 100), R_(90, 100), R_(60, 82), R_(47, 67), R_(33, 50), R_(23, 38), R_(14, 25), R_(12, 22), R_(8, 16), R_(5, 10)]) },
+    'I-WC6': { name: 'Asphalt concrete Type I wearing course 0/6', nmps: 6.3, crit: C_WC1, env: ENV(S173, [null, null, null, R_(100, 100), R_(90, 100), R_(75, 95), R_(50, 70), R_(33, 50), R_(20, 33), R_(16, 28), R_(10, 20), R_(6, 12)]) },
+    'I-BC20': { name: 'Asphalt concrete Type I binder course 0/20', nmps: 20, crit: C_BC1, env: ENV(S173, [R_(100, 100), R_(90, 100), R_(75, 95), R_(60, 82), R_(47, 68), R_(37, 57), R_(25, 43), R_(18, 32), R_(11, 22), R_(9, 17), R_(5, 12), R_(3, 7)]) },
+    'I-BC14': { name: 'Asphalt concrete Type I binder course 0/14', nmps: 14, crit: C_BC1, env: ENV(S173, [null, R_(100, 100), R_(90, 100), R_(70, 90), R_(52, 75), R_(40, 60), R_(30, 45), R_(20, 35), R_(12, 24), R_(10, 20), R_(6, 14), R_(4, 8)]) },
+    'I-BC10': { name: 'Asphalt concrete Type I binder course 0/10', nmps: 10, crit: C_BC1, env: ENV(S173, [null, null, R_(100, 100), R_(90, 100), R_(60, 82), R_(45, 65), R_(30, 47), R_(20, 35), R_(12, 24), R_(10, 20), R_(6, 14), R_(4, 8)]) },
+    'II-WC14': { name: 'Asphalt concrete Type II wearing course 0/14', nmps: 14, crit: C_WC2, env: ENV(S173, [null, R_(100, 100), R_(90, 100), R_(70, 95), R_(55, 85), R_(46, 75), R_(35, 60), R_(25, 45), R_(14, 32), R_(11, 27), R_(6, 17), R_(3, 8)]) },
+    'II-WC10': { name: 'Asphalt concrete Type II wearing course 0/10', nmps: 10, crit: C_WC2, env: ENV(S173, [null, null, R_(100, 100), R_(90, 100), R_(62, 90), R_(50, 80), R_(35, 65), R_(25, 50), R_(14, 33), R_(11, 27), R_(6, 17), R_(3, 8)]) },
+    'DBM40': { name: 'Dense bitumen macadam base 0/40', nmps: 40, crit: C_DBM, dbm: true, minLayer: 100, env: ENV(S178, [R_(100, 100), R_(90, 100), R_(75, 95), R_(60, 90), R_(50, 75), R_(30, 55), R_(18, 38), R_(12, 30), R_(6, 20), R_(4, 15), R_(2, 8)]) },
+    'DBM30': { name: 'Dense bitumen macadam base 0/30', nmps: 28, crit: C_DBM, dbm: true, minLayer: 70, env: ENV(S178, [null, R_(100, 100), R_(90, 100), R_(65, 95), R_(55, 80), R_(35, 60), R_(20, 40), R_(15, 30), R_(8, 20), R_(5, 15), R_(3, 8)]) },
+  };
+  /* Table 17.6: minimum VMA by nominal maximum particle size (mm) and design air voids 3, 4, 5% */
+  const VMA_T = [[1.18, 21.5, 22.5, 23.5], [2.36, 19.0, 20.0, 21.0], [4.75, 16.0, 17.0, 18.0], [9.5, 14.0, 15.0, 16.0], [12.5, 13.0, 14.0, 15.0], [19.0, 12.0, 13.0, 14.0], [25.0, 11.0, 12.0, 13.0], [37.5, 10.0, 11.0, 12.0], [50, 9.5, 10.5, 11.5], [63, 9.0, 10.0, 11.0]];
+  function vmaMin(nmps, va) {
+    const d = num(nmps), v = Math.min(5, Math.max(3, num(va) ?? 4)); if (d === null) return null;
+    const at = (row) => { const k = v <= 4 ? 1 : 2, t = v <= 4 ? v - 3 : v - 4; return row[k] + t * (row[k + 1] - row[k]); };
+    if (d <= VMA_T[0][0]) return at(VMA_T[0]);
+    if (d >= VMA_T[VMA_T.length - 1][0]) return at(VMA_T[VMA_T.length - 1]);
+    const j = VMA_T.findIndex((r) => r[0] >= d), a = VMA_T[j - 1], b = VMA_T[j], t = (d - a[0]) / (b[0] - a[0]);
+    return at(a) + t * (at(b) - at(a));
+  }
+  /* AASHTO T 245 / ASTM D6927 stability correlation ratios by specimen volume (cm³) */
+  const CORR = [[200, 213, 5.56], [214, 225, 5.00], [226, 237, 4.55], [238, 250, 4.17], [251, 264, 3.85], [265, 276, 3.57], [277, 289, 3.33], [290, 301, 3.03], [302, 316, 2.78], [317, 328, 2.50], [329, 340, 2.27], [341, 353, 2.08], [354, 367, 1.92], [368, 379, 1.79], [380, 392, 1.67], [393, 405, 1.56], [406, 420, 1.47], [421, 431, 1.39], [432, 443, 1.32], [444, 456, 1.25], [457, 470, 1.19], [471, 482, 1.14], [483, 495, 1.09], [496, 508, 1.04], [509, 522, 1.00], [523, 535, 0.96], [536, 546, 0.93], [547, 559, 0.89], [560, 573, 0.86], [574, 585, 0.83], [586, 598, 0.81], [599, 610, 0.78], [611, 625, 0.76]];
+  /* MS-2 Table 7.4: large stone Marshall, 152.4 mm moulds (ASTM D5581), corrected to a 95.2 mm high specimen */
+  const CORR6 = [[1608, 1636, 1.12], [1637, 1665, 1.09], [1666, 1694, 1.06], [1695, 1723, 1.03], [1724, 1752, 1.00], [1753, 1781, 0.97], [1782, 1810, 0.95], [1811, 1839, 0.92], [1840, 1868, 0.90]];
+  const corrRatio = (vol, mould) => { const v = num(vol); if (v === null) return null; const T = String(mould) === '6' ? CORR6 : CORR;
+    const r = T.find((c) => v < c[1] + 1); return r && v >= T[0][0] - 0.5 ? r[2] : null; };
+  /* MS-2 (7th ed.) Table 7.2 Marshall criteria by traffic (20-year ESAL < 10^4, 10^4–10^6, > 10^6); flow in mm (0.25 mm units × 0.25) */
+  const MS2 = {
+    ms2L: { name: 'MS-2 Table 7.2, light traffic (35 blows)', blows: 35, stab: [3.336, Infinity], flow: [2.0, 4.5], va: [3, 5], vfa: [70, 80], vma: true },
+    ms2M: { name: 'MS-2 Table 7.2, medium traffic (50 blows)', blows: 50, stab: [5.338, Infinity], flow: [2.0, 4.0], va: [3, 5], vfa: [65, 78], vma: true },
+    ms2H: { name: 'MS-2 Table 7.2, heavy traffic (75 blows)', blows: 75, stab: [8.006, Infinity], flow: [2.0, 3.5], va: [3, 5], vfa: [65, 75], vma: true } };
+
+  /* ---------- aggregate blend ---------- */
+  /* stockpiles: [{ name, pct (proportion %), gsb, gsa, pass: { sieve: % passing } }] */
+  function blend(piles) {
+    const P = (piles || []).map((p) => ({ ...p, pct: num(p.pct) })).filter((p) => p.pct !== null && p.pct > 0);
+    const tot = P.reduce((s, p) => s + p.pct, 0);
+    if (!P.length) return { ok: false, warnings: ['Enter the stockpile proportions.'] };
+    const pass = {};
+    SIEVES.forEach((s) => { const v = P.map((p) => ({ w: p.pct, x: num((p.pass || {})[s]) }));
+      // a sieve above the top of a stockpile's grading passes 100%
+      const xs = v.map((q, k) => (q.x !== null ? q.x : SIEVES.filter((z) => z > s).some((z) => num((P[k].pass || {})[z]) !== null) ? null : (SIEVES.some((z) => z < s && num((P[k].pass || {})[z]) !== null) ? 100 : null)));
+      if (xs.every((x) => x !== null)) pass[s] = v.reduce((a, q, k) => a + q.w * xs[k], 0) / tot; });
+    const harm = (key) => (P.every((p) => num(p[key]) > 0) ? tot / P.reduce((s, p) => s + p.pct / num(p[key]), 0) : null);
+    const w = [], act = P.filter((p) => p.active === true || p.active === 'true').reduce((s, p) => s + p.pct, 0);
+    if (act > 1 + 1e-9) w.push(`Active filler ${act.toFixed(1)}% of the aggregate: GHA cl. 17.3.2(c) allows at most 1% in asphalt concrete unless the Special Specification says otherwise.`);
+    if (Math.abs(tot - 100) > 0.05) w.push(`The proportions add up to ${tot.toFixed(1)}%, not 100%; the blend is worked out on their ratio.`);
+    return { ok: true, pass, gsb: harm('gsb'), gsa: harm('gsa'), total: tot, warnings: w };
+  }
+  /* nominal maximum particle size (Table 17.6 note 1): one sieve larger than the first sieve to retain more than 10% */
+  function nmpsOf(pass) {
+    const s = SIEVES.filter((z) => pass[z] !== undefined).sort((a, b) => b - a);
+    const k = s.findIndex((z) => pass[z] < 90 - 1e-9); return k > 0 ? s[k - 1] : k === 0 ? s[0] : null;
+  }
+  function envCheck(pass, env) {
+    const rows = Object.entries(env).map(([s, [lo, hi]]) => { const v = pass[s]; return { size: +s, lo, hi, v: v ?? null, ok: v === undefined ? null : v >= lo - 0.05 && v <= hi + 0.05 }; }).sort((a, b) => b.size - a.size);
+    const bad = rows.filter((r) => r.ok === false), missing = rows.filter((r) => r.ok === null);
+    return { rows, ok: !bad.length && !missing.length, bad, missing };
+  }
+  /* proportions (%, step) that bring the blend closest to the middle of the envelope */
+  function autoBlend(piles, env, step) {
+    const fixed = piles.map((p) => (p.active === true || p.active === 'true' ? Math.min(num(p.pct) ?? 1, 1) : null)), free = 100 - fixed.reduce((s2, x) => s2 + (x || 0), 0);
+    const n = piles.length; if (n < 2 || n > 6) return null;
+    const st = step || (n <= 4 ? 1 : n === 5 ? 2 : 5), sizes = Object.keys(env).map(Number);
+    const g = piles.map((p) => sizes.map((s) => { const x = num((p.pass || {})[s]); return x === null ? (SIEVES.some((z) => z < s && num((p.pass || {})[z]) !== null) ? 100 : 0) : x; }));
+    const mid = sizes.map((s) => (env[s][0] + env[s][1]) / 2), lo = sizes.map((s) => env[s][0]), hi = sizes.map((s) => env[s][1]);
+    let best = null; const cur = new Array(n).fill(0);
+    const score = () => { let e = 0; for (let j = 0; j < sizes.length; j++) { let v = 0; for (let k = 0; k < n; k++) v += cur[k] * g[k][j]; v /= 100;
+      const d = v - mid[j], out = v < lo[j] ? lo[j] - v : v > hi[j] ? v - hi[j] : 0; e += d * d + 100 * out * out; } return e; };
+    const idx = piles.map((_, k) => k).filter((k) => fixed[k] === null); fixed.forEach((x, k) => { if (x !== null) cur[k] = x; });
+    if (!idx.length) return null;
+    const rec = (j, left) => { const k = idx[j];
+      if (j === idx.length - 1) { cur[k] = left; const e = score(); if (!best || e < best.e) best = { e, pct: cur.slice() }; return; }
+      for (let x = 0; x <= left + 1e-9; x += st) { cur[k] = x; rec(j + 1, +(left - x).toFixed(6)); }
+    };
+    rec(0, +free.toFixed(6));
+    return best ? best.pct.map((x) => +x.toFixed(1)) : null;
+  }
+
+  /* ---------- Marshall specimens ---------- */
+  /* specimen { A (g in air), C (g in water), B (g SSD), h (mm), stab (kN or dial), flow (mm) }, ring factor kN/division */
+  function specimen(x, ring, mould) {
+    const A = num(x.A), B = num(x.B), C = num(x.C), h = num(x.h), raw = num(x.stab), flow = num(x.flow);
+    if (A === null || B === null || C === null || !(B > C)) return { ok: false };
+    const vol = B - C, gmb = A / vol, abs = (100 * (B - A)) / vol, ratio = corrRatio(vol, mould);
+    const measured = raw === null ? null : raw * (num(ring) ?? 1);
+    return { ok: true, A, B, C, h, vol, gmb, abs, ratio, measured, stab: measured === null ? null : measured * (ratio ?? 1), flow };
+  }
+  /* least-squares polynomial of degree d through points [[x, y]] */
+  function polyfit(pts, d) {
+    const n = d + 1, M = Array.from({ length: n }, () => new Array(n + 1).fill(0));
+    pts.forEach(([x, y]) => { for (let i = 0; i < n; i++) { for (let j = 0; j < n; j++) M[i][j] += x ** (i + j); M[i][n] += y * x ** i; } });
+    for (let i = 0; i < n; i++) { let p = i; for (let r = i + 1; r < n; r++) if (Math.abs(M[r][i]) > Math.abs(M[p][i])) p = r; [M[i], M[p]] = [M[p], M[i]];
+      if (Math.abs(M[i][i]) < 1e-12) return null; for (let r = 0; r < n; r++) if (r !== i) { const fct = M[r][i] / M[i][i]; for (let c = i; c <= n; c++) M[r][c] -= fct * M[i][c]; } }
+    const c = M.map((row, i) => row[n] / row[i]);
+    return (x) => c.reduce((s, ci, i) => s + ci * x ** i, 0);
+  }
+  const fitOf = (pts) => (pts.length >= 3 ? polyfit(pts, 2) : pts.length === 2 ? polyfit(pts, 1) : null);
+  /* binder content where the fitted curve fn equals target, within [a, b] */
+  function solveFor(fn, target, a, b) {
+    const n = 400; let px = a, pv = fn(a) - target;
+    for (let i = 1; i <= n; i++) { const x = a + ((b - a) * i) / n, v = fn(x) - target; if (pv === 0) return px; if (pv * v <= 0) { let lo = px, hi = x; for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if ((fn(lo) - target) * (fn(m) - target) <= 0) hi = m; else lo = m; } return (lo + hi) / 2; } px = x; pv = v; }
+    return null;
+  }
+  const argMax = (fn, a, b) => { let bx = a, bv = -Infinity; for (let i = 0; i <= 400; i++) { const x = a + ((b - a) * i) / 400, v = fn(x); if (v > bv) { bv = v; bx = x; } } return bx; };
+
+  /* inp: { mix, piles, gb, sets: [{ pb, gmm, specimens: [] }], ring, vaDesign, method ('va' | 'avg'), nmps (override), gse (override), soaked: { unsoaked, soaked } } */
+  function design(inp) {
+    const M = MIXES[inp.mix] || MIXES['I-WC14'], w = [], gb = num(inp.gb) ?? 1.03, ring = num(inp.ring) ?? 1;
+    const bl = blend(inp.piles);
+    if (!bl.ok) return { ok: false, mix: M, warnings: bl.warnings };
+    w.push(...bl.warnings);
+    const env = envCheck(bl.pass, M.env), nmps = num(inp.nmps) ?? nmpsOf(bl.pass) ?? M.nmps;
+    if (env.bad.length) w.push(`Combined grading outside the ${M.name} envelope (GHA Table ${M.dbm ? '17.8' : '17.3'}) on the ${env.bad.map((r) => `${r.size} mm`).join(', ')} sieve${env.bad.length > 1 ? 's' : ''}: adjust the proportions.`);
+    const gsb = bl.gsb, gsa = bl.gsa;
+    if (!gsb) return { ok: false, mix: M, blend: bl, env, warnings: [...w, 'Enter the bulk specific gravity (Gsb) of each stockpile.'] };
+    const sets = (inp.sets || []).map((s, i) => {
+      const pb = num(s.pb), sp = (s.specimens || []).map((x) => specimen(x, ring, inp.mould)), ok = sp.filter((x) => x.ok);
+      return { i, pb, gmmIn: num(s.gmm), sp, n: ok.length, gmb: mean(ok.map((x) => x.gmb)), stab: mean(ok.filter((x) => x.stab !== null).map((x) => x.stab)), flow: mean(ok.filter((x) => x.flow !== null).map((x) => x.flow)), absMax: ok.length ? Math.max(...ok.map((x) => x.abs)) : null };
+    }).filter((s) => s.pb !== null && s.n > 0);
+    if (sets.length < 3) return { ok: false, mix: M, blend: bl, env, nmps, warnings: [...w, 'Enter at least three binder contents with their specimens (usually five, at 0.5% steps, three specimens each).'] };
+    sets.sort((a, b) => a.pb - b.pb);
+    // effective specific gravity from the measured Gmm (T 209)
+    const gseList = sets.filter((s) => s.gmmIn).map((s) => (100 - s.pb) / (100 / s.gmmIn - s.pb / gb));
+    let gse = num(inp.gse), gseFrom = 'entered';
+    if (gse === null && gseList.length) { gse = mean(gseList); gseFrom = `T 209 at ${gseList.length} binder content${gseList.length > 1 ? 's' : ''}`; }
+    if (gse === null && gsa) { gse = gsb + 0.8 * (gsa - gsb); gseFrom = 'estimated as Gsb + 0.8 (Gsa − Gsb)'; w.push('Gse is estimated from Gsb and Gsa (MS-2): measure the maximum specific gravity (AASHTO T 209) at one or more binder contents.'); }
+    if (gse === null) return { ok: false, mix: M, blend: bl, env, nmps, warnings: [...w, 'Enter the maximum specific gravity Gmm (AASHTO T 209) for at least one binder content, or the apparent specific gravity of the stockpiles.'] };
+    if (gse < gsb - 0.005) w.push(`Gse ${gse.toFixed(3)} is below the combined Gsb ${gsb.toFixed(3)}: check the specific gravities.`);
+    if (gsa && gse > gsa + 0.005) w.push(`Gse ${gse.toFixed(3)} is above the combined Gsa ${gsa.toFixed(3)}: check the specific gravities.`);
+    const pba = (100 * gb * (gse - gsb)) / (gsb * gse), p075 = bl.pass[0.075] ?? null;
+    const vol = (pb, gmb) => { const gmm = 100 / ((100 - pb) / gse + pb / gb), va = (100 * (gmm - gmb)) / gmm, vma = 100 - (gmb * (100 - pb)) / gsb, vfa = vma > 0 ? (100 * (vma - va)) / vma : null, pbe = pb - (pba * (100 - pb)) / 100;
+      return { gmm, va, vma, vfa, pbe, dp: p075 !== null && pbe > 0 ? p075 / pbe : null }; };
+    sets.forEach((s) => Object.assign(s, vol(s.pb, s.gmb)));
+    sets.filter((s) => s.absMax !== null && s.absMax > 2).forEach((s) => w.push(`Specimens at ${s.pb}% absorb ${s.absMax.toFixed(1)}% water: above 2%, AASHTO T 166 is not valid; use T 275 (paraffin-coated) or T 331.`));
+    sets.filter((s) => s.n < 3).forEach((s) => w.push(`Only ${s.n} specimen${s.n > 1 ? 's' : ''} at ${s.pb}%: AASHTO T 245 uses at least three per binder content.`));
+    // curves (least-squares quadratics through the means)
+    const a = sets[0].pb, b = sets[sets.length - 1].pb;
+    const fit = {}; ['gmb', 'stab', 'flow', 'va', 'vma', 'vfa'].forEach((k) => { fit[k] = fitOf(sets.filter((s) => s[k] !== null && s[k] !== undefined).map((s) => [s.pb, s[k]])); });
+    const vaD = num(inp.vaDesign) ?? (M.dbm ? 6 : 4);
+    const pbVa = fit.va ? solveFor(fit.va, vaD, a, b) : null;
+    const pbStab = fit.stab ? argMax(fit.stab, a, b) : null, pbGmb = fit.gmb ? argMax(fit.gmb, a, b) : null;
+    let opt = null;
+    if (inp.method === 'avg') { if (pbVa !== null && pbStab !== null && pbGmb !== null) opt = (pbVa + pbStab + pbGmb) / 3; }
+    else opt = pbVa;
+    if (pbVa === null) w.push(`The air voids do not reach the design ${vaD}% within the binder contents tested (${a}–${b}%): extend the range.`);
+    const vmaReq = M.crit.vma || MS2[inp.criteria] ? vmaMin(nmps, vaD) : null;
+    // criteria: GHA for the mix type, or MS-2 Table 7.2; large-stone moulds scale stability × 2.25 and flow × 1.5 (MS-2 7.5)
+    let C = MS2[inp.criteria] ? { ...MS2[inp.criteria], retained: M.crit.retained } : { ...M.crit, blows: 75, name: `GHA Table ${M.dbm ? '17.9' : '17.5'}` };
+    if (String(inp.mould) === '6') C = { ...C, stab: [C.stab[0] * 2.25, C.stab[1] * 2.25], flow: [C.flow[0] * 1.5, C.flow[1] * 1.5], blows: Math.round(C.blows * 1.5), name: `${C.name}, 152.4 mm moulds (stability × 2.25, flow × 1.5)` };
+    if (String(inp.mould) !== '6' && nmps > 25) w.push(`Nominal maximum size ${nmps} mm: aggregate over 25 mm calls for 152.4 mm moulds (ASTM D5581, MS-2 section 7.5).`);
+    const at = (pb) => { const r = { pb, gmb: fit.gmb ? fit.gmb(pb) : null, stab: fit.stab ? fit.stab(pb) : null, flow: fit.flow ? fit.flow(pb) : null, va: fit.va ? fit.va(pb) : null, vma: fit.vma ? fit.vma(pb) : null, vfa: fit.vfa ? fit.vfa(pb) : null };
+      const v = r.gmb !== null ? vol(pb, r.gmb) : {}; r.gmm = v.gmm ?? null; r.pbe = v.pbe ?? null; r.dp = v.dp ?? null; return r; };
+    const checks = (r) => { const c = [];
+      const rng = (k, lbl, lim, unit, d) => { if (!lim) return; const v = r[k]; c.push({ k, lbl, v, lim: lim[1] === Infinity ? `≥ ${+lim[0].toFixed(2)}${unit}` : `${+lim[0].toFixed(2)}–${+lim[1].toFixed(2)}${unit}`, ok: v === null ? null : v >= lim[0] - 1e-9 && v <= lim[1] + 1e-9, d }); };
+      rng('stab', 'Marshall stability', C.stab, ' kN', 1); rng('flow', 'Flow', C.flow, ' mm', 1); rng('va', 'Air voids Va', C.va, '%', 1); rng('vfa', 'Voids filled with binder VFB', C.vfa, '%', 0);
+      if (vmaReq !== null) c.push({ k: 'vma', lbl: 'Voids in mineral aggregate VMA', v: r.vma, lim: `≥ ${vmaReq.toFixed(1)}%`, ok: r.vma === null ? null : r.vma >= vmaReq - 1e-9, d: 1 });
+      return c; };
+    const res = opt !== null ? at(opt) : null, chk = res ? checks(res) : [];
+    // binder contents meeting every requirement
+    let range = null; { let lo = null, hi = null; for (let i = 0; i <= 200; i++) { const x = a + ((b - a) * i) / 200, ok = checks(at(x)).every((q) => q.ok !== false); if (ok) { if (lo === null) lo = x; hi = x; } } if (lo !== null) range = [lo, hi]; }
+    const dpLim = nmps !== null && nmps <= 4.75 ? [0.9, 2.0] : [0.6, 1.2];
+    if (res && res.dp !== null && (res.dp < dpLim[0] || res.dp > dpLim[1])) w.push(`Dust proportion P0.075/Pbe ${res.dp.toFixed(2)} at the optimum: MS-2 section 5.10 gives ${dpLim[0]}–${dpLim[1]}${dpLim[0] === 0.6 ? ' (0.8–1.6 for coarse-graded mixes below the primary control sieve)' : ''}.`);
+    // immersion: retained stability
+    let retained = null; const us = num(inp.soaked && inp.soaked.unsoaked), so = num(inp.soaked && inp.soaked.soaked);
+    if (us && so !== null) { retained = (100 * so) / us; if (C.retained && retained < C.retained) w.push(`Retained stability after soaking ${retained.toFixed(0)}% (loss ${(100 - retained).toFixed(0)}%): GHA Table 17.9 allows a loss of at most ${100 - C.retained}%.`);
+      else if (!C.retained && retained < 75) w.push(`Retained stability after soaking ${retained.toFixed(0)}%: below the 75% commonly required for asphalt concrete; consider an active filler (hydrated lime, cl. 17.3.2(c)).`); }
+    const pass = chk.length && chk.every((q) => q.ok === true) && env.ok && (!C.retained || retained === null || retained >= C.retained);
+    if (res) chk.filter((q) => q.ok === false).forEach((q) => w.push(`${q.lbl} ${q.v.toFixed(q.d)}${q.k === 'stab' ? ' kN' : q.k === 'flow' ? ' mm' : '%'} at the optimum binder content: outside ${q.lim} (${q.k === 'vma' ? 'GHA Table 17.6, MS-2 Table 7.3' : C.name}).`));
+    // field compaction targets
+    const targets = res ? { gmb: res.gmb, gmm: res.gmm, pctGmm: 97 - vaD, byGmm: ((97 - vaD) / 100) * res.gmm, byMarshall: 0.97 * res.gmb, core: 0.93 * res.gmm } : null;
+    return { ok: true, mix: M, crit: C, criteria: MS2[inp.criteria] ? inp.criteria : 'gha', mould: String(inp.mould) === '6' ? '6' : '4', blend: bl, env, nmps, gb, gsb, gsa, gse, gseFrom, pba, sets, fit, range: [a, b], vaD, pbVa, pbStab, pbGmb, method: inp.method === 'avg' ? 'avg' : 'va', opt, res, checks: chk, dpLim, okRange: range, vmaReq, retained, pass: !!pass, targets, warnings: w };
+  }
+
+  /* ---------- example data (made up, consistent with the equations) ---------- */
+  function example() {
+    return { mix: 'I-WC14', gb: '1.030', ring: '1', vaDesign: '4', method: 'va', nmps: '', gse: '', soaked: { unsoaked: '12.4', soaked: '10.3' },
+      piles: [
+        { name: '14 mm crushed granite', pct: '30', gsb: '2.625', gsa: '2.715', pass: { 20: '100', 14: '93', 10: '38', 6.3: '6', 4: '2', 2: '1.5', 1: '1.2', 0.425: '1', 0.3: '0.9', 0.15: '0.8', 0.075: '0.6' } },
+        { name: '10 mm crushed granite', pct: '20', gsb: '2.622', gsa: '2.712', pass: { 14: '100', 10: '90', 6.3: '40', 4: '12', 2: '4', 1: '3', 0.425: '2.2', 0.3: '2', 0.15: '1.6', 0.075: '1.2' } },
+        { name: 'Quarry dust 0/5', pct: '49', gsb: '2.610', gsa: '2.706', pass: { 10: '100', 6.3: '99', 4: '90', 2: '64', 1: '45', 0.425: '29', 0.3: '24', 0.15: '15', 0.075: '8' } },
+        { name: 'Hydrated lime (active filler)', pct: '1', active: true, gsb: '2.300', gsa: '2.300', pass: { 0.425: '100', 0.3: '99', 0.15: '96', 0.075: '85' } } ],
+      sets: [
+        { pb: '4.5', gmm: '', specimens: [['1203.4', '689.1', '1208.9', '63.2', '9.6', '2.3'], ['1201.8', '687.9', '1207.6', '63.4', '9.9', '2.2'], ['1204.6', '689.6', '1210.0', '63.1', '9.4', '2.4']] },
+        { pb: '5.0', gmm: '2.452', specimens: [['1206.2', '694.5', '1210.4', '62.6', '11.2', '2.6'], ['1205.1', '693.4', '1209.4', '62.8', '11.5', '2.7'], ['1207.0', '694.9', '1211.1', '62.5', '11.0', '2.6']] },
+        { pb: '5.5', gmm: '', specimens: [['1208.3', '698.7', '1211.6', '62.2', '12.2', '3.0'], ['1207.2', '697.8', '1210.6', '62.3', '12.5', '3.1'], ['1209.0', '699.1', '1212.3', '62.1', '12.0', '3.0']] },
+        { pb: '6.0', gmm: '2.420', specimens: [['1209.8', '700.9', '1212.6', '62.0', '11.9', '3.5'], ['1208.6', '700.0', '1211.4', '62.1', '12.1', '3.6'], ['1210.5', '701.3', '1213.3', '61.9', '11.6', '3.5']] },
+        { pb: '6.5', gmm: '', specimens: [['1210.9', '701.6', '1213.2', '61.9', '10.6', '4.1'], ['1209.7', '700.7', '1212.0', '62.0', '10.9', '4.2'], ['1211.6', '702.0', '1213.9', '61.8', '10.4', '4.0']] },
+      ].map((s) => ({ pb: s.pb, gmm: s.gmm, specimens: s.specimens.map(([A, C, B, h, stab, flow]) => ({ A, C, B, h, stab, flow })) })) };
+  }
+
+  const api = { SIEVES, MIXES, MS2, VMA_T, vmaMin, CORR, CORR6, corrRatio, blend, nmpsOf, envCheck, autoBlend, specimen, polyfit, design, example };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.GeoAsphalt = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
 <script>
 (function () {
 'use strict';
@@ -2674,7 +2894,7 @@ const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands
 const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
 const blankDcpPoint = (n) => ({ id: `DCP-${String(n).padStart(2, '0')}`, chainage: '', offset: '', zero: '', readings: [{ blows: '0', reading: '' }, ...Array.from({ length: 9 }, (_, k) => ({ blows: String((k + 1) * 5), reading: '' }))] });
 const TABS = [
-  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['pave', 'Pavement design'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['summary', 'Summary'], ['report', 'Report'],
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['mix', 'Asphalt mix'], ['pave', 'Pavement design'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['summary', 'Summary'], ['report', 'Report'],
 ];
 /* ---------- road materials data (field density raw readings, aggregates, stabilisation, certificates) ---------- */
 const tins2 = () => [{ no: '', tin: '', wet: '', dry: '' }, { no: '', tin: '', wet: '', dry: '' }];
@@ -4208,7 +4428,7 @@ function spreadOut() {
 }
 
 /* ---------- certificates ---------- */
-const CERT_KINDS = { fd: 'Field density (compaction control)', agg: 'Aggregate tests', stab: 'Stabilisation mix design', lab: 'Laboratory strength or consolidation test' };
+const CERT_KINDS = { fd: 'Field density (compaction control)', agg: 'Aggregate tests', stab: 'Stabilisation mix design', lab: 'Laboratory strength or consolidation test', mix: 'Asphalt mix design (Marshall)' };
 function certBody() {
   const C = S.cert, sp = spec();
   if (C.kind === 'fd') {
@@ -4222,6 +4442,7 @@ function certBody() {
       verdict: !rows.length ? '' : rows.some((x) => x.r.pass === null) ? 'Some tests could not be assessed (missing readings, MDD or layer requirement).' : bad.length ? `${bad.length} of ${rows.length} tests did not reach the required relative compaction: ${bad.map((x) => x.t.id).join(', ')}.` : `All ${rows.length} tests reached the required relative compaction.` };
   }
   if (C.kind === 'lab') return labCert(+C.labt || 0);
+  if (C.kind === 'mix') return mixCert();
   if (C.kind === 'agg') {
     const a = S.agg.list[Math.min(+C.agg || 0, S.agg.list.length - 1)]; if (!a) return null;
     const r = RM.analyseAggregate(a, a.spec), pd = r.pd;
@@ -4260,6 +4481,7 @@ function renderCert() {
   const fdLayers = [...new Set(R.field.map((r) => r.layer).filter(Boolean))];
   const pick = C.kind === 'fd' ? sel('cert.fdLayer', { '': 'All field tests', ...Object.fromEntries(fdLayers.map((l) => [l, l])) }, C.fdLayer, 'Tests to include', true)
     : C.kind === 'agg' ? sel('cert.agg', Object.fromEntries(S.agg.list.map((a, k) => [k, `${a.id} ${a.size || ''}`])), C.agg, 'Aggregate sample', true)
+    : C.kind === 'mix' ? (R.mix.ok ? '' : '<p class="sub">Enter the mix design on the Asphalt mix tab first.</p>')
     : C.kind === 'lab' ? (S.lab.list.length ? sel('cert.labt', Object.fromEntries(S.lab.list.map((t, k) => [k, `${t.id} ${labName(t)}${t.depth ? `, ${t.depth} m` : ''}`])), C.labt || 0, 'Test', true) : '<p class="sub">Add a test on the Lab strength tab first.</p>')
     : sel('cert.stab', Object.fromEntries(S.stab.list.map((d, k) => [k, `${d.id} ${d.material || ''}`])), C.stab, 'Mix design', true);
   return `<div class="sheet"><h2>Test certificate</h2><p class="sub">The laboratory details are kept for the project. The project name and client come from the Sample tab.</p>
@@ -4335,6 +4557,7 @@ function normaliseFound(o) {
   o.fdn = Object.assign(d, o.fdn || {}, { shallow: Object.assign(d.shallow, (o.fdn || {}).shallow || {}), pile: Object.assign(d.pile, (o.fdn || {}).pile || {}) });
   normaliseLab(o);
   normalisePave(o);
+  normaliseMix(o);
 }
 
 /* ---------- computation ---------- */
@@ -4794,7 +5017,7 @@ function lineChart(o) {
   const F = frame({ x, y, xl: o.xl, yl: o.yl, w: o.small ? 500 : 540, h: o.small ? 280 : 320, xd: o.xd, yd: o.yd, xGrid: true });
   let s = F.open(o.label);
   o.series.forEach((se, k) => { const c = se.color || SER[k % 4];
-    if (se.pts.length > 1) s += `<path d="${path(se.pts.map((p) => [F.X(p[0]), F.Y(p[1])]))}" fill="none" stroke="${c}" stroke-width="1.75" ${se.dash ? 'stroke-dasharray="6 4"' : ''} clip-path="url(#${F.clipId})"/>`;
+    if (se.pts.length > 1 && se.line !== false) s += `<path d="${path(se.pts.map((p) => [F.X(p[0]), F.Y(p[1])]))}" fill="none" stroke="${c}" stroke-width="1.75" ${se.dash ? 'stroke-dasharray="6 4"' : ''} clip-path="url(#${F.clipId})"/>`;
     if (se.marks !== false) se.pts.forEach((p, j) => { s += se.tips ? dot(F.X(p[0]), F.Y(p[1]), c, se.tips[j], 3) : `<circle cx="${F.X(p[0])}" cy="${F.Y(p[1])}" r="2.5" fill="${c}"/>`; });
     if (se.peak) s += `<rect x="${F.X(se.peak[0]) - 4}" y="${F.Y(se.peak[1]) - 4}" width="8" height="8" fill="none" stroke="${c}" stroke-width="1.5" transform="rotate(45 ${F.X(se.peak[0])} ${F.Y(se.peak[1])})"/>`; });
   if (o.extra) s += o.extra(F);
@@ -5106,6 +5329,7 @@ function paveCbr() {
   return { cbr: nn(D.cbr), note: 'Entered by the engineer' };
 }
 function computePave() {
+  computeMix();
   const T = S.pave.traffic, D = S.pave.design;
   R.paveT = GP.cumulativeEsa(T);
   const W18 = nn(D.W18) ?? (R.paveT.ok ? R.paveT.total : null), c = paveCbr();
@@ -5128,11 +5352,17 @@ function computePave() {
   R.paveOrn = D.basis !== 'aashto';
   R.paveHas = R.paveOrn ? R.orn.ok : R.pave.ok;
 }
+/* compacted density of a bituminous layer: the Marshall density of the designed mix when it is of that kind, else the default */
+function paveDensity(type) {
+  const T = GP.LAYER_TYPES[type] || {};
+  if (R.mixHas && ((type === 'ac' && !R.mix.mix.dbm) || (type === 'bb' && R.mix.mix.dbm))) return +R.mix.res.gmb.toFixed(3);
+  return T.density || null;
+}
 /* the governing structure: [{ label, role, type, D, width, density, lifts }] top down */
 function paveGov() {
   const D = S.pave.design, cw = nn(D.cw) ?? 7.3, sh = nn(D.sh) ?? 0;
-  if (R.paveOrn) return R.ornLayers.map((L) => ({ ...L, width: L.role === 'surface' ? cw : +(cw + 2 * sh).toFixed(2), density: (GP.LAYER_TYPES[L.type] || {}).density || null, lifts: L.code === 'SD' ? null : L.D > 300 ? 2 : 1 }));
-  return R.pave.ok ? R.pave.layers.map((L) => ({ ...L, width: nn(D.layers[L.i].width) })) : [];
+  if (R.paveOrn) return R.ornLayers.map((L) => ({ ...L, width: L.role === 'surface' ? cw : +(cw + 2 * sh).toFixed(2), density: paveDensity(L.type), lifts: L.code === 'SD' ? null : L.D > 300 ? 2 : 1 }));
+  return R.pave.ok ? R.pave.layers.map((L) => ({ ...L, width: nn(D.layers[L.i].width), density: paveDensity(L.type) })) : [];
 }
 const sgText = () => (R.paveCbr.cls ? `an estimated subgrade class ${R.paveCbr.cls} (ORN 31 Table 3.2)` : `a subgrade of design CBR ${f(R.paveCbr.cbr, 1)}% (${R.orn.S})`);
 const ornStr = (Ls) => Ls.map((L) => (L.code === 'SD' ? 'SD' : `${L.code === 'FA' || L.code === 'AC' ? L.code + ' ' : ''}${L.D}${L.star ? '*' : ''}`)).join(' / ');
@@ -5224,7 +5454,7 @@ function quantOut() {
   const g = paveGov(); if (!g.length) return '';
   const D = S.pave.design, q = GP.quantities(g, D.len);
   return `<p class="sub">${R.paveOrn ? `Road Note 31 Chart ${R.orn.chart} structure; surfacing over the carriageway, other layers over the carriageway and shoulders.` : 'AASHTO structure with the widths of the layer table.'}</p><div class="tbl-wrap"><table>${thr(['<Layer', 'Width (m)', 'Thickness (mm)', 'Area (m²)', 'Compacted volume (m³)', 'Mass (t)'])}<tbody>${q.map((x) => `<tr><td style="text-align:left">${esc(layName(x))}</td><td class="num">${x.width ?? '—'}</td><td class="num">${f(x.D, 0)}</td><td class="num">${x.area === null ? '—' : kn(x.area)}</td><td class="num">${x.vol === null || x.type === 'sd' ? '—' : kn(x.vol)}</td><td class="num">${x.tonnes === null ? '—' : kn(x.tonnes)}</td></tr>`).join('')}</tbody></table></div>
-    <p class="sub">For ${esc(D.len || '1')} km. Compacted quantities; add for wastage, bulking and haul. Surface dressing quantities are on the Surface dressing tab. MRH/SD/4: structural layers extend to the edge of construction; the prime extends 0.15 m beyond the edge of the surfacing.</p>`;
+    <p class="sub">For ${esc(D.len || '1')} km. Compacted quantities; add for wastage, bulking and haul.${R.mixHas ? ` Asphalt mass at the Marshall density of ${esc(S.mix.id)} (${f(R.mix.res.gmb, 3)} Mg/m³).` : ''} Surface dressing quantities are on the Surface dressing tab. MRH/SD/4: structural layers extend to the edge of construction; the prime extends 0.15 m beyond the edge of the surfacing.</p>`;
 }
 function sectionsOut() {
   if (!R.paveSec.length) return '';
@@ -5323,12 +5553,14 @@ function paveClick(a, btn, i) {
 
 /* ---------- report ---------- */
 function paveMethods(meth) {
+  mixMethods(meth);
   if (!R.paveHas) return;
   meth.add('Design traffic: TRL Overseas Road Note 40, equivalence factors (P/8.16)^4.5 (ORN 31 Table 2.1); traffic classes ORN 31 Table 2.2, subgrade classes Table 3.1');
   if (R.paveOrn) meth.add(`Pavement design: TRL Overseas Road Note 31 (4th edition, 1993), structure catalogue Chart ${R.orn.chart}, Table 10.1 and Chapters 6–8; checked by the AASHTO Guide for Design of Pavement Structures (1993)`);
   else meth.add(`Pavement design: AASHTO Guide for Design of Pavement Structures (1993), ${GP.METHODS[S.pave.design.method].toLowerCase()}`);
 }
 function paveReport(add) {
+  mixReport(add);
   if (!R.paveHas) return;
   const t = R.paveT, d = R.pave, c = R.paveCbr;
   const tr = t.ok ? `<div class="tbl-wrap"><table>${thr(['<Vehicle class', 'AADT', 'EF', 'AADT at opening', 'Cumulative (msa)'])}<tbody>${t.rows.filter((r) => r.aadt !== null).map((r) => `<tr><td style="text-align:left">${esc(r.name)}</td><td class="num">${f(r.aadt, 0)}</td><td class="num">${r.ef != null ? f(r.ef, 3) : '—'}</td><td class="num">${f(r.open, 0)}</td><td class="num">${r.cum != null ? msa(r.cum / 1e6) : '—'}</td></tr>`).join('')}
@@ -5338,6 +5570,7 @@ function paveReport(add) {
     <h4>Pavement structure</h4>${R.paveOrn ? ornOut() : `<p>${esc(paveVerdict())}</p>${designOut()}`}${sectionsOut()}<h4>Quantities</h4>${quantOut()}`);
 }
 function paveConclusions(con, recs) {
+  mixConclusions(con, recs);
   if (!R.paveHas) return;
   con.push(paveVerdict());
   const d = R.pave, g = paveGov();
@@ -5347,14 +5580,251 @@ function paveConclusions(con, recs) {
   if (!R.paveOrn && d.ok && R.paveSec.some((x) => x.d.ok && x.d.SN > d.SN + 0.05)) recs.push('Some uniform sections need a stronger pavement than the overall design CBR gives: check the section table and design those sections separately.');
 }
 function paveText(H, L) {
+  mixText(H, L);
   if (!R.paveHas) return;
   H('Pavement design');
   if (R.paveT.ok) L.push(`Design traffic ${msa(R.paveT.msa)} msa (${R.paveT.cls}) over ${R.paveT.N} years.`);
   L.push(`${R.paveCbr.note}: design CBR ${f(R.paveCbr.cbr, 1)}%.`, paveVerdict());
 }
 
+/* ---------- Asphalt mix design tab (Marshall) ----------
+   Inlined into the page script by build.js (at the MIXUI marker in app.html). Uses the page's state and helpers like lab-ui.js.
+   Calculations are in asphalt.js (window.GeoAsphalt). The design density feeds the pavement quantities. */
+const GA = window.GeoAsphalt;
+const MIX_SUBS = [['blend', 'Aggregate blend'], ['marshall', 'Marshall tests'], ['design', 'Mix design']];
+/* stockpile gradings are kept as arrays on GeoAsphalt.SIEVES (sieve sizes cannot be path keys) */
+function mixPile(p, k) {
+  const SV = window.GeoAsphalt.SIEVES;
+  const grad = Array.isArray(p && p.grad) ? SV.map((_, j) => (p.grad[j] ?? '')) : SV.map((s) => (p && p.pass && p.pass[s] != null ? String(p.pass[s]) : ''));
+  return { name: (p && p.name) || `Stockpile ${k + 1}`, pct: (p && p.pct) ?? '', gsb: (p && p.gsb) ?? '', gsa: (p && p.gsa) ?? '', active: !!(p && (p.active === true || p.active === 'true')), grad };
+}
+function mixSpecimen(x) { return Object.assign({ A: '', C: '', B: '', h: '', stab: '', flow: '' }, x || {}); }
+function blankMix() {
+  return { sub: 'blend', id: 'MIX-1', source: '', date: '', binder: 'AC-20 viscosity graded bitumen', mix: 'I-WC14', criteria: 'gha', mould: '4', gb: '1.030', ring: '1', vaDesign: '', method: 'va', nmps: '', gse: '', soaked: { unsoaked: '', soaked: '' },
+    piles: ['Coarse aggregate', 'Medium aggregate', 'Fine aggregate (crusher dust)', 'Filler'].map((name, k) => mixPile({ name, active: k === 3 }, k)),
+    sets: ['4.5', '5.0', '5.5', '6.0', '6.5'].map((pb) => ({ pb, gmm: '', specimens: [1, 2, 3].map(() => mixSpecimen()) })) };
+}
+function normaliseMix(o) {
+  const b = blankMix();
+  if (!o.mix) { o.mix = b; if (o.isExample) { const ex = window.GeoAsphalt.example(); Object.assign(o.mix, ex, { sub: 'blend', id: 'MIX-1', source: 'Example quarry, km 4+200', date: '', binder: b.binder }); } }
+  o.mix = Object.assign(b, o.mix, { soaked: Object.assign(b.soaked, o.mix.soaked || {}) });
+  o.mix.piles = (o.mix.piles || []).map(mixPile);
+  o.mix.sets = (o.mix.sets || []).map((s) => ({ pb: s.pb ?? '', gmm: s.gmm ?? '', specimens: (s.specimens || []).map(mixSpecimen) }));
+}
 
-const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, bh: renderBh, lab: renderLab, fdn: renderFdn, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
+/* ---------- computation ---------- */
+const mixPiles = () => S.mix.piles.map((p) => ({ ...p, pass: Object.fromEntries(GA.SIEVES.map((s, j) => [s, p.grad[j]]).filter(([, v]) => v !== '' && v != null)) }));
+function computeMix() {
+  const M = S.mix;
+  R.mix = GA.design({ ...M, piles: mixPiles() });
+  R.mixHas = R.mix.ok && R.mix.opt !== null;
+}
+const mixLc = (t) => t.charAt(0).toLowerCase() + t.slice(1);
+const mixSpec = () => GA.MIXES[S.mix.mix] || GA.MIXES['I-WC14'];
+const mixVaD = () => nn(S.mix.vaDesign) ?? (mixSpec().dbm ? 6 : 4);
+
+/* ---------- charts ---------- */
+function blendChart(d, small) {
+  const env = mixSpec().env, bl = R.mix.blend || GA.blend(mixPiles());
+  if (!bl || !bl.ok) return '<p class="sub">Enter the stockpile gradings and proportions to draw the combined grading.</p>';
+  const top = Math.max(...Object.keys(env).map(Number)), x0 = LOG(0.075) - 0.05, x1 = LOG(top) + 0.08;
+  const ticks = [0.075, 0.15, 0.3, 1, 2, 4, 6.3, 10, 14, 20, 28, 37.5, 50].filter((t) => LOG(t) >= x0 && LOG(t) <= x1).map((t) => [LOG(t), String(t)]);
+  const F = frame({ x: [x0, x1], y: [0, 100], xl: 'Sieve size (mm, log scale)', yl: 'Percentage passing (%)', w: small ? 520 : 600, h: small ? 290 : 330, xTicks: ticks, xGrid: true, yd: 0 });
+  let s = F.open('Combined aggregate grading');
+  const E = Object.entries(env).map(([k, v]) => ({ d: +k, lo: v[0], hi: v[1] })).sort((a, b) => b.d - a.d);
+  const up = E.map((e) => [F.X(LOG(e.d)), F.Y(e.hi)]), lo = E.map((e) => [F.X(LOG(e.d)), F.Y(e.lo)]).reverse();
+  s += `<path d="${path(up.concat(lo))}Z" fill="var(--accent)" fill-opacity="0.12" stroke="none" clip-path="url(#${F.clipId})"/>`;
+  s += `<path d="${path(up)}" fill="none" stroke="var(--accent)" stroke-width="1.25" stroke-dasharray="5 3"/><path d="${path(lo.slice().reverse())}" fill="none" stroke="var(--accent)" stroke-width="1.25" stroke-dasharray="5 3"/>`;
+  const pts = Object.entries(bl.pass).map(([k, v]) => [+k, v]).filter(([k]) => LOG(k) >= x0 && LOG(k) <= x1).sort((a, b) => b[0] - a[0]);
+  s += `<path d="${path(pts.map(([k, v]) => [F.X(LOG(k)), F.Y(v)]))}" fill="none" stroke="var(--s1)" stroke-width="2"/>`;
+  pts.forEach(([k, v]) => { const e = env[k], out = e && (v < e[0] - 0.05 || v > e[1] + 0.05); s += dot(F.X(LOG(k)), F.Y(v), out ? 'var(--crit)' : 'var(--s1)', `<b>${f(v, 1)}</b>% passing ${k} mm${e ? ` (limits ${e[0]}–${e[1]})` : ''}`, 3.5); });
+  return `<div class="legend"><span><i class="dot" style="background:var(--s1)"></i>Combined grading</span><span><i class="dash" style="border-color:var(--accent)"></i>${esc(mixSpec().name)} envelope</span></div>${s}${F.close}`;
+}
+function mixChart(k, small) {
+  const d = R.mix; if (!d.ok) return '';
+  const L = { stab: ['Stability (kN)', 1], flow: ['Flow (mm)', 1], va: ['Air voids Va (%)', 1], vma: ['VMA (%)', 1], vfa: ['VFB (%)', 0], gmb: ['Bulk specific gravity Gmb', 3] }[k];
+  const pts = d.sets.filter((s) => s[k] !== null).map((s) => [s.pb, s[k]]); if (pts.length < 2) return '';
+  const [a, b] = d.range, fit = d.fit[k], curve = []; if (fit) for (let i = 0; i <= 40; i++) { const x = a + ((b - a) * i) / 40; curve.push([x, fit(x)]); }
+  const ys = [...pts.map((p) => p[1]), ...curve.map((p) => p[1])], C = d.crit;
+  const lim = k === 'stab' ? C.stab.filter((v) => v !== Infinity) : k === 'flow' ? C.flow : k === 'va' ? C.va : k === 'vfa' ? C.vfa : k === 'vma' && d.vmaReq ? [d.vmaReq, null] : null;
+  const yl = [Math.min(...ys, ...(lim ? lim.filter((v) => v !== null && v < 50) : [])), Math.max(...ys, ...(lim && k !== 'stab' ? lim.filter((v) => v !== null) : []))], pad = (yl[1] - yl[0]) * 0.12 || 0.5;
+  const y = [yl[0] - pad, yl[1] + pad], dd = L[1];
+  const extra = (F) => { let s = '';
+    if (lim) lim.filter((v) => v !== null && v !== Infinity).forEach((v) => { if (v !== null && v >= y[0] && v <= y[1]) s += `<line x1="${F.m.l}" x2="${F.m.l + F.pw}" y1="${F.Y(v)}" y2="${F.Y(v)}" stroke="var(--crit)" stroke-dasharray="4 3" stroke-opacity="0.7"/>`; });
+    if (d.opt !== null) { const x = F.X(d.opt); s += `<line x1="${x}" x2="${x}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--accent)" stroke-width="1.5"/><text x="${x + 4}" y="${F.m.t + 12}" style="font-size:10px;fill:var(--accent)">${f(d.opt, 1)}%</text>`; }
+    return s; };
+  return lineChart({ label: L[0], x: [a - 0.25, b + 0.25], y, xl: 'Binder content (% of mix)', yl: L[0], xd: 1, yd: dd, small: true, extra,
+    series: [{ pts: curve, color: 'var(--s1)', marks: false }, { pts, color: 'var(--s1)', line: false, tips: pts.map((p) => `${f(p[0], 1)}% binder: <b>${f(p[1], dd)}</b>`) }] });
+}
+function mixCharts(small) {
+  if (!R.mix.ok) return '';
+  return `<div class="grid2">${['stab', 'flow', 'gmb', 'va', 'vma', 'vfa'].map((k) => `<div>${mixChart(k, small)}</div>`).join('')}</div><p class="sub">Points are the means of the specimens at each binder content; curves are least-squares quadratics. Dashed red lines are the GHA limits; the vertical line is the optimum binder content.</p>`;
+}
+
+/* ---------- blend page ---------- */
+function blendTable() {
+  const M = S.mix, env = mixSpec().env, bl = R.mix.blend, P = 'mix.piles';
+  const sizes = GA.SIEVES.filter((s) => env[s] || M.piles.some((p) => p.grad[GA.SIEVES.indexOf(s)] !== ''));
+  const head = thr(['Sieve (mm)', ...M.piles.map((p) => `<${esc(p.name)}`), 'Combined', 'Limits', '']);
+  const rows = sizes.map((s) => { const j = GA.SIEVES.indexOf(s), e = env[s], v = bl && bl.ok ? bl.pass[s] : undefined, ok = e && v !== undefined ? v >= e[0] - 0.05 && v <= e[1] + 0.05 : null;
+    return `<tr><td class="num">${s}</td>${M.piles.map((_, k) => `<td>${cell(`${P}.${k}.grad.${j}`)}</td>`).join('')}<td class="calc" id="mxc${j}">${v === undefined ? '—' : f(v, 1)}</td><td class="num">${e ? `${e[0]}–${e[1]}` : '—'}</td><td id="mxk${j}">${ok === null ? '' : ok ? '<span style="color:var(--good)">✓</span>' : '<span style="color:var(--crit)">✕</span>'}</td></tr>`; }).join('');
+  return `<div class="tbl-wrap"><table>${head}<tbody>${rows}</tbody></table></div>`;
+}
+function blendOut() {
+  const d = R.mix, bl = d.blend;
+  if (!bl || !bl.ok) return notes(d.warnings || []);
+  const tiles = `<div class="results">${tile('Combined Gsb', bl.gsb ? f(bl.gsb, 3) : '—', '', 'bulk, oven-dry')}${tile('Combined Gsa', bl.gsa ? f(bl.gsa, 3) : '—', '', 'apparent')}${tile('Passing 0.075 mm', bl.pass[0.075] != null ? f(bl.pass[0.075], 1) : '—', '%', '')}${tile('Nominal max. size', d.nmps ?? '—', 'mm', 'Table 17.6 note 1')}${tile('Grading', d.env ? (d.env.ok ? 'Within' : 'Outside') : '—', '', `GHA Table ${mixSpec().dbm ? '17.8' : '17.3'}`, true)}</div>`;
+  return tiles + notes((d.warnings || []).filter((w) => /grading|proportions|filler|Gsb/i.test(w)));
+}
+function renderBlend() {
+  const M = S.mix, P = 'mix';
+  const piles = M.piles.map((p, k) => `<tr><td style="min-width:200px">${cell(`${P}.piles.${k}.name`, 'tag wide')}</td><td>${cell(`${P}.piles.${k}.pct`)}</td><td>${cell(`${P}.piles.${k}.gsb`)}</td><td>${cell(`${P}.piles.${k}.gsa`)}</td>
+    <td style="text-align:center"><input type="checkbox" data-act="set" data-key="${P}.piles.${k}.active" ${p.active ? 'checked' : ''} aria-label="Active filler"></td><td><button class="rowx" data-act="mxdelpile" data-i="${k}" aria-label="Remove stockpile">×</button></td></tr>`).join('');
+  return `<div class="sheet"><h2>Mix</h2><p class="sub">Hot-mix asphalt to the GHA Standard Specification (2007) Section 17, designed by the Marshall method (AASHTO T 245, Asphalt Institute MS-2), cl. 17.3.4.</p>
+      <div class="fields">${field('Mix design no.', `${P}.id`)}${sel(`${P}.mix`, Object.fromEntries(Object.entries(GA.MIXES).map(([k, m]) => [k, m.name])), M.mix, 'Mix type', true)}${field('Aggregate source', `${P}.source`, { wide: true })}${field('Binder', `${P}.binder`, { wide: true })}${field('Date', `${P}.date`, { ph: 'dd/mm/yyyy' })}</div></div>
+    <div class="sheet"><h2>Stockpiles</h2><div class="tbl-wrap"><table>${thr(['<Stockpile', 'Proportion (%)', 'Gsb (bulk)', 'Gsa (apparent)', 'Active filler', ''])}<tbody>${piles}</tbody></table></div>
+      <p class="sub">Specific gravities by BS EN 1097-6 or ASTM C127 / C128 (the Aggregate tests on the Road materials tab). Active filler (hydrated lime) is limited to 1% of the aggregate, cl. 17.3.2(c).</p>
+      <div class="btns"><button class="btn" data-act="mxaddpile">Add stockpile</button><button class="btn" data-act="mxauto">Suggest proportions</button></div></div>
+    <div class="sheet"><h2>Gradings (% passing)</h2>${blendTable()}</div>
+    <div class="sheet"><h2>Combined grading</h2><div id="mxBlend">${blendOut()}</div><div id="mxBlendChart" style="max-width:640px">${blendChart()}</div></div>`;
+}
+
+/* ---------- Marshall page ---------- */
+function setTable(s, j) {
+  const P = `mix.sets.${j}`, d = R.mix, ds = d.ok ? d.sets.find((x) => x.i === j) : null;
+  const rows = s.specimens.map((x, k) => { const r = GA.specimen(x, S.mix.ring, S.mix.mould);
+    return `<tr><td class="num">${k + 1}</td>${['A', 'C', 'B', 'h', 'stab', 'flow'].map((c) => `<td>${cell(`${P}.specimens.${k}.${c}`)}</td>`).join('')}
+      <td class="calc" id="mxg${j}_${k}">${r.ok ? f(r.gmb, 3) : '—'}</td><td class="calc" id="mxv${j}_${k}">${r.ok ? f(r.vol, 1) : '—'}</td><td class="calc" id="mxr${j}_${k}">${r.ok && r.ratio ? f(r.ratio, 2) : '—'}</td><td class="calc" id="mxs${j}_${k}">${r.ok && r.stab !== null ? f(r.stab, 2) : '—'}</td>
+      <td><button class="rowx" data-act="mxdelsp" data-i="${j}" data-k="${k}" aria-label="Remove specimen">×</button></td></tr>`; }).join('');
+  return `<div class="sheet"><div class="fields">${field('Binder content', `${P}.pb`, { num: 1, unit: '% of mix' })}${field('Gmm measured (T 209)', `${P}.gmm`, { num: 1, ph: 'if tested' })}<div class="field"><label>&nbsp;</label><button class="btn" data-act="mxdelset" data-i="${j}">Remove this binder content</button></div></div>
+    <div class="tbl-wrap"><table>${thr(['No.', 'Mass in air A (g)', 'Mass in water C (g)', 'Mass SSD B (g)', 'Height (mm)', 'Stability reading', 'Flow (mm)', 'Gmb', 'Volume (cm³)', 'Ratio', 'Stability (kN)', ''])}<tbody>${rows}</tbody></table></div>
+    <div class="btns"><button class="btn" data-act="mxaddsp" data-i="${j}">Add specimen</button><span class="sub" id="mxset${j}">${ds ? `Mean Gmb ${f(ds.gmb, 3)}, Gmm ${f(ds.gmm, 3)}, Va ${f(ds.va, 1)}%, VMA ${f(ds.vma, 1)}%, VFB ${f(ds.vfa, 0)}%, stability ${f(ds.stab, 1)} kN, flow ${f(ds.flow, 1)} mm` : ''}</span></div></div>`;
+}
+function renderMarshall() {
+  const M = S.mix, P = 'mix';
+  return `<div class="sheet"><h2>Marshall specimens</h2><p class="sub">Specimens compacted with ${R.mix.crit ? R.mix.crit.blows : 75} blows on each face (${R.mix.crit ? esc(R.mix.crit.name) : 'GHA Table 17.5'}). Gmb = A / (B − C) (AASHTO T 166). The stability reading is multiplied by the proving ring factor (enter 1 for a load cell reading in kN) and by the correlation ratio for the specimen volume (MS-2 Table 7.1; Table 7.4 for 152.4 mm moulds).</p>
+      <div class="fields">${sel(`${P}.mould`, { 4: '101.6 mm (4 in) mould, AASHTO T 245', 6: '152.4 mm (6 in) mould, ASTM D5581 (aggregate over 25 mm)' }, M.mould, 'Mould', true)}${field('Binder specific gravity Gb', `${P}.gb`, { num: 1, ph: '1.030' })}${field('Proving ring factor', `${P}.ring`, { num: 1, unit: 'kN per division', ph: '1 = kN' })}
+        ${field('Unsoaked stability', `${P}.soaked.unsoaked`, { num: 1, unit: 'kN', ph: 'immersion test' })}${field('Soaked stability', `${P}.soaked.soaked`, { num: 1, unit: 'kN', ph: '24 h at 60 °C' })}</div></div>
+    ${M.sets.map(setTable).join('')}<div class="btns"><button class="btn" data-act="mxaddset">Add binder content</button></div>`;
+}
+
+/* ---------- design page ---------- */
+function mixVerdict() {
+  const d = R.mix; if (!R.mixHas) return '';
+  const r = d.res;
+  return `${S.mix.id} ${d.mix.name}: optimum binder content ${f(d.opt, 1)}% by mass of mix (${d.method === 'avg' ? 'average of the binder contents at maximum stability, maximum density and the design air voids' : `at ${f(d.vaD, 1)}% air voids`}). At the optimum: stability ${f(r.stab, 1)} kN, flow ${f(r.flow, 1)} mm, Va ${f(r.va, 1)}%, VMA ${f(r.vma, 1)}%${r.vfa !== null ? `, VFB ${f(r.vfa, 0)}%` : ''}, Gmb ${f(r.gmb, 3)}. ${d.pass ? 'The mix meets' : 'The mix does not meet'} the ${d.criteria === 'gha' ? `GHA requirements (Section 17) for ${mixLc(d.mix.name)}` : `${d.crit.name} criteria and the GHA grading for ${lc1(d.mix.name)}`}${d.okRange ? `; binder contents ${f(d.okRange[0], 1)}–${f(d.okRange[1], 1)}% meet all of them` : ''}.`;
+}
+function mixChecks() {
+  const d = R.mix; if (!R.mixHas) return '';
+  const row = (lbl, v, lim, ok, src) => `<tr><td style="text-align:left">${lbl}</td><td class="num">${v}</td><td class="num">${lim}</td><td>${ok === null ? '<span class="unit">—</span>' : ok ? '<span class="pill PASS">PASS</span>' : '<span class="pill FAIL">FAIL</span>'}</td><td style="text-align:left">${src}</td></tr>`;
+  let s = d.checks.map((q) => row(q.lbl, q.v === null ? '—' : f(q.v, q.d), q.lim, q.ok, q.k === 'vma' ? 'GHA Table 17.6, MS-2 Table 7.3' : esc(d.crit.name))).join('');
+  s += row('Combined grading', d.env.ok ? 'within' : `outside at ${d.env.bad.map((r) => r.size).join(', ')} mm`, 'envelope', d.env.ok, `GHA Table ${d.mix.dbm ? '17.8' : '17.3'}`);
+  if (d.retained !== null) s += row('Retained stability after soaking', `${f(d.retained, 0)}%`, d.crit.retained ? `≥ ${d.crit.retained}% (loss ≤ ${100 - d.crit.retained}%)` : '≥ 75% (advisory)', d.crit.retained ? d.retained >= d.crit.retained : d.retained >= 75, d.crit.retained ? 'GHA Table 17.9 (ASTM D1075)' : 'Common practice');
+  if (d.res.dp !== null) s += row('Dust proportion P0.075 / Pbe', f(d.res.dp, 2), `${d.dpLim[0]}–${d.dpLim[1]}`, d.res.dp >= d.dpLim[0] && d.res.dp <= d.dpLim[1], 'MS-2 section 5.10 (advisory)');
+  return `<div class="tbl-wrap"><table>${thr(['<Property at the optimum', 'Value', 'Requirement', '', '<Source'])}<tbody>${s}</tbody></table></div>`;
+}
+function mixSummary() {
+  const d = R.mix; if (!d.ok) return '';
+  return `<div class="tbl-wrap"><table>${thr(['Binder (%)', 'Specimens', 'Gmb', 'Gmm', 'Va (%)', 'VMA (%)', 'VFB (%)', 'Stability (kN)', 'Flow (mm)', 'Pbe (%)'])}<tbody>${d.sets.map((s) => `<tr><td class="num">${f(s.pb, 1)}</td><td class="num">${s.n}</td><td class="num">${f(s.gmb, 3)}</td><td class="num">${f(s.gmm, 3)}${s.gmmIn ? ' <span class="unit">T 209</span>' : ''}</td><td class="num">${f(s.va, 1)}</td><td class="num">${f(s.vma, 1)}</td><td class="num">${s.vfa === null ? '—' : f(s.vfa, 0)}</td><td class="num">${s.stab === null ? '—' : f(s.stab, 1)}</td><td class="num">${s.flow === null ? '—' : f(s.flow, 1)}</td><td class="num">${f(s.pbe, 2)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">Gsb ${f(d.gsb, 3)} (combined), Gse ${f(d.gse, 3)} (${esc(d.gseFrom)}), Gb ${f(d.gb, 3)}, absorbed binder Pba ${f(d.pba, 2)}% of aggregate. Gmm at each binder content = 100 / (Ps/Gse + Pb/Gb); Va = 100 (Gmm − Gmb)/Gmm; VMA = 100 − Gmb Ps/Gsb; VFB = 100 (VMA − Va)/VMA (MS-2).</p>`;
+}
+function jmf() {
+  const d = R.mix; if (!R.mixHas) return '';
+  const t = d.targets, piles = S.mix.piles.filter((p) => nn(p.pct) > 0);
+  return `<div class="tbl-wrap"><table>${thr(['<Job mix formula', 'Value'])}<tbody>
+      ${piles.map((p) => `<tr><td style="text-align:left">${esc(p.name)}</td><td class="num">${f((nn(p.pct) * (100 - d.opt)) / d.blend.total, 1)}% of mix (${esc(p.pct)}% of aggregate)</td></tr>`).join('')}
+      <tr><td style="text-align:left"><b>Binder (${esc(S.mix.binder)})</b></td><td class="num"><b>${f(d.opt, 1)}% of mix</b></td></tr>
+      <tr><td style="text-align:left">Marshall density (Gmb)</td><td class="num">${f(t.gmb, 3)} Mg/m³</td></tr><tr><td style="text-align:left">Maximum density (Gmm)</td><td class="num">${f(t.gmm, 3)} Mg/m³</td></tr>
+      <tr><td style="text-align:left">Field compaction (GHA Table 2.8)</td><td class="num">≥ ${f(t.pctGmm, 0)}% of Gmm = ${f(t.byGmm, 3)} Mg/m³, or ≥ 97% of Marshall density = ${f(t.byMarshall, 3)} Mg/m³</td></tr>
+      ${d.mix.dbm ? `<tr><td style="text-align:left">Voids in the completed layer</td><td class="num">within ${d.crit.va[0]}–${d.crit.va[1]}% (cl. 17.4.5); layer ${d.mix.minLayer}–150 mm thick</td></tr>` : `<tr><td style="text-align:left">Cores (cl. 17.3.6)</td><td class="num">≥ 93% of Gmm = ${f(t.core, 3)} Mg/m³</td></tr>`}
+      <tr><td style="text-align:left">Temperatures (AC-20)</td><td class="num">mixing 150–170 °C, start of compaction ≥ 130 °C${d.mix.dbm ? '' : ', end of compaction ≥ 100 °C'} (cl. ${d.mix.dbm ? '17.4.4' : '17.3.5'})</td></tr></tbody></table></div>
+    <p class="sub">The binder content of the working mix is agreed with the Engineer after the plant and site trials (cl. 17.3.4). Tolerances on the job mix formula are set by the Special Specification.</p>`;
+}
+function mixDesignOut() {
+  const d = R.mix;
+  if (!d.ok) return notes(d.warnings || []);
+  if (!R.mixHas) return `${mixSummary()}${notes(d.warnings)}`;
+  const r = d.res;
+  return `<div class="results">${tile('Optimum binder', f(d.opt, 1), '% of mix', d.method === 'avg' ? 'average of three' : `at Va ${f(d.vaD, 1)}%`, true)}${tile('Stability', f(r.stab, 1), 'kN', d.crit.stab[1] === Infinity ? `min. ${f(d.crit.stab[0], 1)}` : `${f(d.crit.stab[0], 1)}–${f(d.crit.stab[1], 0)}`)}${tile('Flow', f(r.flow, 1), 'mm', `${f(d.crit.flow[0], 1)}–${f(d.crit.flow[1], 1)}`)}
+      ${tile('VMA', f(r.vma, 1), '%', d.vmaReq ? `min. ${f(d.vmaReq, 1)}` : '')}${tile('VFB', r.vfa === null ? '—' : f(r.vfa, 0), '%', d.crit.vfa ? `${d.crit.vfa[0]}–${d.crit.vfa[1]}` : '')}${tile('Gmb', f(r.gmb, 3), 'Mg/m³', `Gmm ${f(r.gmm, 3)}`)}</div>
+    <div class="verdict" style="margin:12px 0">${esc(mixVerdict())}</div>${mixChecks()}${notes(d.warnings)}`;
+}
+function renderMixDesign() {
+  const P = 'mix', M = S.mix, d = R.mix;
+  const crit = { gha: `GHA Table ${mixSpec().dbm ? '17.9' : '17.5'} for the mix type`, ...Object.fromEntries(Object.entries(GA.MS2).map(([k, c]) => [k, c.name])) };
+  return `<div class="sheet"><h2>Design settings</h2><div class="fields">${sel(`${P}.criteria`, crit, M.criteria, 'Marshall criteria', true)}${sel(`${P}.method`, { va: 'At the design air voids (MS-2, 7th edition)', avg: 'Average of max. stability, max. density and design air voids' }, M.method, 'Optimum binder content', true)}
+      ${field('Design air voids', `${P}.vaDesign`, { num: 1, unit: '%', ph: mixSpec().dbm ? '6 (middle of 4–8)' : '4 (middle of 3–5)' })}${field('Nominal max. size', `${P}.nmps`, { num: 1, unit: 'mm', ph: d.nmps ? `${d.nmps} from grading` : '' })}${field('Gse (override)', `${P}.gse`, { num: 1, ph: d.ok ? f(d.gse, 3) : 'from Gmm' })}</div></div>
+    <div class="sheet"><h2>Result</h2><div id="mxDesign">${mixDesignOut()}</div></div>
+    <div class="sheet"><h2>Marshall curves</h2><div id="mxCharts">${mixCharts()}</div></div>
+    <div class="sheet"><h2>Volumetrics by binder content</h2><div id="mxSum">${mixSummary()}</div></div><div class="sheet"><h2>Job mix formula</h2><div id="mxJmf">${jmf() || '<p class="sub">The job mix formula appears when the optimum is found.</p>'}</div></div>`;
+}
+
+function renderMix() {
+  const sub = S.mix.sub || 'blend';
+  const nav = `<div class="chips" role="tablist" aria-label="Asphalt mix design">${MIX_SUBS.map(([k, n]) => `<button class="chip" data-act="mxsub" data-k="${k}" aria-pressed="${k === sub}">${n}</button>`).join('')}</div>`;
+  return `<section class="panel">${nav}${sub === 'marshall' ? renderMarshall() : sub === 'design' ? renderMixDesign() : renderBlend()}</section>`;
+}
+function refreshMix() {
+  const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; }, sub = S.mix.sub || 'blend', d = R.mix;
+  if (sub === 'blend') {
+    const env = mixSpec().env, bl = d.blend;
+    GA.SIEVES.forEach((s, j) => { const v = bl && bl.ok ? bl.pass[s] : undefined, e = env[s], ok = e && v !== undefined ? v >= e[0] - 0.05 && v <= e[1] + 0.05 : null;
+      set('mxc' + j, v === undefined ? '—' : f(v, 1)); set('mxk' + j, ok === null ? '' : ok ? '<span style="color:var(--good)">✓</span>' : '<span style="color:var(--crit)">✕</span>'); });
+    set('mxBlend', blendOut()); set('mxBlendChart', blendChart());
+  } else if (sub === 'marshall') {
+    S.mix.sets.forEach((s, j) => { s.specimens.forEach((x, k) => { const r = GA.specimen(x, S.mix.ring, S.mix.mould); set(`mxg${j}_${k}`, r.ok ? f(r.gmb, 3) : '—'); set(`mxv${j}_${k}`, r.ok ? f(r.vol, 1) : '—'); set(`mxr${j}_${k}`, r.ok && r.ratio ? f(r.ratio, 2) : '—'); set(`mxs${j}_${k}`, r.ok && r.stab !== null ? f(r.stab, 2) : '—'); });
+      const ds = d.ok ? d.sets.find((q) => q.i === j) : null; set('mxset' + j, ds ? `Mean Gmb ${f(ds.gmb, 3)}, Gmm ${f(ds.gmm, 3)}, Va ${f(ds.va, 1)}%, VMA ${f(ds.vma, 1)}%, VFB ${f(ds.vfa, 0)}%, stability ${f(ds.stab, 1)} kN, flow ${f(ds.flow, 1)} mm` : ''); });
+  } else {
+    set('mxDesign', mixDesignOut()); set('mxCharts', mixCharts()); set('mxSum', mixSummary()); set('mxJmf', jmf() || '<p class="sub">The job mix formula appears when the optimum is found.</p>');
+  }
+}
+function mixClick(a, btn, i) {
+  const M = S.mix;
+  switch (a) {
+    case 'mxsub': M.sub = btn.dataset.k; return true;
+    case 'mxaddpile': M.piles.push(mixPile({}, M.piles.length)); return true;
+    case 'mxdelpile': M.piles.splice(i, 1); return true;
+    case 'mxauto': { const p = GA.autoBlend(mixPiles(), mixSpec().env); if (!p) { toast('Enter the gradings of two to six stockpiles first.'); return true; } p.forEach((x, k) => { M.piles[k].pct = String(x); }); toast('Proportions set to bring the blend closest to the middle of the envelope. Check them against what the plant can feed; the Marshall specimens must be made with the blend you adopt.'); return true; }
+    case 'mxaddset': { const last = M.sets[M.sets.length - 1]; M.sets.push({ pb: last && nn(last.pb) !== null ? String(+(nn(last.pb) + 0.5).toFixed(1)) : '', gmm: '', specimens: [1, 2, 3].map(() => mixSpecimen()) }); return true; }
+    case 'mxdelset': M.sets.splice(i, 1); return true;
+    case 'mxaddsp': M.sets[i].specimens.push(mixSpecimen()); return true;
+    case 'mxdelsp': M.sets[i].specimens.splice(+btn.dataset.k, 1); return true;
+    default: return false;
+  }
+}
+
+/* ---------- certificate, report ---------- */
+function mixCert() {
+  const d = R.mix; if (!d.ok) return null;
+  return { title: 'Asphalt mix design certificate (Marshall)', std: 'AASHTO T 245, T 166, T 209; Asphalt Institute MS-2; GHA Standard Specification (2007) Section 17', items: `${S.mix.id}: ${d.mix.name}`,
+    extra: [['Aggregate source', S.mix.source], ['Binder', S.mix.binder], ['Date', S.mix.date]],
+    body: `${mixDesignOut()}${mixSummary()}${mixCharts(true)}${jmf()}`, verdict: R.mixHas ? mixVerdict() : 'The mix design is incomplete.' };
+}
+function mixMethods(meth) {
+  if (!R.mix.ok) return;
+  meth.add('Asphalt mix design: Marshall method, AASHTO T 245 (2 × 75 blows), T 166 (Gmb), T 209 (Gmm), Asphalt Institute MS-2 volumetrics; GHA Standard Specification (2007) Tables 17.3, 17.5, 17.6 (17.8, 17.9 for dense bitumen macadam)');
+}
+function mixReport(add) {
+  if (!R.mix.ok) return;
+  add('Asphalt mix design', `<p>${esc(S.mix.id)}: ${esc(R.mix.mix.name)}${S.mix.source ? `, aggregate from ${esc(S.mix.source)}` : ''}; binder ${esc(S.mix.binder)}.</p>
+    <h4>Aggregate blend</h4>${blendTable().replace(/<input[^>]*value="([^"]*)"[^>]*>/g, '$1')}${blendChart(null, true)}
+    <h4>Marshall test results</h4>${mixSummary()}${mixCharts(true)}<h4>Design</h4>${mixDesignOut()}<h4>Job mix formula</h4>${jmf()}`);
+}
+function mixConclusions(con, recs) {
+  if (!R.mixHas) return;
+  con.push(mixVerdict());
+  if (R.mix.pass) recs.push(`Use the job mix formula of ${S.mix.id} (binder ${f(R.mix.opt, 1)}%) for the plant and site trials; confirm the working mix with the Engineer and control field density against ${f(R.mix.targets.byGmm, 3)} Mg/m³ (${f(R.mix.targets.pctGmm, 0)}% of Gmm).`);
+  else recs.push(`Redesign ${S.mix.id}: adjust the aggregate proportions or sources until the mix meets GHA Section 17, then repeat the Marshall tests.`);
+}
+function mixText(H, L) {
+  if (!R.mix.ok) return;
+  H('Asphalt mix design');
+  R.mix.sets.forEach((s) => L.push(`${f(s.pb, 1)}%: Gmb ${f(s.gmb, 3)}, Va ${f(s.va, 1)}%, VMA ${f(s.vma, 1)}%, VFB ${s.vfa === null ? '-' : f(s.vfa, 0)}%, stability ${s.stab === null ? '-' : f(s.stab, 1)} kN, flow ${s.flow === null ? '-' : f(s.flow, 1)} mm`));
+  if (R.mixHas) L.push(mixVerdict());
+}
+
+
+const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, bh: renderBh, lab: renderLab, fdn: renderFdn, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
 function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
@@ -5397,6 +5867,8 @@ function refresh() {
     refreshLab();
   } else if (t === 'pave') {
     refreshPave();
+  } else if (t === 'mix') {
+    refreshMix();
   } else if (t === 'dcp') {
     const i = S.ui.dcpPoint, a = R.dcp[i];
     S.dcp.points[i].readings.forEach((r, k) => { const c = $('#dz' + k); if (c) { const d = a.rows.find((x) => String(x.blows) === String(+r.blows)); c.textContent = d ? f(d.pen, 0) : '—'; } });
@@ -5529,7 +6001,7 @@ document.addEventListener('click', (e) => {
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
         cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), sd: blankSd(), ui: { tab: 'project', specimen: 0 }, isExample: false,
-        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
+        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), mix: blankMix(), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
       S.register = []; S.report = blankReport();
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       toast('New project started. Your specifications were kept.'); break;
@@ -5561,7 +6033,7 @@ document.addEventListener('click', (e) => {
     case 'delicl': S.stab.list[S.ui.stabi].iclPts.splice(i, 1); break;
     case 'printcert': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
     case 'printreport': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
-    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i)) return;
+    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i) && !mixClick(a, btn, i)) return;
   }
   render();
 });
