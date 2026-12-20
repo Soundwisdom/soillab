@@ -49,6 +49,7 @@ function normaliseFound(o) {
   normaliseMix(o);
   normaliseRehab(o);
   normaliseGravel(o);
+  normaliseDrain(o);
   normaliseSlope(o);
   normaliseConc(o);
   normaliseFeedback(o);
@@ -63,6 +64,7 @@ function computeFound() {
   computePave();
   computeRehab();
   computeGravel();
+  computeDrain();
   computeSlope();
   computeConc();
   R.bhA = S.bh.list.map((b, j) => GF.analyseBorehole(b, { phiMethod: pm, lab: labFor(j) }));
@@ -377,6 +379,7 @@ function foundMethods(meth) {
   paveMethods(meth);
   rehabMethods(meth);
   gravelMethods(meth);
+  drainMethods(meth);
   labMethods(meth);
   if (!R.bhHas) return;
   meth.add('Boreholes: BS 5930:2015; SPT BS EN ISO 22476-3, N60 with energy, rod length and borehole diameter corrections');
@@ -388,6 +391,7 @@ function foundReport(add) {
   paveReport(add);
   rehabReport(add);
   gravelReport(add);
+  drainReport(add);
   if (!R.bhHas) { labReport(add); return; }
   const bhs = S.bh.list.map((b, k) => ({ b, A: R.bhA[k], k })).filter((x) => x.A.strata.length);
   add('Ground investigation', `<div class="tbl-wrap"><table>${thr(['<Borehole', '<Location', 'Ground level (m)', 'Depth (m)', '<Method', 'Water struck / standing (m)', 'SPT'])}<tbody>
@@ -409,6 +413,7 @@ function foundConclusions(con, recs) {
   paveConclusions(con, recs);
   rehabConclusions(con, recs);
   gravelConclusions(con, recs);
+  drainConclusions(con, recs);
   if (!R.bhHas) return;
   S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) con.push(`Ground conditions, ${t}`); });
   if (R.shalHas) {
@@ -423,6 +428,7 @@ function foundText(H, L) {
   paveText(H, L);
   rehabText(H, L);
   gravelText(H, L);
+  drainText(H, L);
   if (!R.bhHas) { labText(H, L); return; }
   H('Ground investigation'); S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) L.push(t); });
   labText(H, L);

@@ -129,6 +129,17 @@ The example tests in the app are made up from chosen parameters (for example c' 
 | Conformity | GHA Table 2.4 (BS EN 206): initial production mean of three consecutive results ≥ fck + 4, continuous (more than 15 results) ≥ fck + 1.48 σ, any result ≥ fck − 4; Table 2.5 minimum current margins; cl. 2.10.3 non-complying batches |
 | Mix design | DoE method (Teychenné, Franklin and Erntroy, BRE, *Design of normal concrete mixes*, 2nd edition 1997): Table 2 approximate compressive strengths at w/c 0.5, Table 3 free-water contents (mixed aggregates 2/3 fine + 1/3 coarse), coarse aggregate split 1:2 (20 mm) and 1:1.5:3 (40 mm), maximum cement about 550 kg/m³. The Figure 4 curves are approximated by f = f0.5 · e^(−2.6 (w/c − 0.5)) to give a starting w/c, which the engineer replaces with a Figure 4 reading or trial-mix results; the wet density (Figure 5) is replaced by an absolute-volume calculation; the fine aggregate proportion (Figure 6) is entered |
 
+## Drainage and culverts
+| Topic | Reference |
+|---|---|
+| Design frequency | Ghana Road Design Guide (2023) Table 13.2, design and check storm frequencies by structure type and design class |
+| Peak flow | Rational method Q = C I A / 3.6 for catchments up to 1 km², Modified Rational method with ARF = 1 − 0.04 t^(−1/3) A^(1/2) above (eqs 13.3–13.5); weighted runoff coefficient (eq. 13.6); typical C as the middle of the ranges in Tables 13.4–13.6 |
+| Time of concentration | Kirpich, Tc = 0.0195 L^0.77 / S^0.385 minutes (eq. 13.15), with the 1.3–1.5 factor for grassed channels (cl. 13.3.1.2.6); minimum 5 minutes |
+| Rainfall intensity | Appendix C: intensity–duration–frequency tables for 71 stations (from the MRH 2016 review of the IDF curves); I(Tc, Tr) = I(0.4 h, Tr) / (Tc + 0.6)^0.96; return periods between the tabulated 5–100 years interpolated on log Tr. The 0.4 h values of each station are stored (2-year columns, where given, are not used) |
+| Outlet control | Eqs 13.96–13.99: H = (1 + ke + 19.6 n² L / R^1.33) V²/2g, HW = H + ho − L So, ho = TW (TW > D) or the greater of TW and (dc + D)/2; entrance losses Table 13.49 |
+| Inlet control | FHWA Hydraulic Design Series No. 5, *Hydraulic Design of Highway Culverts* (3rd edition, 2012), inlet control equations (unsubmerged form 1 and submerged, SI with Ku = 1.811, coefficients of Table C.1 for concrete and corrugated metal pipes and concrete boxes), which underlie the inlet control nomographs referred to in the Guide; checked against the Guide's worked example (cl. 13.6.14) |
+| Criteria | Allowable HW/D 1.5 and allowable headwater (cl. 13.6.12.2); minimum pipe 0.9 m (1.2 m on class A/B and multilane roads), box height 1.5 m (cl. 13.6.8); outlet end treatment Table 13.51; maximum channel velocities Table 13.52 |
+
 ## Slopes and embankments
 | Topic | Reference |
 |---|---|

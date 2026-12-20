@@ -3725,6 +3725,248 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
   else root.GeoConcrete = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
+<script>/* GeoLab drainage hydrology and culvert hydraulics. No DOM; used by the page and the tests.
+     Source:   Ghana Road Design Guide (2023), Chapter 13 and Appendix C.
+     Floods:   design and check storm frequencies by structure and design class, Table 13.2; Rational method
+               Q = C I A / 3.6 (A in km², up to 1 km²) and the Modified Rational method with ARF = 1 − 0.04 t^(−1/3) A^(1/2)
+               (eqs 13.3–13.5); weighted runoff coefficient (eq. 13.6, Tables 13.4–13.6); time of concentration by
+               Kirpich, Tc = 0.0195 L^0.77 / S^0.385 minutes (eq. 13.15); rainfall intensity from the Appendix C station
+               tables, I(Tc, Tr) = I(0.4 h, Tr) / (Tc + 0.6)^0.96 (Tc in hours).
+     Culverts: outlet control H = (1 + ke + 19.6 n² L / R^1.33) V²/2g, HW = H + ho − L So, ho = TW when TW > D, else the
+               greater of TW and (dc + D)/2 (eqs 13.96–13.99), entrance losses Table 13.49; inlet control by the FHWA
+               HDS-5 (2012) inlet control equations that underlie the nomographs the Guide uses (unsubmerged form 1 and
+               submerged form, SI with Ku = 1.811, interpolated between Q/AD^0.5 = 3.5 and 4.0); allowable HW/D 1.5
+               (cl. 13.6.12.2); minimum sizes cl. 13.6.8; outlet end treatment Table 13.51; channel velocities Table 13.52. */
+(function (root) {
+  'use strict';
+  const num = (v) => { if (v === '' || v === null || v === undefined) return null; const x = +v; return Number.isFinite(x) ? x : null; };
+  const G = 9.81;
+
+  /* ---------- rainfall: Appendix C, intensity (mm/h) for 0.4 h at return periods 5–100 years ---------- */
+  const RETURN = [5, 10, 15, 20, 25, 50, 75, 100];
+  const STATIONS = {
+    'Abetifi': [83.59, 95.59, 101.9, 107.31, 110.92, 122.64, 129.85, 134.36],
+    'Accra': [103.7, 128.95, 146.08, 158.71, 169.53, 206.5, 231.75, 250.69],
+    'Ada Foah': [106.41, 128.05, 140.67, 149.69, 156.9, 181.25, 195.68, 206.5],
+    'Adidome': [88.28, 103.7, 112.72, 119.03, 123.54, 138.87, 146.99, 153.3],
+    'Agona Nkwanta': [138.87, 170.43, 189.37, 202.89, 212.81, 246.18, 266.02, 280.44],
+    'Akatsi': [81.79, 92.88, 99.19, 103.7, 107.31, 117.23, 122.64, 126.25],
+    'Akim Oda': [66.82, 91.08, 96.49, 100.09, 103.7, 112.72, 118.13, 121.74],
+    'Akosombo': [86.84, 95.59, 100.09, 102.8, 105.5, 112.72, 116.33, 119.03],
+    'Akuse': [89.72, 99.19, 104.6, 108.21, 110.92, 119.03, 123.54, 127.15],
+    'Apam': [108.21, 137.97, 156.9, 171.33, 183.06, 222.73, 247.98, 267.82],
+    'Asamankese': [135.26, 165.02, 182.15, 193.88, 202.89, 230.85, 247.98, 258.8],
+    'Asankragua': [87.74, 102.8, 111.82, 118.13, 122.64, 137.07, 145.18, 151.49],
+    'Asante Bekwai': [91.08, 106.41, 115.42, 121.74, 127.15, 142.48, 151.49, 157.81],
+    'Asante Mampong': [95.59, 106.41, 111.82, 116.33, 118.13, 126.25, 129.85, 132.56],
+    'Asesewa': [96.49, 113.62, 123.54, 129.85, 135.26, 150.59, 159.61, 166.82],
+    'Assin Fosu': [94.68, 108.21, 115.42, 120.83, 124.44, 136.16, 143.38, 147.89],
+    'Asutsuare': [86.57, 105.5, 116.33, 124.44, 129.85, 146.99, 156.9, 164.12],
+    'Atebubu': [106.41, 128.05, 141.57, 150.59, 158.71, 183.96, 199.29, 211.01],
+    'Axim': [150.59, 170.43, 181.25, 188.47, 193.88, 211.01, 220.93, 228.14],
+    'Babile': [80.17, 91.08, 97.39, 101.9, 104.6, 115.42, 120.83, 125.34],
+    'Bechem': [92.88, 106.41, 114.52, 119.93, 124.44, 137.07, 145.18, 150.59],
+    'Benso': [105.5, 118.13, 124.44, 128.95, 132.56, 141.57, 146.99, 149.69],
+    'Berekum': [76.02, 82.87, 86.48, 88.82, 90.18, 95.59, 98.29, 100.09],
+    'Bimbila': [91.08, 106.41, 115.42, 120.83, 126.25, 140.67, 148.79, 154.2],
+    'Bole': [85.4, 97.39, 104.6, 109.11, 112.72, 123.54, 129.85, 133.46],
+    'Damango': [75.12, 86.12, 93.78, 99.19, 103.7, 119.93, 130.75, 139.77],
+    'Duayaw Nkwanta': [73.85, 82.87, 88.01, 91.98, 94.68, 102.8, 107.31, 110.92],
+    'Dunkwa on Offin': [92.88, 104.6, 110.92, 116.33, 119.93, 130.75, 137.07, 141.57],
+    'Enchi': [93.78, 103.7, 108.21, 111.82, 113.62, 119.93, 122.64, 125.34],
+    'Gambaga': [76.56, 88.91, 95.59, 100.09, 102.8, 112.72, 117.23, 120.83],
+    'Half Assini': [162.32, 191.17, 207.4, 219.13, 227.24, 254.29, 268.72, 279.54],
+    'Ho': [90.18, 103.7, 111.82, 117.23, 121.74, 136.16, 145.18, 151.49],
+    'Kete Krachi': [109.11, 125.34, 134.36, 140.67, 145.18, 160.51, 168.63, 174.04],
+    'Kibi': [83.59, 99.19, 109.11, 115.42, 120.83, 138.87, 148.79, 156.9],
+    'Kintampo': [88.46, 107.31, 119.93, 128.95, 137.07, 163.22, 181.25, 194.78],
+    'Koforidua': [88.19, 103.7, 113.62, 120.83, 126.25, 146.08, 158.71, 167.73],
+    'Konongo': [90.08, 102.8, 110.92, 115.42, 119.93, 131.66, 138.87, 144.28],
+    'Kpando': [101, 117.23, 127.15, 133.46, 138.87, 154.2, 163.22, 169.53],
+    'Kpeve': [87.11, 99.19, 106.41, 110.92, 114.52, 126.25, 132.56, 137.07],
+    'Kumasi': [92.88, 104.6, 110.92, 115.42, 119.03, 128.95, 134.36, 138.87],
+    'Kusi': [89.63, 101.9, 108.21, 112.72, 116.33, 128.05, 134.36, 138.87],
+    'Kwadaso': [80.17, 87.02, 90.18, 92.88, 93.78, 98.29, 101, 101.9],
+    'Kwame Danso': [87.74, 112.72, 128.95, 141.57, 152.4, 190.27, 216.42, 236.26],
+    'Manga Bawku': [85.94, 100.09, 108.21, 114.52, 119.03, 132.56, 140.67, 146.08],
+    'Nadawli': [67.45, 77.37, 82.78, 86.57, 89.54, 98.29, 103.7, 107.31],
+    'Navrongo': [83.77, 103.7, 117.23, 129.85, 139.77, 179.45, 210.11, 234.46],
+    'Nkoranza': [82.96, 94.68, 101, 105.5, 109.11, 119.93, 126.25, 130.75],
+    'Nkroful': [165.92, 188.47, 200.19, 207.4, 212.81, 227.24, 235.36, 239.87],
+    'Nsawam': [96.49, 110.92, 119.93, 125.34, 129.85, 144.28, 152.4, 158.71],
+    'Obuasi': [98.29, 115.42, 124.44, 130.75, 135.26, 149.69, 157.81, 164.12],
+    'Pomadze': [98.29, 118.13, 129.85, 138.87, 146.08, 170.43, 184.86, 196.58],
+    'Prang': [100.09, 124.44, 140.67, 154.2, 165.02, 202.89, 229.04, 249.78],
+    'Salaga': [95.59, 108.21, 115.42, 119.93, 123.54, 134.36, 140.67, 145.18],
+    'Saltpond': [113.62, 131.66, 141.57, 147.89, 153.3, 169.53, 178.55, 185.76],
+    'Sandema': [90.18, 116.33, 135.26, 150.59, 163.22, 211.91, 246.18, 274.13],
+    'Sefwi Bekwai': [91.08, 101.9, 107.31, 110.92, 113.62, 122.64, 127.15, 130.75],
+    'Sunyani': [90.18, 104.6, 112.72, 119.03, 123.54, 137.97, 146.08, 152.4],
+    'Takoradi': [110.01, 125.34, 134.36, 140.67, 145.18, 159.61, 168.63, 174.94],
+    'Takwa': [101.9, 117.23, 125.34, 131.66, 136.16, 149.69, 156.9, 162.32],
+    'Tamale': [88.37, 101, 108.21, 112.72, 117.23, 128.95, 137.07, 141.57],
+    'Techiman': [85.67, 97.39, 103.7, 108.21, 111.82, 121.74, 128.05, 132.56],
+    'Tema': [84.04, 98.29, 107.31, 113.62, 119.03, 135.26, 145.18, 152.4],
+    'Tumu': [82.15, 93.78, 100.09, 104.6, 107.31, 118.13, 124.44, 128.05],
+    'Twifo Praso': [85.04, 98.29, 106.41, 112.72, 117.23, 133.46, 143.38, 150.59],
+    'Wa': [75.66, 86.66, 92.88, 97.39, 101, 110.92, 117.23, 121.74],
+    'Walewale': [80.62, 96.49, 106.41, 114.52, 120.83, 143.38, 158.71, 170.43],
+    'Wassa Akropong': [121.77, 140.76, 150.82, 158.64, 164.22, 180.98, 191.04, 197.74],
+    'Wenchi': [88.55, 101, 108.21, 112.72, 117.23, 128.95, 136.16, 141.57],
+    'Yendi': [88.73, 101, 107.31, 112.72, 116.33, 127.15, 133.46, 137.97],
+    'Zabzugu': [91.98, 103.7, 110.92, 115.42, 119.03, 129.85, 136.16, 140.67],
+    'Zuarungu': [78.27, 91.08, 98.29, 103.7, 108.21, 121.74, 130.75, 137.07],
+  };
+  /* intensity (mm/h) for duration t (h) and return period Tr; Tr between the tabulated values is interpolated on log Tr */
+  function intensity(station, Tr, t) {
+    const r = STATIONS[station]; if (!r || !(t > 0) || !(Tr > 0)) return null;
+    let I04;
+    if (Tr <= RETURN[0]) I04 = r[0]; else if (Tr >= RETURN[RETURN.length - 1]) I04 = r[r.length - 1];
+    else { const k = RETURN.findIndex((x) => x >= Tr); const a = RETURN[k - 1], b = RETURN[k]; I04 = r[k - 1] + ((Math.log(Tr) - Math.log(a)) / (Math.log(b) - Math.log(a))) * (r[k] - r[k - 1]); }
+    return I04 / (t + 0.6) ** 0.96;
+  }
+
+  /* ---------- Table 13.2 design and check storm frequencies (years) by design class ---------- */
+  const CLASSES = ['A', 'B', 'C', 'D', 'E'];
+  const FREQ = {
+    gutters: ['Gutters and inlets', [[10, 25], [10, 25], [10, 25], [5, 10], [5, 10]]],
+    ditches: ['Side ditches', [[10, 25], [10, 25], [10, 25], [5, 10], [5, 10]]],
+    ford: ['Vented fords', [null, null, null, [5, 10], [5, 10]]],
+    minor: ['Minor culverts (span ≤ 2 m)', [[25, 50], [25, 50], [25, 50], [10, 25], [10, 25]]],
+    major: ['Major culverts (2 m < span ≤ 6 m)', [[50, 100], [50, 100], [25, 50], [25, 50], [25, 50]]],
+    short: ['Short span bridges (6–15 m)', [[50, 100], [50, 100], [25, 50], [25, 50], [25, 50]]],
+    medium: ['Medium span bridges (15–50 m)', [[100, 200], [100, 200], [100, 200], [50, 100], [50, 100]]],
+  };
+  const frequency = (kind, cls) => { const r = FREQ[kind]; if (!r) return null; const v = r[1][CLASSES.indexOf(cls)]; return v ? { design: v[0], check: v[1] } : null; };
+
+  /* ---------- runoff ---------- */
+  /* typical values: middle of the ranges in Tables 13.4–13.6 */
+  const C_PRESETS = {
+    paved: ['Paved road and shoulder (Table 13.4)', 0.85], gravelroad: ['Gravel road surface (Table 13.4)', 0.5], fineSoil: ['Fine grained soil slopes (Table 13.4)', 0.53],
+    coarseSoil: ['Coarse grained soil slopes (Table 13.4)', 0.2], grassSand: ['Grass on sandy soil, 2–7% (Table 13.4)', 0.13], grassClay: ['Grass on clayey soil, 2–7% (Table 13.4)', 0.2],
+    farm: ['Farm (Table 13.4)', 0.2], residential: ['Residential area (Table 13.5)', 0.6], forest: ['Forest area (Table 13.6)', 0.3], flatArable: ['Flat arable area (Table 13.6)', 0.53],
+    rugged: ['Rugged land and forests (Table 13.6)', 0.63], mountain: ['Steep mountainous area (Table 13.6)', 0.83], urban: ['Urban area (Table 13.6)', 0.75],
+  };
+  const kirpich = (L, S) => (L > 0 && S > 0 ? (0.0195 * L ** 0.77) / S ** 0.385 : null); // minutes
+  function flood(inp) {
+    inp = inp || {}; const w = [];
+    const subs = (inp.areas || []).map((a) => ({ name: a.name || '', A: num(a.A), C: num(a.C) ?? (C_PRESETS[a.type] || [])[1] ?? null })).filter((a) => a.A > 0 && a.C !== null);
+    if (!subs.length) return { ok: false, warnings: ['Enter the catchment areas and their runoff coefficients.'] };
+    const unit = inp.unit === 'km2' ? 1 : inp.unit === 'm2' ? 1e-6 : 0.01; // hectares by default
+    const A = subs.reduce((s, a) => s + a.A, 0) * unit, Cw = subs.reduce((s, a) => s + a.A * a.C, 0) / subs.reduce((s, a) => s + a.A, 0);
+    const L = num(inp.L), S = num(inp.S) !== null ? num(inp.S) / 100 : null, kf = num(inp.kf) ?? 1;
+    const tcK = kirpich(L, S), tcMin = num(inp.tc) ?? (tcK !== null ? Math.max(5, tcK * kf) : null);
+    if (tcMin === null) return { ok: false, warnings: ['Enter the flow path length and slope (or the time of concentration).'] };
+    if (tcK !== null && tcK * kf < 5 && num(inp.tc) === null) w.push('Time of concentration below 5 minutes: 5 minutes used.');
+    const fr = frequency(inp.kind, inp.cls), Tr = num(inp.Tr) ?? (fr ? fr.design : null), Trc = fr ? fr.check : null, tc = tcMin / 60;
+    const I = num(inp.I) ?? intensity(inp.station, Tr, tc), Ic = Trc && num(inp.I) === null ? intensity(inp.station, Trc, tc) : null;
+    if (I === null) return { ok: false, warnings: ['Choose the rainfall station and return period (or enter the intensity).'] };
+    const modified = A > 1, ARF = modified ? 1 - 0.04 * tc ** (-1 / 3) * Math.sqrt(A) : 1;
+    const Q = (ARF * Cw * I * A) / 3.6, Qc = Ic !== null ? (ARF * Cw * Ic * A) / 3.6 : null;
+    if (tcMin > 30) w.push(`Time of concentration ${tcMin.toFixed(0)} minutes is over 30 minutes: use the Rational method with caution (cl. 13.3.1).`);
+    if (modified) w.push(`Catchment ${A.toFixed(2)} km² is over 1 km²: Modified Rational method with ARF ${ARF.toFixed(3)} (eq. 13.4).${A > 25 ? ' For large catchments use the NRCS or a statistical method (Table 13.3).' : ''}`);
+    return { ok: true, A, Cw, subs, tcK, tcMin, tc, Tr, TrFrom: num(inp.Tr) !== null ? 'entered' : 'Table 13.2', Trc, Ic, Qc, I, IFrom: num(inp.I) !== null ? 'entered' : `${inp.station}, Appendix C`, modified, ARF, Q, warnings: w };
+  }
+
+  /* ---------- culvert hydraulics ---------- */
+  /* HDS-5 inlet control coefficients (form 1): K, M, c, Y; Ks = −0.5 (+0.7 for mitred) */
+  const INLETS = {
+    rcpSquare: { label: 'Concrete pipe, square edge with headwall', shape: 'pipe', K: 0.0098, M: 2.0, c: 0.0398, Y: 0.67, ke: 0.5, n: 0.012 },
+    rcpSocket: { label: 'Concrete pipe, socket end with headwall', shape: 'pipe', K: 0.0018, M: 2.0, c: 0.0292, Y: 0.74, ke: 0.2, n: 0.012 },
+    rcpProject: { label: 'Concrete pipe, socket end projecting', shape: 'pipe', K: 0.0045, M: 2.0, c: 0.0317, Y: 0.69, ke: 0.2, n: 0.012 },
+    cmpHead: { label: 'Corrugated metal pipe, headwall', shape: 'pipe', K: 0.0078, M: 2.0, c: 0.0379, Y: 0.69, ke: 0.5, n: 0.024 },
+    cmpMitre: { label: 'Corrugated metal pipe, mitred to slope', shape: 'pipe', K: 0.021, M: 1.33, c: 0.0463, Y: 0.75, Ks: 0.7, ke: 0.7, n: 0.024 },
+    cmpProject: { label: 'Corrugated metal pipe, projecting', shape: 'pipe', K: 0.034, M: 1.5, c: 0.0553, Y: 0.54, ke: 0.9, n: 0.024 },
+    box3075: { label: 'Concrete box, wingwalls 30°–75°, square edge', shape: 'box', K: 0.026, M: 1.0, c: 0.0347, Y: 0.81, ke: 0.5, n: 0.013 },
+    box90: { label: 'Concrete box, headwall (wingwalls 90° or 15°)', shape: 'box', K: 0.061, M: 0.75, c: 0.04, Y: 0.8, ke: 0.5, n: 0.013 },
+    box0: { label: 'Concrete box, wingwalls parallel (extension of sides)', shape: 'box', K: 0.061, M: 0.75, c: 0.0423, Y: 0.82, ke: 0.7, n: 0.013 },
+  };
+  /* circular section at depth y: area, top width, wetted perimeter */
+  function circ(D, y) { const y2 = Math.min(Math.max(y, 1e-9), D), th = 2 * Math.acos(1 - (2 * y2) / D); return { A: (D * D / 8) * (th - Math.sin(th)), T: D * Math.sin(th / 2), P: (D * th) / 2 }; }
+  const rect = (B, y) => ({ A: B * y, T: B, P: B + 2 * y });
+  const bisect = (f, lo, hi) => { let a = lo, b = hi, fa = f(a); for (let k = 0; k < 80; k++) { const m = (a + b) / 2, fm = f(m); if ((fm > 0) === (fa > 0)) { a = m; fa = fm; } else b = m; } return (a + b) / 2; };
+  function critical(shape, D, B, Q) {
+    if (shape === 'box') return Math.min(D, ((Q / B) ** 2 / G) ** (1 / 3));
+    const f = (y) => { const s = circ(D, y); return (Q * Q) / G - (s.A ** 3) / s.T; };
+    return f(0.999 * D) > 0 ? D : bisect(f, 1e-4, 0.999 * D);
+  }
+  function normal(shape, D, B, Q, n, S) {
+    if (!(S > 0)) return null;
+    const sec = (y) => (shape === 'box' ? rect(B, y) : circ(D, y)), cap = (y) => { const s = sec(y); return (s.A * (s.A / s.P) ** (2 / 3) * Math.sqrt(S)) / n; };
+    const top = shape === 'box' ? D : 0.938 * D; // full-flow maximum of a pipe at about 94% depth
+    if (cap(top) < Q) return { full: true, y: D };
+    return { full: false, y: bisect((y) => cap(y) - Q, 1e-4, top) };
+  }
+  /* one barrel: { shape, D (pipe diameter or box rise, m), B (box span), L, So, n, ke, inlet, TW, Q (per barrel) } */
+  function barrel(c) {
+    const I = INLETS[c.inlet] || INLETS.rcpSquare, shape = I.shape, D = num(c.D), B = shape === 'box' ? num(c.B) : D, L = num(c.L) ?? 0, So = (num(c.So) ?? 0) / 100;
+    const n = num(c.n) ?? I.n, ke = num(c.ke) ?? I.ke, TW = num(c.TW) ?? 0, Q = num(c.Q);
+    if (!(D > 0) || !(B > 0) || !(Q > 0)) return null;
+    const A = shape === 'box' ? B * D : (Math.PI * D * D) / 4, P = shape === 'box' ? 2 * (B + D) : Math.PI * D, R = A / P;
+    // inlet control (HDS-5): Ku Q / (A D^0.5)
+    const X = (1.811 * Q) / (A * Math.sqrt(D)), Ks = I.Ks ?? -0.5, dc = critical(shape, D, B, Q);
+    const sc = shape === 'box' ? rect(B, dc) : circ(D, dc), Vc = Q / sc.A, Hc = dc + (Vc * Vc) / (2 * G);
+    const un = Hc / D + I.K * X ** I.M + Ks * So, sub = I.c * X * X + I.Y + Ks * So;
+    const hwD = X <= 3.5 ? un : X >= 4 ? sub : un + ((X - 3.5) / 0.5) * (sub - un);
+    const HWi = hwD * D;
+    // outlet control, full barrel (Guide eqs 13.96–13.99)
+    const V = Q / A, H = (1 + ke + (19.6 * n * n * L) / R ** 1.33) * (V * V) / (2 * G);
+    const ho = TW > D ? TW : Math.max(TW, (dc + D) / 2), HWo = H + ho - L * So;
+    const ctrl = HWi >= HWo ? 'inlet' : 'outlet', HW = Math.max(HWi, HWo);
+    // outlet velocity: normal depth (inlet control) or the outlet depth (outlet control)
+    const nd = normal(shape, D, B, Q, n, So);
+    let Vo;
+    if (ctrl === 'inlet' && nd && !nd.full) { const s = shape === 'box' ? rect(B, nd.y) : circ(D, nd.y); Vo = Q / s.A; }
+    else { const y = Math.min(D, Math.max(dc, TW)), s = shape === 'box' ? rect(B, y) : circ(D, y); Vo = Q / s.A; }
+    return { shape, D, B, L, So, n, ke, A, R, X, dc, HWi, hwDi: HWi / D, H, ho, HWo, ctrl, HW, hwD: HW / D, V, Vo, yn: nd ? nd.y : null, inletLabel: I.label };
+  }
+  const endTreatment = (V) => (V <= 1.8 ? 'None' : V <= 3 ? 'CE-1 Class I riprap at end sections; none at headwalls' : V <= 4.3 ? 'CE-1 Class I riprap' : V <= 5.8 ? 'CE-1 Class II riprap' : 'Special design'); // Table 13.51
+  const VLIMITS = { clay: ['Stiff clay', 1.0, 1.5], silt: ['Silty soil / sandy clay', 0.6, 0.9], fsand: ['Fine sand / coarse silt', 0.4, 0.7], sandy: ['Sandy soil', 0.5, 0.7], firm: ['Firm soil / coarse sand', 0.7, 1.0], sandgravel: ['Graded sand and gravel', 1.2, 1.5], gravel10: ['Gravel (10 mm)', 1.2, 1.5], gravel25: ['Coarse gravel (25 mm)', 1.5, 1.9], cobbles: ['Cobbles (100 mm)', 3.0, 3.5], grass: ['Well established grass in good soil', 1.8, 2.4] }; // Table 13.52
+  const minSize = (cls, multilane) => (cls === 'A' || cls === 'B' || multilane ? 1.2 : 0.9); // cl. 13.6.8 (pipes); boxes 1.5 m high
+  /* culvert: { Q (total), cells, shape..., AHW, cls, multilane } */
+  function culvert(inp) {
+    inp = inp || {}; const w = [], Qt = num(inp.Q), cells = Math.max(1, Math.round(num(inp.cells) ?? 1));
+    if (!(Qt > 0)) return { ok: false, warnings: ['Enter the design discharge (from the flood estimate or entered).'] };
+    const b = barrel({ ...inp, Q: Qt / cells });
+    if (!b) return { ok: false, warnings: ['Enter the culvert size.'] };
+    const AHW = num(inp.AHW), lim = 1.5;
+    const ok = b.hwD <= lim + 1e-9 && (AHW === null || b.HW <= AHW + 1e-9);
+    if (b.hwD > lim) w.push(`HW/D ${b.hwD.toFixed(2)} is over 1.5 (cl. 13.6.12.2 viii): enlarge the culvert or add barrels.`);
+    if (AHW !== null && b.HW > AHW) w.push(`Headwater ${b.HW.toFixed(2)} m is above the allowable ${AHW} m.`);
+    const ms = minSize(inp.cls, inp.multilane === true || inp.multilane === 'true');
+    if (b.shape === 'pipe' && b.D < ms - 1e-9) w.push(`Pipe diameter ${b.D} m is below the minimum ${ms} m for this road (cl. 13.6.8).`);
+    if (b.shape === 'box' && b.D < 1.5 - 1e-9) w.push('Box culvert height below the recommended minimum of 1.5 m (cl. 13.6.8).');
+    const vl = VLIMITS[inp.bed], vOk = vl ? b.Vo <= vl[inp.silt === true || inp.silt === 'true' ? 2 : 1] + 1e-9 : null;
+    if (vl && !vOk) w.push(`Outlet velocity ${b.Vo.toFixed(2)} m/s exceeds ${vl[inp.silt === true || inp.silt === 'true' ? 2 : 1]} m/s for ${vl[0].toLowerCase()} (Table 13.52): protect the outlet channel.`);
+    const Qc = num(inp.Qc), bc = Qc > 0 ? barrel({ ...inp, Q: Qc / cells }) : null;
+    return { ok: true, Qt, cells, b, bc, Qc, AHW, lim, pass: ok, end: endTreatment(b.Vo), vl, vOk, minSize: ms, warnings: w };
+  }
+  /* smallest standard pipe (or box) that passes */
+  const PIPES = [0.6, 0.9, 1.05, 1.2, 1.5, 1.8, 2.1, 2.4];
+  const BOXES = [[1.5, 1.5], [2.0, 1.5], [2.0, 2.0], [2.5, 2.0], [3.0, 2.0], [3.0, 2.5], [3.0, 3.0], [4.0, 3.0]];
+  function sizeUp(inp) {
+    const I = INLETS[inp.inlet] || INLETS.rcpSquare, cellsList = [1, 2, 3, 4, 5, 6];
+    for (const cells of cellsList) {
+      if (I.shape === 'pipe') { for (const D of PIPES) { if (D < minSize(inp.cls, inp.multilane === true || inp.multilane === 'true') - 1e-9) continue; const r = culvert({ ...inp, cells, D: String(D) }); if (r.ok && r.pass) return { cells, D, r }; } }
+      else for (const [B, D] of BOXES) { const r = culvert({ ...inp, cells, B: String(B), D: String(D) }); if (r.ok && r.pass) return { cells, B, D, r }; }
+    }
+    return null;
+  }
+
+  /* ---------- example (made up): culvert under a feeder road near Kumasi ---------- */
+  function example() {
+    return { station: 'Kumasi', cls: 'D', kind: 'minor', Tr: '', unit: 'ha', L: '650', S: '2.5', kf: '1', tc: '', I: '',
+      areas: [{ name: 'Farmland', A: '18', C: '', type: 'farm' }, { name: 'Village', A: '4', C: '', type: 'residential' }, { name: 'Road and shoulders', A: '1.2', C: '', type: 'gravelroad' }],
+      culvert: { Q: '', cells: '2', inlet: 'rcpSquare', D: '0.9', B: '', L: '12', So: '1.0', n: '', ke: '', TW: '0.6', AHW: '1.8', multilane: false, bed: 'silt', silt: true } };
+  }
+
+  /* headwater against discharge for one size (performance curve) */
+function curve(inp, Qmax) { const cells = Math.max(1, Math.round(num(inp.cells) ?? 1)), out = []; for (let k = 1; k <= 30; k++) { const Q = (Qmax * k) / 30, b = barrel({ ...inp, Q: Q / cells }); if (b) out.push({ Q, HW: b.HW, HWi: b.HWi, HWo: b.HWo }); } return out; }
+  const api = { curve, RETURN, STATIONS, intensity, CLASSES, FREQ, frequency, C_PRESETS, kirpich, flood, INLETS, circ, critical, normal, barrel, endTreatment, VLIMITS, minSize, culvert, PIPES, BOXES, sizeUp, example };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.GeoDrain = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
 <script>
 (function () {
 'use strict';
@@ -3835,7 +4077,7 @@ const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands
 const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
 const blankDcpPoint = (n) => ({ id: `DCP-${String(n).padStart(2, '0')}`, chainage: '', offset: '', zero: '', readings: [{ blows: '0', reading: '' }, ...Array.from({ length: 9 }, (_, k) => ({ blows: String((k + 1) * 5), reading: '' }))] });
 const TABS = [
-  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['mix', 'Asphalt mix'], ['pave', 'Pavement design'], ['rehab', 'Rehabilitation'], ['gravel', 'Gravel roads'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['slope', 'Slopes'], ['conc', 'Concrete'], ['summary', 'Summary'], ['report', 'Report'], ['feedback', 'Send feedback'],
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['mix', 'Asphalt mix'], ['pave', 'Pavement design'], ['rehab', 'Rehabilitation'], ['gravel', 'Gravel roads'], ['drain', 'Drainage'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['slope', 'Slopes'], ['conc', 'Concrete'], ['summary', 'Summary'], ['report', 'Report'], ['feedback', 'Send feedback'],
 ];
 /* ---------- road materials data (field density raw readings, aggregates, stabilisation, certificates) ---------- */
 const tins2 = () => [{ no: '', tin: '', wet: '', dry: '' }, { no: '', tin: '', wet: '', dry: '' }];
@@ -5513,6 +5755,7 @@ function normaliseFound(o) {
   normaliseMix(o);
   normaliseRehab(o);
   normaliseGravel(o);
+  normaliseDrain(o);
   normaliseSlope(o);
   normaliseConc(o);
   normaliseFeedback(o);
@@ -5527,6 +5770,7 @@ function computeFound() {
   computePave();
   computeRehab();
   computeGravel();
+  computeDrain();
   computeSlope();
   computeConc();
   R.bhA = S.bh.list.map((b, j) => GF.analyseBorehole(b, { phiMethod: pm, lab: labFor(j) }));
@@ -5841,6 +6085,7 @@ function foundMethods(meth) {
   paveMethods(meth);
   rehabMethods(meth);
   gravelMethods(meth);
+  drainMethods(meth);
   labMethods(meth);
   if (!R.bhHas) return;
   meth.add('Boreholes: BS 5930:2015; SPT BS EN ISO 22476-3, N60 with energy, rod length and borehole diameter corrections');
@@ -5852,6 +6097,7 @@ function foundReport(add) {
   paveReport(add);
   rehabReport(add);
   gravelReport(add);
+  drainReport(add);
   if (!R.bhHas) { labReport(add); return; }
   const bhs = S.bh.list.map((b, k) => ({ b, A: R.bhA[k], k })).filter((x) => x.A.strata.length);
   add('Ground investigation', `<div class="tbl-wrap"><table>${thr(['<Borehole', '<Location', 'Ground level (m)', 'Depth (m)', '<Method', 'Water struck / standing (m)', 'SPT'])}<tbody>
@@ -5873,6 +6119,7 @@ function foundConclusions(con, recs) {
   paveConclusions(con, recs);
   rehabConclusions(con, recs);
   gravelConclusions(con, recs);
+  drainConclusions(con, recs);
   if (!R.bhHas) return;
   S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) con.push(`Ground conditions, ${t}`); });
   if (R.shalHas) {
@@ -5887,6 +6134,7 @@ function foundText(H, L) {
   paveText(H, L);
   rehabText(H, L);
   gravelText(H, L);
+  drainText(H, L);
   if (!R.bhHas) { labText(H, L); return; }
   H('Ground investigation'); S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) L.push(t); });
   labText(H, L);
@@ -7720,8 +7968,109 @@ function feedbackClick(a) {
   }
 }
 
+/* ---------- Drainage tab: flood estimate and culvert sizing ----------
+   Inlined into the page script by build.js (at the DRAINUI marker in app.html). Uses the page's state and helpers like pave-ui.js.
+   Calculations are in drain.js (window.GeoDrain), after the Ghana Road Design Guide (2023) Chapter 13 and Appendix C. */
+const GD = window.GeoDrain;
+function drArea(x) { return Object.assign({ name: '', A: '', C: '', type: 'farm' }, x || {}); }
+function blankDrain() {
+  return { title: '', station: 'Accra', cls: 'D', kind: 'minor', Tr: '', unit: 'ha', L: '', S: '', kf: '1', tc: '', I: '', areas: [drArea()],
+    culvert: { Q: '', cells: '1', inlet: 'rcpSquare', D: '0.9', B: '', L: '12', So: '1.0', n: '', ke: '', TW: '', AHW: '', multilane: false, bed: '', silt: true }, sized: null };
+}
+function normaliseDrain(o) {
+  const b = blankDrain();
+  if (!o.drain) { o.drain = b; if (o.isExample) Object.assign(o.drain, window.GeoDrain.example(), { title: 'Culvert at km 2+350, feeder road near Kumasi (example)' }); }
+  o.drain = Object.assign(b, o.drain, { culvert: Object.assign(b.culvert, (o.drain || {}).culvert || {}) });
+  o.drain.areas = (o.drain.areas || []).map(drArea);
+}
+function computeDrain() {
+  const D = S.drain;
+  R.drFlood = GD.flood(D);
+  const Q = nn(D.culvert.Q) ?? (R.drFlood.ok ? +R.drFlood.Q.toFixed(3) : null), Qc = nn(D.culvert.Q) === null && R.drFlood.ok ? R.drFlood.Qc : null;
+  R.drQFrom = nn(D.culvert.Q) !== null ? 'entered' : R.drFlood.ok ? 'flood estimate' : null;
+  R.drCulv = GD.culvert({ ...D.culvert, Q, Qc, cls: D.cls });
+  R.drainHas = R.drFlood.ok || R.drCulv.ok;
+}
+const drLabel = () => GD.FREQ[S.drain.kind] ? GD.FREQ[S.drain.kind][0] : '';
 
-const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, conc: renderConc, feedback: renderFeedback, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
+function drFloodOut() {
+  const r = R.drFlood; if (!r.ok) return notes(r.warnings);
+  return `<div class="results">${tile('Catchment', f(r.A, 3), 'km²', `${f(r.A * 100, 1)} ha`)}${tile('Runoff coefficient', f(r.Cw, 2), '', 'weighted (eq. 13.6)')}${tile('Time of concentration', f(r.tcMin, 1), 'min', r.tcK !== null ? 'Kirpich (eq. 13.15)' : 'entered')}${tile('Intensity', f(r.I, 1), 'mm/h', `${r.Tr}-year, ${esc(r.IFrom)}`)}${tile('Design flood', f(r.Q, 3), 'm³/s', `${r.Tr}-year (${esc(r.TrFrom)})${r.Qc ? `; ${r.Trc}-year check ${f(r.Qc, 3)}` : ''}`, true)}</div>
+    <p class="sub">${r.modified ? `Modified Rational method Q = ARF · C I A / 3.6, ARF = 1 − 0.04 t^(−1/3) A^(1/2) = ${f(r.ARF, 3)}` : 'Rational method Q = C I A / 3.6 (A in km², I in mm/h)'} (Ghana Road Design Guide 2023 eqs 13.3–13.5). Intensity I = I(0.4 h) / (Tc + 0.6)^0.96 from the Appendix C table for the station; return period from Table 13.2 for ${esc(drLabel().toLowerCase())} on a class ${esc(S.drain.cls)} road unless entered.</p>${notes(r.warnings)}`;
+}
+function drAreaTable() {
+  const P = 'drain.areas', opts = Object.fromEntries(Object.entries(GD.C_PRESETS).map(([k, v]) => [k, `${v[0]} — C ${v[1]}`]));
+  return `<div class="tbl-wrap"><table>${thr(['<Sub-area', `Area (${S.drain.unit === 'km2' ? 'km²' : S.drain.unit === 'm2' ? 'm²' : 'ha'})`, '<Surface / land use', 'C (override)', ''])}<tbody>${S.drain.areas.map((a, j) => `<tr><td style="min-width:150px">${cell(`${P}.${j}.name`, 'tag wide')}</td><td>${cell(`${P}.${j}.A`)}</td><td><select data-act="set" data-key="${P}.${j}.type" aria-label="Surface">${Object.entries(opts).map(([v, n]) => `<option value="${v}" ${v === a.type ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></td><td>${cell(`${P}.${j}.C`)}</td><td><button class="rowx" data-act="drdelarea" data-i="${j}" aria-label="Remove">×</button></td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">Typical C values are the middle of the ranges in Tables 13.4–13.6; Table 13.6 is recommended for culverts and bridges. Enter a C to override.</p>`;
+}
+function drCurve(small) {
+  const c = R.drCulv; if (!c.ok) return '';
+  const Qm = Math.max(c.Qt, c.Qc || 0) * 1.4, pts = GD.curve({ ...S.drain.culvert }, Qm);
+  if (pts.length < 3) return '';
+  const lim = c.b.D * 1.5, ys = [...pts.map((p) => p.HW), lim, c.AHW || 0];
+  return lineChart({ label: 'Headwater against discharge', x: [0, Qm], y: [0, Math.ceil(Math.max(...ys) * 1.1 * 10) / 10], xl: 'Discharge (m³/s)', yl: 'Headwater depth (m)', xd: 1, yd: 1, small: true,
+    series: [{ name: 'Inlet control', pts: pts.map((p) => [p.Q, p.HWi]), color: 'var(--s2)', dash: true, marks: false }, { name: 'Outlet control', pts: pts.map((p) => [p.Q, p.HWo]), color: 'var(--s3)', dash: true, marks: false }, { name: 'Controlling', pts: pts.map((p) => [p.Q, p.HW]), color: 'var(--s1)', marks: false }],
+    extra: (F) => `<line x1="${F.m.l}" x2="${F.m.l + F.pw}" y1="${F.Y(lim)}" y2="${F.Y(lim)}" stroke="var(--crit)" stroke-dasharray="5 3"/><text x="${F.m.l + 4}" y="${F.Y(lim) - 4}" style="font-size:10px;fill:var(--crit)">HW/D = 1.5</text>`
+      + (c.AHW ? `<line x1="${F.m.l}" x2="${F.m.l + F.pw}" y1="${F.Y(c.AHW)}" y2="${F.Y(c.AHW)}" stroke="var(--accent)" stroke-dasharray="5 3"/><text x="${F.m.l + F.pw - 4}" y="${F.Y(c.AHW) - 4}" text-anchor="end" style="font-size:10px;fill:var(--accent)">allowable HW</text>` : '')
+      + `<line x1="${F.X(c.Qt)}" x2="${F.X(c.Qt)}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--ink)" stroke-opacity="0.5" stroke-dasharray="2 3"/><text x="${F.X(c.Qt) + 4}" y="${F.m.t + 12}" style="font-size:10px">design Q</text>` });
+}
+function drVerdict() {
+  const c = R.drCulv; if (!c.ok) return '';
+  const b = c.b, size = b.shape === 'box' ? `${c.cells} × ${f(b.B, 2)} m × ${f(b.D, 2)} m box` : `${c.cells} × ${f(b.D * 1000, 0)} mm pipe`;
+  return `${S.drain.title || 'The culvert'}: ${size}${c.cells > 1 ? 's' : ''} for ${f(c.Qt, 2)} m³/s (${R.drQFrom}): headwater ${f(b.HW, 2)} m (HW/D ${f(b.hwD, 2)}, ${b.ctrl} control), outlet velocity ${f(b.Vo, 2)} m/s. ${c.pass ? 'The culvert is adequate.' : 'The culvert is not adequate.'}${c.bc ? ` At the check flood (${f(c.Qc, 2)} m³/s) the headwater is ${f(c.bc.HW, 2)} m.` : ''}`;
+}
+function drCulvOut() {
+  const c = R.drCulv; if (!c.ok) return notes(c.warnings);
+  const b = c.b;
+  const tiles = `<div class="results">${tile('Discharge per barrel', f(c.Qt / c.cells, 3), 'm³/s', `${c.cells} barrel${c.cells > 1 ? 's' : ''}`)}${tile('Inlet control HW', f(b.HWi, 2), 'm', `HW/D ${f(b.hwDi, 2)} (HDS-5)`)}${tile('Outlet control HW', f(b.HWo, 2), 'm', `H ${f(b.H, 2)}, ho ${f(b.ho, 2)}`)}${tile('Headwater', f(b.HW, 2), 'm', `${b.ctrl} control, HW/D ${f(b.hwD, 2)}`, true)}${tile('Outlet velocity', f(b.Vo, 2), 'm/s', esc(c.end))}</div>`;
+  return `${tiles}<div class="verdict" style="margin:10px 0">${esc(drVerdict())}</div>
+    <p class="sub">Inlet control: HDS-5 equations for ${esc(b.inletLabel.toLowerCase())} (Ku Q / A D^0.5 = ${f(b.X, 2)}). Outlet control: H = (1 + ke + 19.6 n² L / R^1.33) V²/2g with ke ${b.ke}, n ${b.n}, L ${f(b.L, 1)} m, R ${f(b.R, 3)} m, V ${f(b.V, 2)} m/s; ho = ${f(b.ho, 2)} m (critical depth ${f(b.dc, 2)} m); HW = H + ho − L So (eqs 13.96–13.99). Allowable HW/D 1.5${c.AHW ? `, allowable headwater ${c.AHW} m` : ''}; outlet treatment Table 13.51.</p>
+    ${notes(c.warnings)}${S.drain.sized ? `<p class="note info">${S.drain.sized.text}</p>` : ''}`;
+}
+function renderDrain() {
+  const D = S.drain, P = 'drain', C = D.culvert, Q = 'drain.culvert', I = GD.INLETS[C.inlet] || GD.INLETS.rcpSquare;
+  return `<section class="panel"><div class="sheet"><h2>Catchment and design flood</h2><p class="sub">Peak flow by the Rational method (Modified Rational above 1 km²) with the rainfall intensity–duration–frequency tables of the Ghana Road Design Guide (2023) Appendix C.</p>
+      <div class="fields">${field('Structure', `${P}.title`, { wide: true })}${sel(`${P}.station`, Object.fromEntries(Object.keys(GD.STATIONS).map((k) => [k, k])), D.station, 'Rainfall station (Appendix C)')}${sel(`${P}.cls`, { A: 'A1/A2', B: 'B1/B2', C: 'C1/C2', D: 'D1/D2', E: 'E' }, D.cls, 'Road design class')}${sel(`${P}.kind`, Object.fromEntries(Object.entries(GD.FREQ).map(([k, v]) => [k, v[0]])), D.kind, 'Structure type', true)}
+        ${field('Return period', `${P}.Tr`, { num: 1, unit: 'years', ph: (() => { const fr = GD.frequency(D.kind, D.cls); return fr ? `${fr.design} (Table 13.2)` : ''; })() })}${sel(`${P}.unit`, { ha: 'hectares', km2: 'km²', m2: 'm²' }, D.unit, 'Area unit')}</div>
+      ${drAreaTable()}<div class="btns"><button class="btn" data-act="draddarea">Add sub-area</button></div>
+      <div class="fields">${field('Flow path length', `${P}.L`, { num: 1, unit: 'm' })}${field('Average slope', `${P}.S`, { num: 1, unit: '%' })}${field('Kirpich factor', `${P}.kf`, { num: 1, ph: '1 (1.3–1.5 for grassed channels)' })}${field('Tc (override)', `${P}.tc`, { num: 1, unit: 'min' })}${field('Intensity (override)', `${P}.I`, { num: 1, unit: 'mm/h' })}</div>
+      <div id="drFlood">${drFloodOut()}</div></div>
+    <div class="sheet"><h2>Culvert</h2><div class="fields">${sel(`${Q}.inlet`, Object.fromEntries(Object.entries(GD.INLETS).map(([k, v]) => [k, v.label])), C.inlet, 'Culvert and inlet', true)}${field('Barrels', `${Q}.cells`, { num: 1 })}${I.shape === 'box' ? field('Span B', `${Q}.B`, { num: 1, unit: 'm' }) : ''}${field(I.shape === 'box' ? 'Rise D' : 'Diameter D', `${Q}.D`, { num: 1, unit: 'm' })}
+        ${field('Length', `${Q}.L`, { num: 1, unit: 'm' })}${field('Barrel slope', `${Q}.So`, { num: 1, unit: '%' })}${field('Tailwater depth', `${Q}.TW`, { num: 1, unit: 'm' })}${field('Allowable headwater', `${Q}.AHW`, { num: 1, unit: 'm', ph: '0.5 m below shoulder' })}
+        ${field('Manning n', `${Q}.n`, { num: 1, ph: String(I.n) })}${field('Entrance loss ke', `${Q}.ke`, { num: 1, ph: `${I.ke} (Table 13.49)` })}${field('Discharge (override)', `${Q}.Q`, { num: 1, unit: 'm³/s' })}
+        ${sel(`${Q}.bed`, { '': 'Outlet channel: not checked', ...Object.fromEntries(Object.entries(GD.VLIMITS).map(([k, v]) => [k, v[0]])) }, C.bed, 'Outlet channel bed (Table 13.52)', true)}</div>
+      <div class="fields">${chk(`${Q}.multilane`, 'Multilane road (1.2 m minimum pipe)')}${chk(`${Q}.silt`, 'Water carrying silt')}</div>
+      <div id="drCulv">${drCulvOut()}</div><div id="drCurve" style="max-width:600px">${drCurve()}</div><div class="btns"><button class="btn" data-act="drsize">Find the smallest adequate size</button></div></div></section>`;
+}
+function refreshDrain() { const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; }; set('drFlood', drFloodOut()); set('drCulv', drCulvOut()); set('drCurve', drCurve()); }
+function drainClick(a, btn, i) {
+  const D = S.drain;
+  switch (a) {
+    case 'draddarea': D.areas.push(drArea()); return true;
+    case 'drdelarea': D.areas.splice(i, 1); return true;
+    case 'drsize': { const Q = nn(D.culvert.Q) ?? (R.drFlood.ok ? R.drFlood.Q : null); if (!Q) { toast('Work out the design flood first.'); return true; }
+      const r = GD.sizeUp({ ...D.culvert, Q, cls: D.cls });
+      if (!r) { D.sized = { text: 'No standard size up to six barrels meets HW/D 1.5 and the allowable headwater: consider a bridge or a larger box.' }; return true; }
+      if (r.B) { D.culvert.B = String(r.B); } D.culvert.D = String(r.D); D.culvert.cells = String(r.cells);
+      D.sized = { text: `Smallest adequate size: ${r.cells} × ${r.B ? `${r.B} m × ${r.D} m box` : `${r.D * 1000} mm pipe`}${r.cells > 1 ? 's' : ''} (HW ${f(r.r.b.HW, 2)} m, HW/D ${f(r.r.b.hwD, 2)}). The culvert fields have been set to it.` }; return true; }
+    default: return false;
+  }
+}
+function drainMethods(meth) { if (R.drainHas) meth.add('Drainage: Rational and Modified Rational methods with the Appendix C rainfall tables and Table 13.2 design frequencies, culvert hydraulics by inlet control (FHWA HDS-5) and outlet control, Ghana Road Design Guide (2023) Chapter 13'); }
+function drainReport(add) {
+  if (!R.drainHas) return;
+  add('Drainage and culverts', `${R.drFlood.ok ? `<h4>Design flood</h4>${drAreaTable().replace(/<select[^>]*>[\s\S]*?<option value="[^"]*" selected>([^<]*)<\/option>[\s\S]*?<\/select>/g, '$1').replace(/<input[^>]*value="([^"]*)"[^>]*>/g, '$1').replace(/<button[^>]*>[^<]*<\/button>/g, '')}${drFloodOut()}` : ''}${R.drCulv.ok ? `<h4>Culvert</h4>${drCulvOut()}${drCurve(true)}` : ''}`);
+}
+function drainConclusions(con, recs) {
+  if (!R.drCulv.ok) return; con.push(drVerdict());
+  const c = R.drCulv;
+  if (!c.pass) recs.push(`Enlarge the culvert at ${S.drain.title || 'the crossing'}${S.drain.sized && S.drain.sized.text ? ` (${S.drain.sized.text.split(':')[1].split('(')[0].trim()})` : ''} so that HW/D is at most 1.5 and the headwater is below the allowable level.`);
+  if (c.b.Vo > 1.8) recs.push(`Provide outlet protection at ${S.drain.title || 'the culvert'}: ${c.end} (Road Design Guide Table 13.51).`);
+}
+function drainText(H, L) { if (!R.drainHas) return; H('Drainage and culverts'); if (R.drFlood.ok) L.push(`Design flood ${f(R.drFlood.Q, 3)} m3/s (${R.drFlood.Tr}-year, ${S.drain.station}).`); if (R.drCulv.ok) L.push(drVerdict()); }
+
+
+const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, drain: renderDrain, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, conc: renderConc, feedback: renderFeedback, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
 function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
@@ -7770,6 +8119,8 @@ function refresh() {
     refreshRehab();
   } else if (t === 'gravel') {
     refreshGravel();
+  } else if (t === 'drain') {
+    refreshDrain();
   } else if (t === 'slope') {
     refreshSlope();
   } else if (t === 'feedback') {
@@ -7908,7 +8259,7 @@ document.addEventListener('click', (e) => {
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
         cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), sd: blankSd(), ui: { tab: 'project', specimen: 0 }, isExample: false,
-        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), mix: blankMix(), rehab: blankRehab(), gravel: blankGravel(), slope: blankSlope(), conc: blankConc(), feedback: Object.assign(blankFeedback(), { name: (S.feedback || {}).name || '' }), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
+        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), mix: blankMix(), rehab: blankRehab(), gravel: blankGravel(), drain: blankDrain(), slope: blankSlope(), conc: blankConc(), feedback: Object.assign(blankFeedback(), { name: (S.feedback || {}).name || '' }), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
       S.register = []; S.report = blankReport();
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       toast('New project started. Your specifications were kept.'); break;
@@ -7940,7 +8291,7 @@ document.addEventListener('click', (e) => {
     case 'delicl': S.stab.list[S.ui.stabi].iclPts.splice(i, 1); break;
     case 'printcert': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
     case 'printreport': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
-    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i) && !mixClick(a, btn, i) && !rehabClick(a, btn, i) && !gravelClick(a, btn, i) && !slopeClick(a, btn, i) && !concClick(a, btn, i) && !feedbackClick(a, btn, i)) return;
+    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i) && !mixClick(a, btn, i) && !rehabClick(a, btn, i) && !gravelClick(a, btn, i) && !slopeClick(a, btn, i) && !concClick(a, btn, i) && !feedbackClick(a, btn, i) && !drainClick(a, btn, i)) return;
   }
   render();
 });
