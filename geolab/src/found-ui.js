@@ -45,6 +45,7 @@ function normaliseFound(o) {
   const d = o.fdn ? blankFdn() : o.isExample ? exampleFdn() : blankFdn();
   o.fdn = Object.assign(d, o.fdn || {}, { shallow: Object.assign(d.shallow, (o.fdn || {}).shallow || {}), pile: Object.assign(d.pile, (o.fdn || {}).pile || {}) });
   normaliseLab(o);
+  normalisePave(o);
 }
 
 /* ---------- computation ---------- */
@@ -53,6 +54,7 @@ const curBh = () => Math.min(+S.ui.bhi || 0, S.bh.list.length - 1);
 function computeFound() {
   const pm = S.fdn.phiMethod;
   computeLab();
+  computePave();
   R.bhA = S.bh.list.map((b, j) => GF.analyseBorehole(b, { phiMethod: pm, lab: labFor(j) }));
   R.bhHas = R.bhA.some((A) => A.strata.length);
   const k = bhIdx(), B = S.bh.list[k], Sh = S.fdn.shallow, Pl = S.fdn.pile;
@@ -362,6 +364,7 @@ function groundSummary(k) {
   return `${b.id}${b.location ? ` (${b.location})` : ''}, ${f(A.depth, 1)} m deep: ${st}. ${w !== null ? `Groundwater ${nn(b.waterStruck) !== null ? `was struck at ${b.waterStruck} m` : ''}${nn(b.waterStanding) !== null ? `${nn(b.waterStruck) !== null ? ' and stood' : 'stood'} at ${b.waterStanding} m` : ''}.` : 'No groundwater was encountered.'}`;
 }
 function foundMethods(meth) {
+  paveMethods(meth);
   labMethods(meth);
   if (!R.bhHas) return;
   meth.add('Boreholes: BS 5930:2015; SPT BS EN ISO 22476-3, N60 with energy, rod length and borehole diameter corrections');
@@ -370,6 +373,7 @@ function foundMethods(meth) {
   if (R.pileHas) meth.add(`Piles: ${GF.PILE_TYPES[R.pile.type]}`);
 }
 function foundReport(add) {
+  paveReport(add);
   if (!R.bhHas) { labReport(add); return; }
   const bhs = S.bh.list.map((b, k) => ({ b, A: R.bhA[k], k })).filter((x) => x.A.strata.length);
   add('Ground investigation', `<div class="tbl-wrap"><table>${thr(['<Borehole', '<Location', 'Ground level (m)', 'Depth (m)', '<Method', 'Water struck / standing (m)', 'SPT'])}<tbody>
@@ -388,6 +392,7 @@ function foundReport(add) {
   if (parts.length) add('Foundation design', parts.join(''));
 }
 function foundConclusions(con, recs) {
+  paveConclusions(con, recs);
   if (!R.bhHas) return;
   S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) con.push(`Ground conditions, ${t}`); });
   if (R.shalHas) {
@@ -399,6 +404,7 @@ function foundConclusions(con, recs) {
   if (R.pileHas) { con.push(pileVerdict()); recs.push('Confirm the pile design by a preliminary static load test (or working pile tests) before production piling, and record each pile against the borehole strata.'); }
 }
 function foundText(H, L) {
+  paveText(H, L);
   if (!R.bhHas) { labText(H, L); return; }
   H('Ground investigation'); S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) L.push(t); });
   labText(H, L);

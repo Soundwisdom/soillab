@@ -16,12 +16,13 @@ GeoLab is a prototype. A competent engineer must check all results before they a
 | Specification check | Built-in GHA 2007 specifications plus your own | Pass/fail per layer, grading envelopes, field compaction (per test and per lot) |
 | DCP survey | TRL ORN 8, ASTM D6951 | In-situ CBR per layer band, layers found from the penetration curve, DSN800, CBR along the road, 10th percentiles, uniform sections (AASHTO 1993 cumulative difference) |
 | Road materials | BS 1377-9 cl. 2.1, 2.2, 2.4, 2.5 (GHA S5), ASTM D1556, D6938; BS 812-110, 812-111; AASHTO T 96 / ASTM C131, C535; BS EN 933-3, 1097-6; ASTM C127, C88; BS 1924-2; GHA Specification 2007 cl. 2.9.3, Tables 12.1, 13.1, 16.6, 17.1 and Section 14 | **Field density** from raw readings (sand replacement, sand cone, core cutter, nuclear gauge with offsets) feeding the field compaction check; **aggregate tests** (LAA, ACV, 10% fines dry and soaked, wet/dry, flakiness, particle density and absorption, sulfate soundness) checked against GHA base, subbase, chipping and asphalt aggregate classes; **stabilisation design** (gravel ICL, UCS, soaked CBR, treated PI/PM, design content ≥ ICL + 1%, spreading rate and bag spacing); printable **test certificates** |
+| Pavement design | TRL ORN 40 (traffic); TRL ORN 31, 4th edition 1993 (classes, structure catalogue Charts 1–8, Table 10.1, Chapters 6–7); AASHTO Guide for Design of Pavement Structures (1993) | **Traffic**: cumulative ESA from counts by vehicle class, growth, design life, directional and lane factors, with equivalence factors entered or from an axle load survey. **Road Note 31 catalogue**: structure for the traffic and subgrade classes from the chosen chart, all charts that cover the cell compared, sub-base to fill substitution, material requirements per layer, AASHTO structural number as a check. **Structure**: design CBR from the DCP survey (10th percentile of a band), the CBR tab, entered, or estimated from soil type and water table (ORN 31 Table 3.2); resilient modulus; structural number; layer thicknesses by the AASHTO layered method or minimum surfacing, with minimum thicknesses and compaction lifts; cross-section, design per uniform DCP section, quantities per km, report section |
 | Surface dressing | GHA Surface Dressing Manual (2005), Section 6 | Prime, primerseal, single, double and delayed double seals: voids factor (Fig 5.1), texture (Table 5.9), embedment (Fig 5.2), ALD from stone counts, sand patch, emulsion rates, spray rates at temperature, binder and chipping quantities |
 | Summary sheet | | One-sample result sheet, plus results as text |
 | Boreholes | BS 5930:2015; BS EN ISO 22476-3 (SPT); Skempton (1986); Liao & Whitman (1986); Peck, Hanson & Thornburn (Wolff 1989) or Hatanaka & Uchida (1996); Stroud (1974); Stroud & Butler (1975); BS 8002 | Borehole details, strata, samples and SPT from blow counts (refusal handled), N60 and (N1)60, drawn **borehole log** and N60 against depth, **geotechnical parameters** per stratum (φ', Dr, cu, mv, characteristic values) with your own test values taking precedence |
 | Lab strength | BS 1377-5:1990 cl. 3 (oedometer); BS 1377-7:1990 cl. 4, 7, 8 (shear box, unconfined, triaxial UU); BS 1377-8:1990 cl. 7, 8 (triaxial CU, CD); ASTM D2435, D3080, D2166, D2850, D4767, D7181 | **Oedometer**: e–log p, mv per stage, Cc, Cs, σ'p, cv by Taylor root time (or entered t90/t50), k; **triaxial** UU, CU with pore pressure, CD: area correction, stress–strain, pore pressure or volume change, Mohr circles, c' and φ' (and total c, φ for CU), Skempton's A; **shear box**: peak and final envelopes; **unconfined compression**: qu, cu, sensitivity; moisture and density of every specimen. Results go to the borehole stratum at the sample depth (cu, c', φ', mv over σ'v0 to σ'v0 + 100 kPa, cv), test certificates and the report |
 | Foundations | BS EN 1997-1 Annex D with a global factor (BS 8004) or DA1 (UK National Annex); Burland & Burbidge (1985); one-dimensional settlement with Boussinesq stresses; FHWA-IF-99-025 (bored piles); API RP 2A-WSD (driven piles) | **Shallow foundations** (strip, square, rectangular, circular; eccentric and inclined loads; groundwater): undrained and drained bearing, settlement, allowable bearing pressure and a pressure-against-width chart. **Single piles**: shaft and base capacity by stratum, allowable load, capacity against toe depth |
-| Report | | Full report for the project: introduction, scope, methods, results for every sample, assessment against the specification, field compaction, DCP survey, surface dressing, ground investigation with borehole logs, laboratory strength and consolidation tests, geotechnical parameters, foundation design, drafted conclusions and recommendations, sign-off and an appendix of charts per sample. Copy into Word with tables and charts, copy as text, or print / save as PDF |
+| Report | | Full report for the project: introduction, scope, methods, results for every sample, assessment against the specification, field compaction, DCP survey, pavement design, surface dressing, ground investigation with borehole logs, laboratory strength and consolidation tests, geotechnical parameters, foundation design, drafted conclusions and recommendations, sign-off and an appendix of charts per sample. Copy into Word with tables and charts, copy as text, or print / save as PDF |
 
 ### Built-in GHA specifications
 Taken from the *GHA Standard Specification for Road and Bridge Works (2007, v1.1)*. Each layer's note gives the clause or table its values came from.
@@ -43,6 +44,8 @@ src/found.js    boreholes, SPT, parameters, shallow foundations and piles (no DO
 src/found-ui.js Boreholes and Foundations tabs (inlined into the page by build.js)
 src/lab.js      oedometer, triaxial, shear box and unconfined compression (no DOM)
 src/lab-ui.js   Lab strength tab (inlined into the page by build.js)
+src/pave.js     traffic, Road Note 31 catalogue and AASHTO 1993 flexible pavement design (no DOM)
+src/pave-ui.js  Pavement design tab (inlined into the page by build.js)
 src/app.html    the page: layout, charts, specification library
 build.js        builds geolab.html (single file) and dist/ (installable app)
 geolab.html     built single-file app; open it in a browser
@@ -52,6 +55,7 @@ test/test.js    calculation checks against hand-worked values
 test/seal.test.js  surface dressing checks against the manual's worked examples
 test/road.test.js  road materials checks against hand-worked values
 test/found.test.js boreholes and foundations checks against hand-worked values and published tables
+test/pave.test.js  pavement design checks, including the AASHTO 1993 worked example and Road Note 31 chart cells
 test/lab.test.js   lab strength and consolidation checks: hand-worked values and parameters recovered from made-up readings
 ```
 
@@ -65,6 +69,7 @@ node test/seal.test.js   # prints SEAL TESTS PASSED
 node test/road.test.js   # prints ROAD TESTS PASSED
 node test/found.test.js  # prints FOUNDATION TESTS PASSED
 node test/lab.test.js    # prints LAB TESTS PASSED
+node test/pave.test.js   # prints PAVEMENT TESTS PASSED
 node build.js            # writes geolab.html and dist/
 ```
 
