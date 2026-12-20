@@ -51,6 +51,7 @@ function normaliseFound(o) {
   normaliseGravel(o);
   normaliseSlope(o);
   normaliseConc(o);
+  normaliseFeedback(o);
 }
 
 /* ---------- computation ---------- */
