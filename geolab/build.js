@@ -18,6 +18,7 @@ html = html.replace('/*CORE*/', () => read('src/core.js'))
   .replace('/*GRAVEL*/', () => read('src/gravel.js'))
   .replace('/*SLOPE*/', () => read('src/slope.js'))
   .replace('/*CONC*/', () => read('src/concrete.js'))
+  .replace('/*DRAIN*/', () => read('src/drain.js'))
   .replace('/*FOUNDUI*/', () => read('src/found-ui.js'))
   .replace('/*LABUI*/', () => read('src/lab-ui.js'))
   .replace('/*PAVEUI*/', () => read('src/pave-ui.js'))
@@ -26,8 +27,9 @@ html = html.replace('/*CORE*/', () => read('src/core.js'))
   .replace('/*GRAVELUI*/', () => read('src/gravel-ui.js'))
   .replace('/*SLOPEUI*/', () => read('src/slope-ui.js'))
   .replace('/*CONCUI*/', () => read('src/concrete-ui.js'))
-  .replace('/*FEEDBACKUI*/', () => read('src/feedback-ui.js'));
-if (/\/\*(CORE|SAMPLE|SEAL|ROAD|FOUND|FOUNDUI|LAB|LABUI|PAVE|PAVEUI|MIX|MIXUI|REHAB|REHABUI|GRAVEL|GRAVELUI|SLOPE|SLOPEUI|CONC|CONCUI|FEEDBACKUI)\*\//.test(html)) throw new Error('a source file was not inlined');
+  .replace('/*FEEDBACKUI*/', () => read('src/feedback-ui.js'))
+  .replace('/*DRAINUI*/', () => read('src/drain-ui.js'));
+if (/\/\*(CORE|SAMPLE|SEAL|ROAD|FOUND|FOUNDUI|LAB|LABUI|PAVE|PAVEUI|MIX|MIXUI|REHAB|REHABUI|GRAVEL|GRAVELUI|SLOPE|SLOPEUI|CONC|CONCUI|FEEDBACKUI|DRAIN|DRAINUI)\*\//.test(html)) throw new Error('a source file was not inlined');
 fs.writeFileSync(p('geolab.html'), html);
 console.log('built geolab.html', html.length, 'bytes');
 
@@ -44,7 +46,7 @@ const head = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="description" content="Soil laboratory worksheet and geotechnical report: grading, limits, compaction, CBR, GHA specification checks, DCP survey, field density, aggregate tests, stabilisation design, test certificates, asphalt mix design (Marshall), pavement design, rehabilitation and overlay design, gravel roads, slope stability and embankments, concrete mix design and cube tests, surface dressing design, boreholes, laboratory strength and consolidation tests, and foundation design.">
+<meta name="description" content="Soil laboratory worksheet and geotechnical report: grading, limits, compaction, CBR, GHA specification checks, DCP survey, field density, aggregate tests, stabilisation design, test certificates, asphalt mix design (Marshall), pavement design, rehabilitation and overlay design, gravel roads, drainage and culverts, slope stability and embankments, concrete mix design and cube tests, surface dressing design, boreholes, laboratory strength and consolidation tests, and foundation design.">
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#1b1f1d" media="(prefers-color-scheme: dark)">
