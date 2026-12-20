@@ -2244,7 +2244,9 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
      Traffic:  cumulative equivalent standard axles (80 kN) over the design life, TRL Overseas Road Note 40 (2004):
                equivalence factor per axle (P / 8.16 t)^4.5, traffic growing at r per year from the count to opening and
                over the life; directional and lane distribution factors.
-     Classes:  traffic T1–T8 and subgrade S1–S6 as TRL Overseas Road Note 31 (1993), Tables 3.1 and 3.2.
+     Classes:  traffic T1–T8 and subgrade S1–S6 as TRL Overseas Road Note 31 (4th edition, 1993), Tables 2.2 and 3.1;
+               subgrade class estimated from soil type and water table, Table 3.2.
+     Catalogue: ORN 31 structure catalogue, Charts 1–8, Table 10.1 and the material requirements of Chapters 6 and 7.
      Design:   AASHTO Guide for Design of Pavement Structures (1993), Part II ch. 3: flexible pavement equation (3.1),
                layered design (Figure 3.2), layer coefficients and drainage coefficients, minimum thicknesses
                (Table 3.26 / 3.27 of the Guide, here in mm). MR from CBR: 1500 × CBR psi (Heukelom & Klomp, as the
@@ -2393,6 +2395,155 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
       return { ...L, width: wd, area: wd !== null ? wd * len : null, vol, tonnes: vol !== null && L.density ? vol * L.density : null }; });
   }
 
+  /* ---------- TRL Overseas Road Note 31 (4th edition, 1993): structure catalogue, Charts 1–8 ----------
+     Each cell lists the layers top down: SD = double surface dressing, FA = flexible ('semi-structural') bituminous
+     surface, AC = bituminous surface (wearing course and basecourse), GB = granular roadbase (GB1–GB3), RB = bituminous
+     roadbase, CB1 / CB2 = cement- or lime-stabilised roadbase (CM = CB1 or CB2, Chart 8), GS = granular sub-base, CS = stabilised sub-base,
+     GC = granular capping layer or selected subgrade fill. Thicknesses in mm; * = the sub-base may be partly replaced by
+     selected fill (Note 1 of Charts 1, 3, 5 and 7). Rows S1–S6, columns T1–T8; '' = not covered by the chart. */
+  const ORN_ROWS = (rows) => Object.fromEntries(rows.map((r, k) => [`S${k + 1}`, Object.fromEntries(r.split('|').map((c, j) => [`T${j + 1}`, c.trim()]))]));
+  const ORN31 = {
+    1: { title: 'Granular roadbase / surface dressing', sub: true, csAlt: true, cells: ORN_ROWS([
+      'SD GB150 GS175 GC300|SD GB150 GS225* GC300|SD GB200 GS200 GC300|SD GB200 GS250* GC300|SD GB200 GS300* GC300|SD GB225 GS325* GC300||',
+      'SD GB150 GS150 GC200|SD GB150 GS200 GC200|SD GB200 GS175 GC200|SD GB200 GS225* GC200|SD GB200 GS275* GC200|SD GB225 GS300* GC200||',
+      'SD GB150 GS200|SD GB150 GS250|SD GB200 GS225|SD GB200 GS275*|SD GB200 GS325*|SD GB225 GS350*||',
+      'SD GB150 GS125|SD GB150 GS175|SD GB200 GS150|SD GB200 GS200|SD GB200 GS250|SD GB225 GS275||',
+      'SD GB150 GS100|SD GB150 GS100|SD GB175 GS100|SD GB200 GS125|SD GB225 GS150|SD GB250 GS175||',
+      'SD GB150|SD GB150|SD GB175|SD GB200|SD GB225|SD GB250||']) },
+    2: { title: 'Composite roadbase (unbound and cemented) / surface dressing', cells: ORN_ROWS([
+      'SD GB150 CB2150 GC300|SD GB150 CB2175 GC300|SD GB150 CB2200 GC300|SD GB150 CB2225 GC300|SD GB150 CB2275 GC300|SD GB150 CB1125 CB2150 GC300|SD GB150 CB1125 CB2175 GC300|',
+      'SD GB125 CB2150 GC200|SD GB125 CB2150 GC200|SD GB150 CB2175 GC200|SD GB150 CB2200 GC200|SD GB150 CB2250 GC200|SD GB150 CB1125 CB2125 GC200|SD GB150 CB1125 CB2175 GC200|',
+      'SD GB125 CB2150 GC100|SD GB125 CB2150 GC125|SD GB150 CB2150 GC125|SD GB150 CB2175 GC150|SD GB150 CB2225 GC150|SD GB150 CB1125 CB2125 GC150|SD GB150 CB1125 CB2150 GC150|',
+      'SD GB125 CB2150|SD GB125 CB2175|SD GB150 CB2175|SD GB150 CB2200|SD GB150 CB2250|SD GB150 CB1125 CB2125|SD GB150 CB1125 CB2175|',
+      'SD GB125 CB2125|SD GB125 CB2125|SD GB150 CB2125|SD GB150 CB2150|SD GB150 CB2175|SD GB150 CB2200|SD GB150 CB2250|',
+      'SD GB150|SD GB150|SD GB175|SD GB200|SD GB225|SD GB125 CB2150|SD GB150 CB2175|']) },
+    3: { title: 'Granular roadbase / semi-structural surface', sub: true, csAlt: true, cells: ORN_ROWS([
+      '||FA50 GB175 GS200 GC300|FA50 GB175 GS250* GC300|FA50 GB175 GS300* GC300|FA50 GB200 GS325* GC300||',
+      '||FA50 GB175 GS175 GC200|FA50 GB175 GS225* GC200|FA50 GB175 GS275* GC200|FA50 GB200 GS300* GC200||',
+      '||FA50 GB175 GS225|FA50 GB175 GS275*|FA50 GB175 GS325*|FA50 GB200 GS350*||',
+      '||FA50 GB175 GS150|FA50 GB175 GS200|FA50 GB175 GS250|FA50 GB200 GS275*||',
+      '||FA50 GB150 GS100|FA50 GB175 GS125|FA50 GB175 GS150|FA50 GB200 GS175||',
+      '||FA50 GB150|FA50 GB175|FA50 GB200|FA50 GB225||']) },
+    4: { title: 'Composite roadbase / semi-structural surface', cells: ORN_ROWS([
+      '||FA50 GB150 CB2175 GC300|FA50 GB150 CB2200 GC300|FA50 GB150 CB2250 GC300|FA50 GB150 CB1125 CB2125 GC300|FA50 GB150 CB1125 CB2150 GC300|FA50 GB150 CB1150 CB2150 GC300',
+      '||FA50 GB150 CB2175 GC200|FA50 GB150 CB2200 GC200|FA50 GB150 CB2225 GC200|FA50 GB150 CB1125 CB2125 GC200|FA50 GB150 CB1125 CB2150 GC200|FA50 GB150 CB1150 CB2150 GC200',
+      '||FA50 GB150 CB2150 GC125|FA50 GB150 CB2150 GC150|FA50 GB150 CB2200 GC150|FA50 GB150 CB2250 GC150|FA50 GB150 CB1125 CB2125 GC150|FA50 GB150 CB1150 CB2125 GC150',
+      '||FA50 GB150 CB2150|FA50 GB150 CB2175|FA50 GB150 CB2225|FA50 GB150 CB2250|FA50 GB150 CB1125 CB2150|FA50 GB150 CB1150 CB2150',
+      '||FA50 GB125 CB2125|FA50 GB150 CB2125|FA50 GB150 CB2150|FA50 GB150 CB2175|FA50 GB150 CB2225|FA50 GB150 CB1125 CB2125',
+      '||FA50 GB150|FA50 GB175|FA50 GB200|FA50 GB100 CB2150|FA50 GB150 CB2150|FA50 GB150 CB1150']) },
+    5: { title: 'Granular roadbase / structural surface', sub: true, csAlt: true, cells: ORN_ROWS([
+      '|||||AC100 GB200 GS225* GC350|AC125 GB225 GS225 GC350|AC150 GB250 GS250 GC350',
+      '|||||AC100 GB200 GS225* GC200|AC125 GB225 GS225 GC200|AC150 GB250 GS250 GC200',
+      '|||||AC100 GB200 GS250|AC125 GB225 GS250|AC150 GB250 GS275',
+      '|||||AC100 GB200 GS175|AC125 GB225 GS175|AC150 GB250 GS175',
+      '|||||AC100 GB200 GS100|AC125 GB225 GS100|AC150 GB250 GS100',
+      '|||||AC100 GB200|AC125 GB225|AC150 GB250']) },
+    6: { title: 'Composite roadbase / structural surface', cells: ORN_ROWS([
+      '|||||AC100 GB150 CB2200 GC350|AC125 GB150 CB2250 GC350|AC150 GB150 CB1125 CB2125 GC350',
+      '|||||AC100 GB150 CB2200 GC200|AC125 GB150 CB2250 GC200|AC150 GB150 CB1125 CB2125 GC200',
+      '|||||AC100 GB150 CB2175 GC125|AC125 GB150 CB2200 GC125|AC150 GB150 CB2225 GC125',
+      '|||||AC100 GB150 CB2175|AC125 GB150 CB2200|AC150 GB150 CB2225',
+      '|||||AC100 GB150 CB2150|AC125 GB150 CB2150|AC150 GB150 CB2150',
+      '|||||AC100 GB100 CB2150|AC125 GB100 CB2150|AC150 GB100 CB2150']) },
+    7: { title: 'Bituminous roadbase / semi-structural surface', sub: true, csAlt: true, cells: ORN_ROWS([
+      '|||SD RB150 GS200 GC350|FA50 RB125 GS225* GC350|FA50 RB150 GS225* GC350|FA50 RB175 GS225* GC350|FA50 RB200 GS250* GC350',
+      '|||SD RB150 GS200 GC200|FA50 RB125 GS225* GC200|FA50 RB150 GS225* GC200|FA50 RB175 GS225* GC200|FA50 RB200 GS250* GC200',
+      '|||SD RB150 GS250|FA50 RB125 GS250|FA50 RB150 GS275*|FA50 RB175 GS275*|FA50 RB200 GS275*',
+      '|||SD RB150 GS175|FA50 RB125 GS200|FA50 RB150 GS200|FA50 RB175 GS200|FA50 RB200 GS200',
+      '|||SD RB150 GS125|FA50 RB125 GS125|FA50 RB150 GS125|FA50 RB175 GS125|FA50 RB200 GS125',
+      '|||SD RB150|FA50 RB125|FA50 RB150|FA50 RB175|FA50 RB200']) },
+    8: { title: 'Cemented roadbase / surface dressing', gsAlt: true, cells: ORN_ROWS([
+      'SD CM150 CS150 GC350|SD CM150 CS175 GC350|SD CM175 CS175 GC350|SD CM200 CS200 GC350|SD CM200 CS225 GC350|SD CM200 CS250 GC350||',
+      'SD CM150 CS150 GC225|SD CM150 CS175 GC225|SD CM175 CS175 GC225|SD CM200 CS175 GC225|SD CM200 CS225 GC225|SD CM200 CS275 GC225||',
+      'SD CM150 CS150 GC125|SD CM150 CS150 GC125|SD CM175 CS150 GC125|SD CM200 CS175 GC125|SD CM200 CS200 GC125|SD CM200 CS225 GC125||',
+      'SD CM150 CS150|SD CM150 CS150|SD CM175 CS150|SD CM200 CS100 GC100|SD CM200 CS150 GC100|SD CM200 CS200 GC100||',
+      'SD CM150 CS100|SD CM150 CS100|SD CM175 CS100|SD CM175 CS150|SD CM200 CS175|SD CM200 CS200||',
+      'SD CM150|SD CM150|SD CM175|SD CM200|SD CM225|SD CM250||']) },
+  };
+  /* Table 3.2: estimated design subgrade class under sealed roads with a water table (highest seasonal level), subgrade at
+     ≥ 95% BS light MDD. Not for silts, micaceous, organic or tropically weathered clays. */
+  const ORN_T32 = { soils: { sand: 'Non-plastic sand', sc10: 'Sandy clay, PI = 10', sc20: 'Sandy clay, PI = 20', silty30: 'Silty clay, PI = 30', heavy40: 'Heavy clay, PI > 40' },
+    depths: [0.5, 1, 2, 3], cls: { sand: ['S4', 'S5', 'S5', 'S6'], sc10: ['S4', 'S4', 'S5', 'S5'], sc20: ['S2', 'S3', 'S4', 'S4'], silty30: ['S2', 'S2', 'S3', 'S3'], heavy40: ['S1', 'S1', 'S2', 'S2'] } };
+  /* lowest CBR of a class, for the AASHTO check of an estimated class */
+  const CLASS_CBR = { S1: 2, S2: 3, S3: 5, S4: 8, S5: 15, S6: 30 };
+  function ornTable32(soil, wt) {
+    const row = ORN_T32.cls[soil], d = num(wt);
+    if (!row) return { ok: false, warnings: ['Choose the subgrade soil type.'] };
+    if (d === null) return { ok: false, warnings: ['Enter the depth of the water table below formation level (highest seasonal level).'] };
+    let k = -1; ORN_T32.depths.forEach((x, j) => { if (d + 1e-9 >= x) k = j; });
+    const w = [];
+    if (k < 0) { k = 0; w.push(`Water table ${d} m: shallower than the 0.5 m of Table 3.2. The class for 0.5 m is used; raise the formation or drain the subgrade.`); }
+    const S = row[k];
+    return { ok: true, S, cbr: CLASS_CBR[S], depth: ORN_T32.depths[k], soil: ORN_T32.soils[soil], warnings: w };
+  }
+  /* layer codes: label, role, AASHTO type used for the structural number check, ORN 31 requirement */
+  const ORN_CODES = {
+    SD: { label: 'Double surface dressing', role: 'surface', type: 'sd', req: 'Chapter 8: double surface dressing' },
+    FA: { label: 'Flexible bituminous surface', role: 'surface', type: 'ac', req: 'Chapter 8: flexible ("semi-structural") asphalt surfacing; the granular roadbase below should be of the highest quality, preferably GB1,A' },
+    AC: { label: 'Bituminous surface (wearing course and basecourse)', role: 'surface', type: 'ac', req: 'Chapter 8: asphalt wearing course and basecourse' },
+    GB: { label: 'Granular roadbase', role: 'base', type: 'g80', req: 'Table 6.1: GB1 crushed rock (Tables 6.2, 6.3, TFV ≥ 110 kN), GB2 macadam, or GB3 natural gravel (Table 6.5, PI < 6, soaked CBR ≥ 80 at 98% BS heavy MDD); compacted to at least 98% BS heavy MDD' },
+    RB: { label: 'Bituminous roadbase', role: 'base', type: 'bb', req: 'Table 10.1: bituminous roadbase RB1, RB2 or RB3 (Chapter 8)' },
+    CM: { label: 'Cement- or lime-stabilised roadbase (CB1 or CB2)', role: 'base', type: 'cb', req: 'Table 7.1: CB1 UCS 3.0–6.0 MPa or CB2 1.5–3.0 MPa (150 mm cubes); material before stabilisation to Table 7.3' },
+    CB1: { label: 'Stabilised roadbase CB1', role: 'base', type: 'cb', req: 'Table 7.1: UCS 3.0–6.0 MPa (150 mm cubes); before stabilisation Table 7.3 (LL ≤ 25, PI ≤ 6, LS ≤ 3)' },
+    CB2: { label: 'Stabilised roadbase CB2', role: 'base', type: 'cb', req: 'Table 7.1: UCS 1.5–3.0 MPa (150 mm cubes); before stabilisation Table 7.3 (LL ≤ 30, PI ≤ 10, LS ≤ 5)' },
+    GS: { label: 'Granular sub-base', role: 'subbase', type: 'g30', req: 'Section 6.2: soaked CBR ≥ 30 at the specified field density (usually 95% BS heavy MDD); plasticity to Table 6.6, grading Table 6.7' },
+    CS: { label: 'Cement- or lime-stabilised sub-base', role: 'subbase', type: 'cs', req: 'Table 7.1: UCS 0.75–1.5 MPa (150 mm cubes); PI ≤ 20 before stabilisation (Table 7.3)' },
+    GC: { label: 'Capping layer or selected subgrade fill', role: 'capping', type: 'g15', req: 'Section 6.3: soaked CBR ≥ 15 at the specified field density (usually 95% BS heavy MDD)' },
+  };
+  /* Table 10.1: roadbase material by chart and traffic class */
+  const ORN_ROADBASE = {
+    1: (t) => (t <= 4 ? 'GB1, GB2 or GB3' : t === 5 ? 'GB1,A or GB1,B' : 'GB1,A'),
+    2: (t) => (t <= 4 ? 'GB1, GB2 or GB3' : t === 5 ? 'GB1' : 'GB1,A'),
+    3: (t) => (t <= 4 ? 'GB1 or GB2' : t === 5 ? 'GB1' : 'GB1,A'),
+    4: (t) => (t <= 4 ? 'GB1 or GB2' : t === 5 ? 'GB1' : 'GB1,A'),
+    5: () => 'GB1,A', 6: () => 'GB1 or GB2', 7: () => 'RB1, RB2 or RB3', 8: () => 'CB1 or CB2',
+  };
+  const ORN_SURF = { 1: 'Double surface dressing', 2: 'Double surface dressing', 3: "'Flexible' asphalt", 4: "'Flexible' asphalt", 5: 'Wearing course and basecourse', 6: 'Wearing course and basecourse',
+    7: "High quality single seal, or double seal for T4; 'flexible' asphalt for T5–T8", 8: 'Double surface dressing' };
+  const ornParse = (cell) => (cell ? cell.split(/\s+/).map((tok) => { const m = /^(SD|FA|AC|GB|RB|CB1|CB2|CM|GS|CS|GC)(\d*)(\*?)$/.exec(tok); if (!m) throw new Error('bad ORN 31 cell ' + tok);
+    const C = ORN_CODES[m[1]]; return { code: m[1], label: C.label, role: C.role, type: C.type, D: m[2] ? +m[2] : m[1] === 'SD' ? 20 : null, star: !!m[3], req: C.req }; }) : null);
+  /* charts that have a structure for traffic class T and subgrade class S */
+  const ornCharts = (T, S) => Object.keys(ORN31).filter((c) => ORN31[c].cells[S] && ORN31[c].cells[S][T]).map(Number);
+  /* catalogue structure: chart 1–8, T 'T1'–'T8', S 'S1'–'S6' */
+  function orn31(chart, T, S) {
+    const C = ORN31[chart];
+    if (!C) return { ok: false, warnings: ['Choose a Road Note 31 chart (1–8).'] };
+    if (!T || !/^T[1-8]$/.test(T)) return { ok: false, warnings: [T === 'above T8' ? 'The traffic is above 30 msa (T8), beyond the Road Note 31 catalogue: design the pavement by an analytical method.' : 'Enter the traffic (or the design ESA).'] };
+    if (!S || !/^S[1-6]$/.test(S)) return { ok: false, warnings: [S === 'below S1' ? 'Design CBR below 2%: outside Road Note 31 (Chapter 3). Treat or replace the subgrade, or raise the formation on selected fill, then redesign.' : 'Enter the design CBR of the subgrade.'] };
+    const cell = C.cells[S][T], alt = ornCharts(T, S);
+    if (!cell) return { ok: false, chart: +chart, T, S, alt, warnings: [`Chart ${chart} (${C.title.toLowerCase()}) has no structure for ${T}. Charts for ${T} ${S}: ${alt.join(', ') || 'none'}.`] };
+    const layers = ornParse(cell), t = +T.slice(1), w = [], notes = [];
+    const gb = layers.find((L) => L.code === 'GB');
+    if (gb) gb.req = `Table 10.1: ${ORN_ROADBASE[chart](t)}. ` + gb.req;
+    if (C.csAlt) notes.push('A cement- or lime-stabilised sub-base may also be used (Note 2).');
+    if (C.gsAlt) notes.push('A granular sub-base may also be used (Note).');
+    if (!C.sub) notes.push('Sub-base to fill substitution is not permitted (Note).');
+    // Note 1: up to 100 mm of sub-base may be replaced by selected fill, 25 mm : 32 mm, keeping the sub-base at least the roadbase thickness or 200 mm
+    let subst = null;
+    const gs = layers.find((L) => L.code === 'GS' && L.star);
+    if (gs) {
+      const base = layers.filter((L) => L.role === 'base').reduce((s, L) => s + L.D, 0), keep = Math.max(base, 200);
+      const cut = Math.floor(Math.min(100, gs.D - keep) / 25) * 25;
+      if (cut > 0) subst = { cut, gs: gs.D - cut, fill: Math.ceil((cut * 32) / 25 / 25) * 25, fillExact: (cut * 32) / 25, keep };
+      notes.push(`Note 1: up to 100 mm of the sub-base may be replaced by selected fill (25 mm of sub-base to 32 mm of fill), keeping the sub-base at least ${keep} mm (the roadbase thickness or 200 mm, whichever is greater).`);
+    }
+    if (layers.some((L) => L.code === 'FA')) notes.push('Charts 3, 4 and 7: the surfacing must be flexible (Chapter 8). In T6–T8 only GB1 or GB2 granular roadbases should be used; GB3 is acceptable in the lower traffic classes.');
+    if (S === 'S1' || S === 'S2') notes.push('Weak subgrade (S1, S2): the capping layer or selected fill is part of the structure; its soaked CBR is to be at least 15%.');
+    layers.filter((L) => L.D > 300).forEach((L) => notes.push(`${L.label}: ${L.D} mm is laid in two lifts (Section 10).`));
+    let layersSub = null;
+    if (subst) {
+      layersSub = layers.map((L) => (L === gs ? { ...L, D: subst.gs, star: false } : { ...L }));
+      const gc = layersSub.find((L) => L.code === 'GC');
+      if (gc) gc.D += subst.fill; else { const C2 = ORN_CODES.GC; layersSub.push({ code: 'GC', label: C2.label, role: C2.role, type: C2.type, D: subst.fill, star: false, req: C2.req }); }
+    }
+    return { ok: true, chart: +chart, title: C.title, layersSub, surfacing: ORN_SURF[chart], roadbase: ORN_ROADBASE[chart](t), T, S, cell, layers, total: layers.reduce((s, L) => s + (L.code === 'SD' ? 0 : L.D), 0), subst, alt, notes, warnings: w };
+  }
+  /* structural number of a catalogue structure by AASHTO 1993 (independent check) */
+  function orn31Check(o, inp) {
+    if (!o || !o.ok) return null;
+    return design({ ...inp, method: 'minsurf', layers: o.layers.map((L) => ({ type: L.type, D: L.code === 'SD' ? '' : String(L.D), m: '1.0' })) });
+  }
+
   /* ---------- example data (made up) ---------- */
   function example() {
     return {
@@ -2401,14 +2552,14 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
           .map(([name, aadt, ef]) => ({ name, aadt, ef, growth: '' })),
         survey: [[3, '5.0, 8.6'], [3, '4.2, 7.1'], [4, '4.6, 10.4'], [4, '3.1, 4.9'], [4, '5.2, 11.8'], [4, '2.9, 3.8'], [5, '6.0, 9.6, 9.4'], [5, '4.4, 4.1, 4.0'], [5, '6.4, 10.8, 10.6'], [6, '6.1, 9.2, 8.8, 8.9'], [6, '5.8, 10.2, 9.6, 9.7, 9.4'], [6, '5.0, 4.6, 4.2, 4.4']]
           .map(([cls, axles]) => ({ cls: String(cls), axles })) },
-      design: { method: 'minsurf', cbrSource: 'dcp', cbr: '', rc: '95', band: '', mrMethod: 'aashto', MR: '', R: '90', S0: '0.45', p0: '4.2', pt: '2.0', W18: '',
+      design: { basis: 'orn31', chart: '3', ornSub: false, method: 'minsurf', cbrSource: 'dcp', cbr: '', rc: '95', band: '', mrMethod: 'aashto', MR: '', R: '90', S0: '0.45', p0: '4.2', pt: '2.0', W18: '',
         cw: '7.3', sh: '2.5', len: '5.6', wt: '',
         layers: [{ type: 'ac', a: '', m: '', E: '', D: '', width: '7.3' }, { type: 'g80', a: '', m: '1.0', E: '', D: '', width: '12.3' }, { type: 'g60', a: '', m: '1.0', E: '', D: '', width: '12.3' }] },
     };
   }
 
   const api = { ROAD_CLASSES, roadClass, PSI_MPA, TRAFFIC_CLASSES, SUBGRADE_CLASSES, trafficClass, subgradeClass, axleEsa, parseAxles, surveyFactors, growthSum, cumulativeEsa,
-    METHODS: { layered: 'AASHTO layered design (each layer sized on SN over the layer below)', minsurf: 'Minimum surfacing; granular layers make up the structural number' }, RELIABILITY, log10W18, solveSN, mrFromCbr, baseModulus, subbaseModulus, minThickness, LAYER_TYPES, layerE, design, quantities, example };
+    METHODS: { layered: 'AASHTO layered design (each layer sized on SN over the layer below)', minsurf: 'Minimum surfacing; granular layers make up the structural number' }, RELIABILITY, log10W18, solveSN, mrFromCbr, baseModulus, subbaseModulus, minThickness, LAYER_TYPES, layerE, design, quantities, ORN31, ORN_CODES, ORN_T32, CLASS_CBR, ornTable32, ornCharts, orn31, orn31Check, example };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GeoPave = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -4911,13 +5062,14 @@ function labText(H, L) {
    Calculations are in pave.js (window.GeoPave). The design CBR can come from the DCP survey or the CBR tab. */
 const GP = window.GeoPave;
 const PAVE_SUBS = [['traffic', 'Traffic'], ['design', 'Pavement structure']];
-const PAVE_SOURCES = { dcp: 'DCP survey: 10th percentile of a band', lab: 'CBR tab: soaked CBR at a relative compaction', manual: 'Entered' };
+const PAVE_SOURCES = { dcp: 'DCP survey: 10th percentile of a band', lab: 'CBR tab: soaked CBR at a relative compaction', manual: 'Entered', t32: 'Estimated from soil type and water table (ORN 31 Table 3.2)' };
 const PAVE_ROLES = { surface: 'Surfacing', base: 'Base', subbase: 'Subbase', capping: 'Capping' };
+const PAVE_BASIS = { orn31: 'TRL Road Note 31 (1993) catalogue, AASHTO 1993 as a check', aashto: 'AASHTO 1993 structural design' };
 function blankPave() {
   return { sub: 'traffic',
     traffic: { growth: '5', life: '15', toOpen: '0', dir: '0.5', lane: '1.0', exponent: '4.5', survey: [],
       classes: ['Cars and taxis', 'Pick-ups and light goods', 'Small buses (mini-bus)', 'Large buses', 'Medium goods (2 axles)', 'Heavy goods (3 axles)', 'Articulated (4+ axles)'].map((name) => ({ name, aadt: '', ef: '', growth: '' })) },
-    design: { method: 'layered', cbrSource: 'manual', cbr: '', rc: '95', band: '', mrMethod: 'aashto', MR: '', R: '90', S0: '0.45', p0: '4.2', pt: '2.0', W18: '', cw: '7.3', sh: '2.5', len: '1', wt: '',
+    design: { basis: 'orn31', chart: '1', ornSub: false, soil: 'sc10', method: 'layered', cbrSource: 'manual', cbr: '', rc: '95', band: '', mrMethod: 'aashto', MR: '', R: '90', S0: '0.45', p0: '4.2', pt: '2.0', W18: '', cw: '7.3', sh: '2.5', len: '1', wt: '',
       layers: [{ type: 'ac', a: '', m: '', E: '', D: '', width: '7.3', lift: '', mat: '' }, { type: 'g80', a: '', m: '1.0', E: '', D: '', width: '12.3', lift: '', mat: '' }, { type: 'g60', a: '', m: '1.0', E: '', D: '', width: '12.3', lift: '', mat: '' }] } };
 }
 function normalisePave(o) {
@@ -4946,13 +5098,18 @@ function paveCbr() {
     if (!r) return { cbr: null, note: 'No CBR results on the CBR tab.' };
     return { cbr: +r.cbr.toFixed(1), note: `CBR tab, sample ${S.project.sampleId || ''}: soaked CBR at ${rc}% of MDD${r.extrapolated ? ' (extrapolated)' : ''}` };
   }
+  if (D.cbrSource === 't32') {
+    const e = GP.ornTable32(D.soil, D.wt);
+    if (!e.ok) return { cbr: null, note: e.warnings[0].replace(/\.$/, '') };
+    return { cbr: e.cbr, cls: e.S, note: `Estimated from ORN 31 Table 3.2, ${e.soil.charAt(0).toLowerCase() + e.soil.slice(1)} with the water table ${D.wt} m below formation (row ${e.depth} m): class ${e.S}; the AASHTO check uses the lowest CBR of the class`, warnings: e.warnings };
+  }
   return { cbr: nn(D.cbr), note: 'Entered by the engineer' };
 }
 function computePave() {
   const T = S.pave.traffic, D = S.pave.design;
   R.paveT = GP.cumulativeEsa(T);
   const W18 = nn(D.W18) ?? (R.paveT.ok ? R.paveT.total : null), c = paveCbr();
-  R.paveCbr = c;
+  R.paveCbr = c; R.paveW18 = W18;
   R.pave = GP.design({ ...D, W18, cbr: c.cbr });
   // design for each uniform section of the DCP band
   R.paveSec = [];
@@ -4960,8 +5117,26 @@ function computePave() {
     const sec = G.uniformSections(R.dcpStats[paveBand()].vals.filter((p) => p.x !== null), 3).sections;
     if (sec.length > 1) R.paveSec = sec.map((x) => ({ ...x, d: GP.design({ ...D, W18, cbr: +x.p10.toFixed(1), layers: D.layers.map((L) => ({ ...L, D: '' })) }) }));
   }
-  R.paveHas = R.pave.ok;
+  // Road Note 31 catalogue for the design traffic and subgrade classes, and its AASHTO structural number
+  const cls = { T: W18 ? GP.trafficClass(W18 / 1e6) : null, S: c.cls || GP.subgradeClass(c.cbr) };
+  R.orn = GP.orn31(+D.chart || 1, cls.T, cls.S);
+  if (R.orn.ok && c.warnings) R.orn.notes = [...c.warnings, ...R.orn.notes];
+  R.ornLayers = R.orn.ok ? (D.ornSub && R.orn.layersSub ? R.orn.layersSub : R.orn.layers) : [];
+  R.ornChk = R.orn.ok ? GP.orn31Check({ ...R.orn, layers: R.ornLayers }, { ...D, W18, cbr: c.cbr }) : null;
+  R.ornAlt = cls.T && cls.S ? GP.ornCharts(cls.T, cls.S).map((k) => { const o = GP.orn31(k, cls.T, cls.S); return { o, chk: GP.orn31Check(o, { ...D, W18, cbr: c.cbr }) }; }) : [];
+  R.paveSec.forEach((x) => { const o = GP.orn31(+D.chart || 1, cls.T, GP.subgradeClass(+x.p10.toFixed(1))); x.orn = o; });
+  R.paveOrn = D.basis !== 'aashto';
+  R.paveHas = R.paveOrn ? R.orn.ok : R.pave.ok;
 }
+/* the governing structure: [{ label, role, type, D, width, density, lifts }] top down */
+function paveGov() {
+  const D = S.pave.design, cw = nn(D.cw) ?? 7.3, sh = nn(D.sh) ?? 0;
+  if (R.paveOrn) return R.ornLayers.map((L) => ({ ...L, width: L.role === 'surface' ? cw : +(cw + 2 * sh).toFixed(2), density: (GP.LAYER_TYPES[L.type] || {}).density || null, lifts: L.code === 'SD' ? null : L.D > 300 ? 2 : 1 }));
+  return R.pave.ok ? R.pave.layers.map((L) => ({ ...L, width: nn(D.layers[L.i].width) })) : [];
+}
+const sgText = () => (R.paveCbr.cls ? `an estimated subgrade class ${R.paveCbr.cls} (ORN 31 Table 3.2)` : `a subgrade of design CBR ${f(R.paveCbr.cbr, 1)}% (${R.orn.S})`);
+const ornStr = (Ls) => Ls.map((L) => (L.code === 'SD' ? 'SD' : `${L.code === 'FA' || L.code === 'AC' ? L.code + ' ' : ''}${L.D}${L.star ? '*' : ''}`)).join(' / ');
+const layName = (L) => (L.code ? L.label : L.label.replace(/ \(.*\)$/, ''));
 const msa = (v) => (v === null || v === undefined ? '—' : v >= 0.1 ? f(v, 2) : f(v, 3));
 
 /* ---------- traffic ---------- */
@@ -4976,7 +5151,7 @@ function esaBars(t, small) {
 }
 function trafficOut() {
   const t = R.paveT; if (!t.ok) return notes(t.warnings);
-  return `<div class="results">${tile('Cumulative ESA', msa(t.msa), 'msa', `${t.N} years, one lane`, true)}${tile('Traffic class', t.cls, '', 'ORN 31 Table 3.1')}${tile('Heavy vehicles at opening', f(t.heavy, 0), 'per day', 'both directions, EF ≥ 0.1')}${tile('Road class', t.roadClass || '—', '', `ADT ${f(t.adt, 0)} (MRH/SD/4)`)}</div>${esaBars(t)}${notes(t.warnings)}`;
+  return `<div class="results">${tile('Cumulative ESA', msa(t.msa), 'msa', `${t.N} years, one lane`, true)}${tile('Traffic class', t.cls, '', 'ORN 31 Table 2.2')}${tile('Heavy vehicles at opening', f(t.heavy, 0), 'per day', 'both directions, EF ≥ 0.1')}${tile('Road class', t.roadClass || '—', '', `ADT ${f(t.adt, 0)} (MRH/SD/4)`)}</div>${esaBars(t)}${notes(t.warnings)}`;
 }
 function renderTraffic() {
   const T = S.pave.traffic, P = 'pave.traffic', t = R.paveT;
@@ -5001,18 +5176,18 @@ function renderTraffic() {
 }
 
 /* ---------- structure ---------- */
-function xSection(d, small) {
+function xSection(d, small, widths) {
   const Ls = d.layers.filter((L) => L.D > 0); if (!Ls.length) return '';
   const Dl = S.pave.design.layers, W = small ? 620 : 700, top = 20, tot = Ls.reduce((s, L) => s + L.D, 0), k = Math.min(1.1, 240 / tot), xw = W - 300;
-  const wids = d.layers.map((L) => nn(Dl[L.i] && Dl[L.i].width) || nn(S.pave.design.cw) || 7.3), wmax = Math.max(...wids), sx = (w) => (xw * w) / wmax;
+  const wids = widths || d.layers.map((L) => nn(Dl[L.i] && Dl[L.i].width) || nn(S.pave.design.cw) || 7.3), wmax = Math.max(...wids), sx = (w) => (xw * w) / wmax;
   const fill = { surface: 'var(--ink)', base: 'var(--s1)', subbase: 'var(--s3)', capping: 'var(--s2)' };
   let y = top, s = `<svg class="chart" style="max-width:${W}px" viewBox="0 0 ${W} ${top + tot * k + 46}" role="img" aria-label="Pavement cross-section">`;
   d.layers.forEach((L, j) => { if (!(L.D > 0)) return; const h = L.D * k, w = sx(wids[j]), x = 10 + (xw - w) / 2;
     s += `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill[L.role]}" fill-opacity="${L.role === 'surface' ? 0.75 : 0.28}" stroke="var(--line-strong)"/>`;
-    s += `<line x1="${x + w + 4}" x2="${xw + 26}" y1="${y + h / 2}" y2="${y + h / 2}" stroke="var(--line)"/><text x="${xw + 30}" y="${y + h / 2 + 4}" style="fill:var(--ink)"><tspan style="font-weight:600">${f(L.D, 0)} mm</tspan> ${esc(L.label.replace(/ \(.*\)$/, ''))}</text>`;
+    s += `<line x1="${x + w + 4}" x2="${xw + 26}" y1="${y + h / 2}" y2="${y + h / 2}" stroke="var(--line)"/><text x="${xw + 30}" y="${y + h / 2 + 4}" style="fill:var(--ink)"><tspan style="font-weight:600">${f(L.D, 0)} mm</tspan> ${esc(layName(L))}</text>`;
     y += h; });
   s += `<rect x="10" y="${y}" width="${xw}" height="22" fill="var(--grid)" stroke="var(--line)"/><text x="${10 + xw / 2}" y="${y + 15}" text-anchor="middle" style="fill:var(--ink)">Subgrade, design CBR ${f(d.cbr, 1)}% (${d.cls.S || '—'})</text>`;
-  s += `<text x="${xw + 30}" y="${y + 15}">Total ${f(tot, 0)} mm, SN ${f(d.SNp, 2)}</text>`;
+  s += `<text x="${xw + 30}" y="${y + 15}">Total ${f(tot, 0)} mm${d.SNp != null ? `, SN ${f(d.SNp, 2)}` : ''}</text>`;
   return s + '</svg>';
 }
 function matCheck(L) {
@@ -5023,7 +5198,7 @@ function matCheck(L) {
 function designOut() {
   const d = R.pave, c = R.paveCbr;
   if (!d.ok) return notes(d.warnings);
-  const verdict = paveVerdict();
+  const verdict = aashtoVerdict();
   const rows = d.layers.map((L) => `<tr><td style="text-align:left">${esc(PAVE_ROLES[L.role])}</td><td style="text-align:left;white-space:normal;min-width:220px">${esc(L.label)}</td><td class="num">${f(L.a, 2)}</td><td class="num">${f(L.m, 2)}</td><td class="num">${L.E ? f(L.E * GP.PSI_MPA, 0) : '—'}</td>
     <td class="num">${f(L.reqAbove, 2)}</td><td class="num">${L.Dreq === null ? (L.sized ? '—' : 'min.') : f(L.Dreq, 0)}</td><td class="num">${f(L.min, 0)}</td><td class="num"><b>${f(L.D, 0)}</b>${L.Dset !== null ? '' : ' <span class="unit">prop.</span>'}</td><td class="num">${f(L.sn, 2)}</td><td class="num">${L.lifts ?? '—'}</td><td style="text-align:left">${matCheck(L)}</td></tr>`).join('');
   return `<div class="results">${tile('Design CBR', f(d.cbr, 1), '%', `subgrade class ${d.cls.S || '—'}`)}${tile('Subgrade MR', f(d.MRmpa, 0), 'MPa', `${f(d.MR, 0)} psi`)}${tile('Design traffic', msa(d.W18 / 1e6), 'msa', d.cls.T || '')}
@@ -5033,22 +5208,49 @@ function designOut() {
     <div class="tbl-wrap"><table>${thr(['<Layer', '<Material', ` ${gk('a')}`, ` ${gk('m')}`, 'E (MPa)', 'SN needed above the layer below', 'Thickness needed (mm)', 'Minimum (mm)', 'Adopted (mm)', 'SN', 'Layers', '<Material test'])}<tbody>${rows}</tbody></table></div>
     ${xSection(d)}${notes(d.warnings)}`;
 }
-function paveVerdict() {
+function ornVerdict() {
+  const o = R.orn; if (!o.ok) return '';
+  const st = R.ornLayers.map((L) => (L.code === 'SD' ? 'double surface dressing' : `${f(L.D, 0)} mm ${L.label.toLowerCase()}`)).join(' on '), k = R.ornChk;
+  return `For ${msa(R.paveW18 / 1e6)} msa (${o.T}) on ${sgText()}, TRL Road Note 31 Chart ${o.chart} (${o.title.toLowerCase()}): ${st}.${S.pave.design.ornSub && o.layersSub ? ' Sub-base partly replaced by selected fill (Note 1).' : ''}${k && k.ok ? ` AASHTO 1993 check: structural number ${f(k.SNp, 2)} against ${f(k.SN, 2)} required (${k.R}% reliability)${k.SNp + 1e-9 >= k.SN ? '' : '; the catalogue governs, but confirm that the materials meet Road Note 31 and the drainage is good'}.` : ''}`;
+}
+function paveVerdict() { return R.paveOrn ? ornVerdict() : aashtoVerdict(); }
+function aashtoVerdict() {
   const d = R.pave; if (!d.ok) return '';
   const st = d.layers.filter((L) => L.D > 0).map((L) => `${f(L.D, 0)} mm ${L.label.replace(/ \(.*\)$/, '').toLowerCase()}`).join(' on ');
   return d.adequate ? `For ${msa(d.W18 / 1e6)} msa (${d.cls.T}) on a subgrade of design CBR ${f(d.cbr, 1)}% (${d.cls.S}): ${st}. Structural number ${f(d.SNp, 2)} against ${f(d.SN, 2)} required (AASHTO 1993, ${d.R}% reliability).`
     : `The structure (${st}) is not adequate for ${msa(d.W18 / 1e6)} msa on design CBR ${f(d.cbr, 1)}%: SN ${f(d.SNp, 2)} against ${f(d.SN, 2)} required, or a layer is below its minimum. Increase the thicknesses or use stronger materials.`;
 }
 function quantOut() {
-  const d = R.pave; if (!d.ok) return '';
-  const D = S.pave.design, q = GP.quantities(d.layers.map((L) => ({ ...L, width: D.layers[L.i].width })), D.len);
-  return `<div class="tbl-wrap"><table>${thr(['<Layer', 'Width (m)', 'Thickness (mm)', 'Area (m²)', 'Compacted volume (m³)', 'Mass (t)'])}<tbody>${q.map((x) => `<tr><td style="text-align:left">${esc(x.label.replace(/ \(.*\)$/, ''))}</td><td class="num">${x.width ?? '—'}</td><td class="num">${f(x.D, 0)}</td><td class="num">${x.area === null ? '—' : kn(x.area)}</td><td class="num">${x.vol === null || x.type === 'sd' ? '—' : kn(x.vol)}</td><td class="num">${x.tonnes === null ? '—' : kn(x.tonnes)}</td></tr>`).join('')}</tbody></table></div>
+  const g = paveGov(); if (!g.length) return '';
+  const D = S.pave.design, q = GP.quantities(g, D.len);
+  return `<p class="sub">${R.paveOrn ? `Road Note 31 Chart ${R.orn.chart} structure; surfacing over the carriageway, other layers over the carriageway and shoulders.` : 'AASHTO structure with the widths of the layer table.'}</p><div class="tbl-wrap"><table>${thr(['<Layer', 'Width (m)', 'Thickness (mm)', 'Area (m²)', 'Compacted volume (m³)', 'Mass (t)'])}<tbody>${q.map((x) => `<tr><td style="text-align:left">${esc(layName(x))}</td><td class="num">${x.width ?? '—'}</td><td class="num">${f(x.D, 0)}</td><td class="num">${x.area === null ? '—' : kn(x.area)}</td><td class="num">${x.vol === null || x.type === 'sd' ? '—' : kn(x.vol)}</td><td class="num">${x.tonnes === null ? '—' : kn(x.tonnes)}</td></tr>`).join('')}</tbody></table></div>
     <p class="sub">For ${esc(D.len || '1')} km. Compacted quantities; add for wastage, bulking and haul. Surface dressing quantities are on the Surface dressing tab. MRH/SD/4: structural layers extend to the edge of construction; the prime extends 0.15 m beyond the edge of the surfacing.</p>`;
 }
 function sectionsOut() {
   if (!R.paveSec.length) return '';
-  return `<div class="tbl-wrap"><table>${thr(['<Section', 'From', 'To', 'Points', '10th percentile CBR', 'Class', 'SN required', '<Proposed structure (mm)'])}<tbody>${R.paveSec.map((x, k) => `<tr><td style="text-align:left">Section ${k + 1}</td><td class="num">${G.fmtChainage(x.from)}</td><td class="num">${G.fmtChainage(x.to)}</td><td class="num">${x.n}</td><td class="num">${f(x.p10, 1)}</td><td class="num">${x.d.ok ? x.d.cls.S : '—'}</td><td class="num">${x.d.ok ? f(x.d.SN, 2) : '—'}</td><td style="text-align:left">${x.d.ok ? x.d.layers.map((L) => f(L.D, 0)).join(' / ') : '—'}</td></tr>`).join('')}</tbody></table></div>
-    <p class="sub">Uniform sections by the cumulative difference method on the chosen DCP band. Proposed thicknesses are top down (surfacing / base / subbase …); adopted thicknesses are not applied here.</p>`;
+  return `<div class="tbl-wrap"><table>${thr(['<Section', 'From', 'To', 'Points', '10th percentile CBR', 'Class', 'SN required', '<AASHTO proposed (mm)', `<RN31 Chart ${R.orn.chart || S.pave.design.chart}`])}<tbody>${R.paveSec.map((x, k) => `<tr><td style="text-align:left">Section ${k + 1}</td><td class="num">${G.fmtChainage(x.from)}</td><td class="num">${G.fmtChainage(x.to)}</td><td class="num">${x.n}</td><td class="num">${f(x.p10, 1)}</td><td class="num">${x.d.ok ? x.d.cls.S : '—'}</td><td class="num">${x.d.ok ? f(x.d.SN, 2) : '—'}</td><td style="text-align:left">${x.d.ok ? x.d.layers.map((L) => f(L.D, 0)).join(' / ') : '—'}</td><td style="text-align:left">${x.orn && x.orn.ok ? esc(ornStr(x.orn.layers)) : '—'}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">Uniform sections by the cumulative difference method on the chosen DCP band. Thicknesses are top down (surfacing / roadbase / sub-base / capping); adopted AASHTO thicknesses are not applied here. * = sub-base to fill substitution allowed.</p>`;
+}
+function ornTable(o, Ls) {
+  return `<div class="tbl-wrap"><table>${thr(['<Layer', '<Material', 'Thickness (mm)', '<Requirement (ORN 31)'])}<tbody>${Ls.map((L) => `<tr><td style="text-align:left">${esc(PAVE_ROLES[L.role])}</td><td style="text-align:left;white-space:normal;min-width:180px">${esc(L.label)}${L.star ? ' *' : ''}</td><td class="num"><b>${L.code === 'SD' ? '—' : f(L.D, 0)}</b></td><td style="text-align:left;white-space:normal;min-width:260px">${esc(L.req)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function ornOut() {
+  const o = R.orn, D = S.pave.design;
+  if (!o.ok) return notes(o.warnings) + (o.alt && o.alt.length ? `<div class="btns">${o.alt.map((k) => `<button class="btn" data-act="pvchart" data-k="${k}">Use Chart ${k}</button>`).join('')}</div>` : '');
+  const k = R.ornChk, cw = nn(D.cw) ?? 7.3, sh = nn(D.sh) ?? 0;
+  const tiles = `<div class="results">${tile('Traffic class', o.T, '', `${msa(R.paveW18 / 1e6)} msa`)}${tile('Subgrade class', o.S, '', R.paveCbr.cls ? 'Table 3.2 estimate' : `design CBR ${f(R.paveCbr.cbr, 1)}%`)}${tile('Chart', o.chart, '', esc(o.title))}${tile('Total thickness', f(R.ornLayers.reduce((s2, L) => s2 + (L.code === 'SD' ? 0 : L.D), 0), 0), 'mm', 'excluding a surface dressing', true)}
+    ${k && k.ok ? tile('AASHTO check', f(k.SNp, 2), '', `SN required ${f(k.SN, 2)}${k.SNp + 1e-9 >= k.SN ? ': met' : ': lower than AASHTO'}`) : ''}</div>`;
+  const sub = o.subst ? `<div class="btns">${chk('pave.design.ornSub', `Replace ${o.subst.cut} mm of sub-base with selected fill (Note 1): sub-base ${o.subst.gs} mm, selected fill +${f(o.subst.fillExact, 0)} mm, laid as +${o.subst.fill} mm`)}</div>` : '';
+  const xs = xSection({ layers: R.ornLayers, cbr: R.paveCbr.cbr, cls: { S: o.S }, SNp: k && k.ok ? k.SNp : null }, false, R.ornLayers.map((L) => (L.role === 'surface' ? cw : cw + 2 * sh)));
+  return `${tiles}<div class="verdict" style="margin:12px 0">${esc(ornVerdict())}</div>${ornTable(o, R.ornLayers)}${sub}
+    <p class="sub">Surfacing for this chart (Table 10.1): ${esc(o.surfacing)}. Roadbase: ${esc(o.roadbase)}.</p>${xs}${notes(o.notes)}`;
+}
+function ornOptions() {
+  if (!R.ornAlt.length) return '<p class="sub">Enter the traffic and the design CBR to list the catalogue options.</p>';
+  const cur = +S.pave.design.chart || 1;
+  return `<div class="tbl-wrap"><table>${thr(['Chart', '<Roadbase / surfacing', '<Structure (mm, top down)', 'Total (mm)', 'SN (AASHTO)', ''])}<tbody>${R.ornAlt.map(({ o, chk: c }) => `<tr${o.chart === cur ? ' style="font-weight:600"' : ''}><td class="num">${o.chart}</td><td style="text-align:left;white-space:normal;min-width:200px">${esc(o.title)}</td><td style="text-align:left">${esc(ornStr(o.layers))}</td><td class="num">${f(o.total, 0)}</td><td class="num">${c && c.ok ? `${f(c.SNp, 2)}${c.SNp + 1e-9 >= c.SN ? '' : ` <span class="unit">&lt; ${f(c.SN, 2)}</span>`}` : '—'}</td>
+    <td>${o.chart === cur ? '<span class="unit">chosen</span>' : `<button class="btn" data-act="pvchart" data-k="${o.chart}">Use</button>`}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">Charts with a structure for ${esc(R.orn.T || R.ornAlt[0].o.T)} ${esc(R.ornAlt[0].o.S)}. The choice should rest on the whole-life cost of the feasible options: materials available, maintenance, contractor skill and plant (ORN 31 Section 10). * = sub-base to fill substitution allowed.</p>`;
 }
 function renderStructure() {
   const D = S.pave.design, P = 'pave.design', t = R.paveT, c = R.paveCbr;
@@ -5063,21 +5265,25 @@ function renderStructure() {
       <td><select data-act="set" data-key="${P}.layers.${j}.mat" aria-label="Material test">${Object.entries(matOpts).map(([v, n]) => `<option value="${v}" ${String(v) === String(L.mat) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></td>
       <td><button class="rowx" data-act="pvdellay" data-i="${j}" aria-label="Remove layer">×</button></td></tr>`; }).join('');
   const bands = Object.fromEntries((R.dcpStats || []).map((b, k) => [k, `${b.name} (${b.n} points)`]));
-  return `<div class="sheet"><h2>Design inputs</h2><p class="sub">Flexible pavement by the AASHTO Guide for Design of Pavement Structures (1993). Traffic and subgrade classes as TRL Overseas Road Note 31.</p>
-      <div class="fields">${sel(`${P}.method`, GP.METHODS, D.method, 'Design method', true)}
+  const charts = Object.fromEntries(Object.entries(GP.ORN31).map(([k2, C]) => [k2, `Chart ${k2}: ${C.title}`]));
+  return `<div class="sheet"><h2>Design inputs</h2><p class="sub">Catalogue design by TRL Overseas Road Note 31 (4th edition, 1993), checked by the AASHTO Guide for Design of Pavement Structures (1993); or AASHTO 1993 alone.</p>
+      <div class="fields">${sel(`${P}.basis`, PAVE_BASIS, D.basis, 'Design basis', true)}${sel(`${P}.chart`, charts, D.chart, 'Road Note 31 chart', true)}${sel(`${P}.method`, GP.METHODS, D.method, 'AASHTO method', true)}
         ${field('Design ESA', `${P}.W18`, { num: 1, ph: t.ok ? `${Math.round(t.total).toLocaleString('en-GB')} from traffic` : 'from the Traffic page' })}
         ${sel(`${P}.R`, Object.fromEntries(Object.keys(GP.RELIABILITY).sort((a, b) => a - b).map((k) => [k, `${k}%`])), D.R, 'Reliability')}${field('Overall standard deviation S0', `${P}.S0`, { num: 1, ph: '0.45' })}
         ${field('Initial serviceability p0', `${P}.p0`, { num: 1, ph: '4.2' })}${field('Terminal serviceability pt', `${P}.pt`, { num: 1, ph: '2.0; 2.5 for major roads' })}</div>
       <h3 class="lbl" style="margin:16px 0 6px">Subgrade</h3>
       <div class="fields">${sel(`${P}.cbrSource`, PAVE_SOURCES, D.cbrSource, 'Design CBR from', true)}
-        ${D.cbrSource === 'dcp' ? sel(`${P}.band`, bands, paveBand(), 'DCP band', true) : D.cbrSource === 'lab' ? field('Relative compaction', `${P}.rc`, { num: 1, unit: '% MDD' }) : field('Design CBR', `${P}.cbr`, { num: 1, unit: '%' })}
-        ${sel(`${P}.mrMethod`, { aashto: 'MR = 1500 × CBR (AASHTO 1993)', mepdg: 'MR = 2555 × CBR^0.64 (NCHRP 1-37A)' }, D.mrMethod, 'Resilient modulus', true)}${field('Or enter MR', `${P}.MR`, { num: 1, unit: 'MPa' })}${field('Water table below formation', `${P}.wt`, { num: 1, unit: 'm', ph: 'if known' })}</div>
+        ${D.cbrSource === 'dcp' ? sel(`${P}.band`, bands, paveBand(), 'DCP band', true) : D.cbrSource === 'lab' ? field('Relative compaction', `${P}.rc`, { num: 1, unit: '% MDD' }) : D.cbrSource === 't32' ? sel(`${P}.soil`, GP.ORN_T32.soils, D.soil, 'Subgrade soil', true) : field('Design CBR', `${P}.cbr`, { num: 1, unit: '%' })}
+        ${sel(`${P}.mrMethod`, { aashto: 'MR = 1500 × CBR (AASHTO 1993)', mepdg: 'MR = 2555 × CBR^0.64 (NCHRP 1-37A)' }, D.mrMethod, 'Resilient modulus', true)}${field('Or enter MR', `${P}.MR`, { num: 1, unit: 'MPa' })}${field('Water table below formation', `${P}.wt`, { num: 1, unit: 'm', ph: D.cbrSource === 't32' ? 'highest seasonal' : 'if known' })}</div>
+      ${D.cbrSource === 't32' ? '<p class="sub">Table 3.2 assumes a sealed road and the subgrade compacted to at least 95% BS light MDD. It is not for silts, micaceous, organic or tropically weathered clays: measure the CBR wherever possible (Notes 1 and 2).</p>' : ''}
       <p class="sub" id="pvCbr">${esc(c.note)}${c.cbr !== null ? `: <b>${f(c.cbr, 1)}%</b>` : ''}</p></div>
-    <div class="sheet"><h2>Layers (top down)</h2><div class="tbl-wrap"><table>${thr(['<Material', ` ${gk('a')}`, ` ${gk('m')} (drainage)`, 'E (MPa)', 'Thickness (mm)', 'Width (m)', 'Compacted lift (mm)', '<Tested as', ''])}<tbody>${rows}</tbody></table></div>
+    <div class="sheet"><h2>Road Note 31 catalogue</h2><div id="pvOrn">${ornOut()}</div></div>
+    <div class="sheet"><h2>Catalogue options</h2><div id="pvOrnAlt">${ornOptions()}</div></div>
+    <div class="sheet"><h2>AASHTO 1993 layers (top down)</h2>${R.orn.ok ? '<div class="btns"><button class="btn" data-act="pvornuse">Copy the catalogue structure into these layers</button></div>' : ''}<div class="tbl-wrap"><table>${thr(['<Material', ` ${gk('a')}`, ` ${gk('m')} (drainage)`, 'E (MPa)', 'Thickness (mm)', 'Width (m)', 'Compacted lift (mm)', '<Tested as', ''])}<tbody>${rows}</tbody></table></div>
       <p class="sub">a = layer coefficient, m = drainage coefficient (1.0 for good drainage, AASHTO Table 2.4), E = modulus for the layered design (from a for granular layers, AASHTO Figures 2.6 and 2.7). Leave the thickness blank to use the proposed value. "Tested as" shows the current sample against a layer of the specification.</p>
       <div class="btns"><button class="btn" data-act="pvaddlay">Add layer</button></div>
       <div class="fields" style="margin-top:10px">${field('Carriageway width', `${P}.cw`, { num: 1, unit: 'm' })}${field('Shoulder width (each)', `${P}.sh`, { num: 1, unit: 'm' })}${field('Length', `${P}.len`, { num: 1, unit: 'km' })}</div></div>
-    <div class="sheet"><h2>Design</h2><div id="pvDesign">${designOut()}</div></div>
+    <div class="sheet"><h2>${D.basis === 'aashto' ? 'Design' : 'AASHTO 1993 design of these layers'}</h2><div id="pvDesign">${designOut()}</div></div>
     <div class="grid2"><div class="sheet"><h2>Quantities</h2><div id="pvQuant">${quantOut()}</div></div><div class="sheet"><h2>Uniform sections</h2><div id="pvSec">${sectionsOut() || '<p class="sub">With the design CBR from a DCP band, each uniform section is designed here.</p>'}</div></div></div>`;
 }
 function renderPave() {
@@ -5092,7 +5298,7 @@ function refreshPave() {
     T.survey.forEach((r, j) => { const e = GP.axleEsa(GP.parseAxles(r.axles), nn(T.exponent) ?? 4.5); set('ps' + j, e === null ? '—' : f(e, 3)); });
     set('pvTraffic', trafficOut());
   } else {
-    set('pvDesign', designOut()); set('pvQuant', quantOut()); set('pvSec', sectionsOut() || '<p class="sub">With the design CBR from a DCP band, each uniform section is designed here.</p>');
+    set('pvDesign', designOut()); set('pvQuant', quantOut()); set('pvOrn', ornOut()); set('pvOrnAlt', ornOptions()); set('pvSec', sectionsOut() || '<p class="sub">With the design CBR from a DCP band, each uniform section is designed here.</p>');
     const c = R.paveCbr; set('pvCbr', `${esc(c.note)}${c.cbr !== null ? `: <b>${f(c.cbr, 1)}%</b>` : ''}`);
     const el = document.getElementById('f-pave.design.W18'); if (el) el.placeholder = t.ok ? `${Math.round(t.total).toLocaleString('en-GB')} from traffic` : 'from the Traffic page';
     S.pave.design.layers.forEach((L, j) => { const e = document.getElementById(`f-pave.design.layers.${j}.E`), E = GP.layerE(L); if (e) e.placeholder = E ? f(E * GP.PSI_MPA, 0) : ''; });
@@ -5108,6 +5314,9 @@ function paveClick(a, btn, i) {
     case 'pvdelsv': T.survey.splice(i, 1); return true;
     case 'pvaddlay': D.layers.push({ type: 'g15', a: '', m: '1.0', E: '', D: '', width: D.layers.length ? D.layers[D.layers.length - 1].width : '', lift: '', mat: '' }); return true;
     case 'pvdellay': D.layers.splice(i, 1); return true;
+    case 'pvchart': D.chart = btn.dataset.k; D.ornSub = false; return true;
+    case 'pvornuse': { const cw = D.cw || '7.3', w = String(+((nn(D.cw) ?? 7.3) + 2 * (nn(D.sh) ?? 0)).toFixed(2));
+      D.layers = R.ornLayers.map((L) => ({ type: L.type, a: '', m: '1.0', E: '', D: L.code === 'SD' ? '' : String(L.D), width: L.role === 'surface' ? cw : w, lift: '', mat: '' })); return true; }
     default: return false;
   }
 }
@@ -5115,8 +5324,9 @@ function paveClick(a, btn, i) {
 /* ---------- report ---------- */
 function paveMethods(meth) {
   if (!R.paveHas) return;
-  meth.add('Design traffic: TRL Overseas Road Note 40, equivalence factors (P/8.16)^4.5; traffic and subgrade classes TRL Overseas Road Note 31');
-  meth.add(`Pavement design: AASHTO Guide for Design of Pavement Structures (1993), ${GP.METHODS[S.pave.design.method].toLowerCase()}`);
+  meth.add('Design traffic: TRL Overseas Road Note 40, equivalence factors (P/8.16)^4.5 (ORN 31 Table 2.1); traffic classes ORN 31 Table 2.2, subgrade classes Table 3.1');
+  if (R.paveOrn) meth.add(`Pavement design: TRL Overseas Road Note 31 (4th edition, 1993), structure catalogue Chart ${R.orn.chart}, Table 10.1 and Chapters 6–8; checked by the AASHTO Guide for Design of Pavement Structures (1993)`);
+  else meth.add(`Pavement design: AASHTO Guide for Design of Pavement Structures (1993), ${GP.METHODS[S.pave.design.method].toLowerCase()}`);
 }
 function paveReport(add) {
   if (!R.paveHas) return;
@@ -5124,21 +5334,23 @@ function paveReport(add) {
   const tr = t.ok ? `<div class="tbl-wrap"><table>${thr(['<Vehicle class', 'AADT', 'EF', 'AADT at opening', 'Cumulative (msa)'])}<tbody>${t.rows.filter((r) => r.aadt !== null).map((r) => `<tr><td style="text-align:left">${esc(r.name)}</td><td class="num">${f(r.aadt, 0)}</td><td class="num">${r.ef != null ? f(r.ef, 3) : '—'}</td><td class="num">${f(r.open, 0)}</td><td class="num">${r.cum != null ? msa(r.cum / 1e6) : '—'}</td></tr>`).join('')}
       <tr><td style="text-align:left"><b>Total</b></td><td></td><td></td><td></td><td class="num"><b>${msa(t.msa)}</b></td></tr></tbody></table></div>
       <p>Growth ${esc(S.pave.traffic.growth)}% per year, ${esc(S.pave.traffic.toOpen || '0')} years from the count to opening, design life ${t.N} years, directional factor ${t.D}, lane factor ${t.L}. Design traffic ${msa(t.msa)} million standard axles, class ${t.cls}.</p>` : '';
-  add('Pavement design', `<h4>Design traffic</h4>${tr}<h4>Subgrade</h4><p>${esc(c.note)}: design CBR ${f(d.cbr, 1)}% (class ${d.cls.S}), resilient modulus ${f(d.MRmpa, 0)} MPa.</p>
-    <h4>Pavement structure</h4><p>${esc(paveVerdict())}</p>${designOut()}${sectionsOut()}<h4>Quantities</h4>${quantOut()}`);
+  add('Pavement design', `<h4>Design traffic</h4>${tr}<h4>Subgrade</h4><p>${esc(c.note)}: design CBR ${f(d.cbr, 1)}% (class ${d.cls.S || GP.subgradeClass(c.cbr)})${d.ok ? `, resilient modulus ${f(d.MRmpa, 0)} MPa` : ''}.</p>
+    <h4>Pavement structure</h4>${R.paveOrn ? ornOut() : `<p>${esc(paveVerdict())}</p>${designOut()}`}${sectionsOut()}<h4>Quantities</h4>${quantOut()}`);
 }
 function paveConclusions(con, recs) {
   if (!R.paveHas) return;
   con.push(paveVerdict());
-  const d = R.pave;
-  recs.push(`Construct the pavement as designed: ${d.layers.filter((L) => L.D > 0).map((L) => `${f(L.D, 0)} mm ${L.label.replace(/ \(.*\)$/, '').toLowerCase()}${L.lifts > 1 ? ` in ${L.lifts} layers` : ''}`).join(', ')}. Each material is to meet the specification for its layer, compacted to the required relative density.`);
-  if (R.paveSec.some((x) => x.d.ok && x.d.SN > d.SN + 0.05)) recs.push('Some uniform sections need a stronger pavement than the overall design CBR gives: check the section table and design those sections separately.');
+  const d = R.pave, g = paveGov();
+  recs.push(`Construct the pavement as designed: ${g.filter((L) => L.D > 0).map((L) => (L.code === 'SD' ? 'double surface dressing' : `${f(L.D, 0)} mm ${layName(L).toLowerCase()}${L.lifts > 1 ? ` in ${L.lifts} layers` : ''}`)).join(', ')}. Each material is to meet ${R.paveOrn ? 'Road Note 31 (Table 10.1, Chapters 6–8) and ' : ''}the specification for its layer, compacted to the required relative density.`);
+  if (R.paveOrn && R.ornChk && R.ornChk.ok && R.ornChk.SNp + 1e-9 < R.ornChk.SN) recs.push(`The AASHTO 1993 check gives SN ${f(R.ornChk.SNp, 2)} for the catalogue structure against ${f(R.ornChk.SN, 2)} at ${R.ornChk.R}% reliability. Road Note 31 governs, as it rests on full-scale tropical trials with materials to its specification; enforce the material and density requirements of Chapters 6 and 7 and keep the drainage effective.`);
+  if (R.paveOrn && R.paveSec.some((x) => x.orn && x.orn.ok && x.orn.total > R.orn.total)) recs.push('Some uniform sections fall in a weaker subgrade class than the design CBR: use the thicker catalogue structure for those sections (see the section table).');
+  if (!R.paveOrn && d.ok && R.paveSec.some((x) => x.d.ok && x.d.SN > d.SN + 0.05)) recs.push('Some uniform sections need a stronger pavement than the overall design CBR gives: check the section table and design those sections separately.');
 }
 function paveText(H, L) {
   if (!R.paveHas) return;
   H('Pavement design');
   if (R.paveT.ok) L.push(`Design traffic ${msa(R.paveT.msa)} msa (${R.paveT.cls}) over ${R.paveT.N} years.`);
-  L.push(`${R.paveCbr.note}: design CBR ${f(R.pave.cbr, 1)}%.`, paveVerdict());
+  L.push(`${R.paveCbr.note}: design CBR ${f(R.paveCbr.cbr, 1)}%.`, paveVerdict());
 }
 
 

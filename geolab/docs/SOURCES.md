@@ -53,15 +53,17 @@ Boreholes tab take precedence over both.
 | Topic | Reference |
 |---|---|
 | Design traffic | TRL Overseas Road Note 40 (2004): cumulative standard axles, equivalence factor (P/8.16)^4.5 per axle, growth, directional and lane factors |
-| Classes | TRL Overseas Road Note 31 (1993): traffic classes T1–T8 (Table 3.1), subgrade classes S1–S6 (Table 3.2) |
-| Structural design | AASHTO Guide for Design of Pavement Structures (1993), Part II ch. 3: flexible pavement equation, reliability (Table 4.1 ZR), layered design (Figure 3.2), layer coefficients (Figures 2.5–2.7), drainage coefficients (Table 2.4), minimum thicknesses (3.6.2) |
+| Classes | TRL Overseas Road Note 31, 4th edition (1993): equivalence factors (Table 2.1), traffic classes T1–T8 (Table 2.2), subgrade classes S1–S6 (Table 3.1), lower 10th percentile design CBR (Section 3.2), estimated class from soil type and water table (Table 3.2) |
+| Catalogue design | ORN 31 (1993) structure catalogue, Charts 1–8 (granular, composite, bituminous and cemented roadbases under surface dressing, semi-structural or structural surfacings); material summary Table 10.1; sub-base to selected fill substitution (Note 1 of Charts 1, 3, 5, 7: up to 100 mm, 25 mm : 32 mm, sub-base not less than the roadbase or 200 mm) |
+| Material requirements | ORN 31 Tables 6.1 (unbound materials GB1–GB3, GS, GC), 6.2–6.5 (roadbase gradings, ten per cent fines), 6.6–6.7 (sub-base plasticity and grading), Sections 6.2, 6.3 (sub-base CBR ≥ 30, capping CBR ≥ 15), Tables 7.1–7.3 (stabilised CB1, CB2, CS strengths and parent material) |
+| Structural design and check | AASHTO Guide for Design of Pavement Structures (1993), Part II ch. 3: flexible pavement equation, reliability (Table 4.1 ZR), layered design (Figure 3.2), layer coefficients (Figures 2.5–2.7), drainage coefficients (Table 2.4), minimum thicknesses (3.6.2) |
 | Resilient modulus | MR = 1500 × CBR psi (Heukelom & Klomp, as AASHTO 1993) or 2555 × CBR^0.64 psi (NCHRP 1-37A) |
 | Road classes and widths | MRH Standard Details (1991) MRH/SD/3 and SD/4: classes A–F by average daily traffic; structural layers to the edge of construction; prime 0.15 m beyond the surfacing |
 | Subgrade moisture | Ghana Road Design Guide (2023) cl. 13.9.2: subgrade about 1.2 m above the water table, otherwise design on soaked conditions |
 | Uniform sections | AASHTO 1993 Appendix J cumulative difference method, applied to the DCP band used for the design CBR |
 
 The default layer coefficients and moduli are typical values: replace them with values for the materials used. The
-GHA pavement design guide (catalogue designs and its own rules) is to be added when it is provided.
+The Road Note 31 catalogue is the design basis by default (the 4th edition, 1993, as used in Ghana); the AASHTO 1993 structural number of the catalogue structure is shown as an independent check. The ORN 31 PDF is not kept in this public repository: only clauses, tables and chart numbers are cited.
 
 ## Laboratory strength and consolidation
 | Test | Reference |

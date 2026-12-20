@@ -54,4 +54,44 @@ assert.strictEqual(P.subgradeClass(2), 'S1'); assert.strictEqual(P.subgradeClass
   const q = P.quantities(d.layers.map((L, k) => ({ ...L, width: ex.design.layers[k].width })), '1');
   near(q[1].vol, 12.3 * d.layers[1].D / 1000 * 1000, 1e-9, 'base volume per km'); near(q[0].tonnes, q[0].vol * 2.35, 1e-9, 'AC tonnes');
 }
+// TRL Road Note 31 (1993) catalogue: cells read from Charts 1–8
+{
+  const ts = (o) => o.layers.map((L) => L.code + (L.code === 'SD' ? '' : L.D) + (L.star ? '*' : '')).join(' ');
+  assert.strictEqual(ts(P.orn31(1, 'T4', 'S4')), 'SD GB200 GS200', 'Chart 1 T4 S4');
+  assert.strictEqual(ts(P.orn31(1, 'T1', 'S1')), 'SD GB150 GS175 GC300', 'Chart 1 T1 S1');
+  assert.strictEqual(ts(P.orn31(1, 'T6', 'S3')), 'SD GB225 GS350*', 'Chart 1 T6 S3');
+  assert.strictEqual(ts(P.orn31(2, 'T7', 'S1')), 'SD GB150 CB1125 CB2175 GC300', 'Chart 2 T7 S1');
+  assert.strictEqual(ts(P.orn31(3, 'T5', 'S2')), 'FA50 GB175 GS275* GC200', 'Chart 3 T5 S2');
+  assert.strictEqual(ts(P.orn31(4, 'T8', 'S6')), 'FA50 GB150 CB1150', 'Chart 4 T8 S6');
+  assert.strictEqual(ts(P.orn31(5, 'T8', 'S3')), 'AC150 GB250 GS275', 'Chart 5 T8 S3');
+  assert.strictEqual(ts(P.orn31(6, 'T6', 'S6')), 'AC100 GB100 CB2150', 'Chart 6 T6 S6');
+  assert.strictEqual(ts(P.orn31(7, 'T4', 'S1')), 'SD RB150 GS200 GC350', 'Chart 7 T4 S1');
+  assert.strictEqual(ts(P.orn31(8, 'T4', 'S4')), 'SD CM200 CS100 GC100', 'Chart 8 T4 S4');
+  // coverage of each chart (columns)
+  const cov = (c) => ['T1', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'T8'].filter((T) => ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'].every((S) => P.orn31(c, T, S).ok)).join(' ');
+  assert.deepStrictEqual([1, 2, 3, 4, 5, 6, 7, 8].map(cov), ['T1 T2 T3 T4 T5 T6', 'T1 T2 T3 T4 T5 T6 T7', 'T3 T4 T5 T6', 'T3 T4 T5 T6 T7 T8', 'T6 T7 T8', 'T6 T7 T8', 'T4 T5 T6 T7 T8', 'T1 T2 T3 T4 T5 T6']);
+  assert.deepStrictEqual(P.ornCharts('T4', 'S4'), [1, 2, 3, 4, 7, 8]);
+  // outside a chart, above T8, below S1
+  const o5 = P.orn31(5, 'T2', 'S3'); assert.ok(!o5.ok && /Charts for T2 S3: 1, 2, 8/.test(o5.warnings[0]), o5.warnings[0]);
+  assert.ok(/above 30 msa/.test(P.orn31(1, 'above T8', 'S3').warnings[0]));
+  assert.ok(/below 2%/.test(P.orn31(1, 'T3', 'below S1').warnings[0]));
+  // Table 10.1 roadbase by traffic
+  assert.strictEqual(P.orn31(1, 'T5', 'S4').roadbase, 'GB1,A or GB1,B'); assert.strictEqual(P.orn31(1, 'T6', 'S4').roadbase, 'GB1,A'); assert.strictEqual(P.orn31(3, 'T4', 'S4').roadbase, 'GB1 or GB2');
+  // Note 1 substitution: up to 100 mm, keep max(roadbase, 200), 25 : 32
+  const s1 = P.orn31(1, 'T5', 'S1').subst; assert.deepStrictEqual([s1.cut, s1.gs, s1.fillExact, s1.fill], [100, 200, 128, 150]);
+  const s2 = P.orn31(1, 'T4', 'S3').subst; assert.deepStrictEqual([s2.cut, s2.gs], [75, 200]);
+  const s3 = P.orn31(5, 'T6', 'S1').subst; assert.deepStrictEqual([s3.cut, s3.gs, s3.fillExact], [25, 200, 32]);
+  assert.strictEqual(P.orn31(2, 'T4', 'S1').subst, null, 'Chart 2 does not allow substitution');
+  const o = P.orn31(1, 'T5', 'S1'); assert.strictEqual(o.layersSub.find((L) => L.code === 'GC').D, 300 + 150, 'fill added to the capping');
+  const o3 = P.orn31(1, 'T4', 'S3'); assert.strictEqual(o3.layersSub.find((L) => L.code === 'GC').D, 100, 'selected fill added under the sub-base');
+  // AASHTO check of a catalogue structure
+  const k = P.orn31Check(P.orn31(3, 'T4', 'S4'), { W18: 2.5e6, cbr: 10, R: '90' });
+  assert.ok(k.ok); near(k.SNp, 0.44 * 50 / 25.4 + 0.14 * 175 / 25.4 + 0.11 * 200 / 25.4, 1e-9, 'SN of Chart 3 T4 S4');
+}
+// ORN 31 Table 3.2: class from soil and water table depth (row at or above the depth)
+{
+  assert.strictEqual(P.ornTable32('sc20', '1.5').S, 'S3'); assert.strictEqual(P.ornTable32('sc20', '2').S, 'S4'); assert.strictEqual(P.ornTable32('heavy40', '5').S, 'S2');
+  assert.strictEqual(P.ornTable32('sand', '0.5').cbr, 8); const sh = P.ornTable32('sand', '0.3'); assert.ok(sh.ok && sh.S === 'S4' && /shallower/.test(sh.warnings[0]));
+  assert.ok(!P.ornTable32('sand', '').ok); assert.ok(!P.ornTable32('', '1').ok);
+}
 console.log('PAVEMENT TESTS PASSED');
