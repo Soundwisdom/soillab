@@ -42,6 +42,7 @@ jobs:
           node test/asphalt.test.js
           node test/rehab.test.js
           node test/gravel.test.js
+          node test/slope.test.js
       - name: Build
         run: node build.js
       - uses: actions/configure-pages@v5

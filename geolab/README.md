@@ -25,7 +25,8 @@ GeoLab is a prototype. A competent engineer must check all results before they a
 | Boreholes | BS 5930:2015; BS EN ISO 22476-3 (SPT); Skempton (1986); Liao & Whitman (1986); Peck, Hanson & Thornburn (Wolff 1989) or Hatanaka & Uchida (1996); Stroud (1974); Stroud & Butler (1975); BS 8002 | Borehole details, strata, samples and SPT from blow counts (refusal handled), N60 and (N1)60, drawn **borehole log** and N60 against depth, **geotechnical parameters** per stratum (φ', Dr, cu, mv, characteristic values) with your own test values taking precedence |
 | Lab strength | BS 1377-5:1990 cl. 3 (oedometer); BS 1377-7:1990 cl. 4, 7, 8 (shear box, unconfined, triaxial UU); BS 1377-8:1990 cl. 7, 8 (triaxial CU, CD); ASTM D2435, D3080, D2166, D2850, D4767, D7181 | **Oedometer**: e–log p, mv per stage, Cc, Cs, σ'p, cv by Taylor root time (or entered t90/t50), k; **triaxial** UU, CU with pore pressure, CD: area correction, stress–strain, pore pressure or volume change, Mohr circles, c' and φ' (and total c, φ for CU), Skempton's A; **shear box**: peak and final envelopes; **unconfined compression**: qu, cu, sensitivity; moisture and density of every specimen. Results go to the borehole stratum at the sample depth (cu, c', φ', mv over σ'v0 to σ'v0 + 100 kPa, cv), test certificates and the report |
 | Foundations | BS EN 1997-1 Annex D with a global factor (BS 8004) or DA1 (UK National Annex); Burland & Burbidge (1985); one-dimensional settlement with Boussinesq stresses; FHWA-IF-99-025 (bored piles); API RP 2A-WSD (driven piles) | **Shallow foundations** (strip, square, rectangular, circular; eccentric and inclined loads; groundwater): undrained and drained bearing, settlement, allowable bearing pressure and a pressure-against-width chart. **Single piles**: shaft and base capacity by stratum, allowable load, capacity against toe depth |
-| Report | | Full report for the project: introduction, scope, methods, results for every sample, assessment against the specification, field compaction, DCP survey, asphalt mix design, pavement design, pavement rehabilitation, gravel road design, surface dressing, ground investigation with borehole logs, laboratory strength and consolidation tests, geotechnical parameters, foundation design, drafted conclusions and recommendations, sign-off and an appendix of charts per sample. Copy into Word with tables and charts, copy as text, or print / save as PDF |
+| Slopes and embankments | Bishop (1955) and Fellenius methods of slices; BS EN 1997-1; Osterberg (1957); Terzaghi consolidation; Ghana Road Design Guide (2023) Table 6.9 | **Slope stability**: embankment or cutting through horizontal layers (imported from a borehole with its design parameters, topsoil stripped under fills), water table, crest surcharge and earthquake coefficient; short-term (undrained cu) and long-term (c′, φ′) cases with an automatic search for the critical circle; global factors of safety or Eurocode 7 DA1-C2; cross-section with the slip circles; the steepest safe batter; typical batters and benches. **Soft ground**: settlement under the embankment from Cc/e0/σ′p or mv, time from cv, settlement–time curve, safe fill height on undrained clay and staged construction with strength gain; report section |
+| Report | | Full report for the project: introduction, scope, methods, results for every sample, assessment against the specification, field compaction, DCP survey, asphalt mix design, pavement design, pavement rehabilitation, gravel road design, surface dressing, ground investigation with borehole logs, laboratory strength and consolidation tests, geotechnical parameters, foundation design, slopes and embankments, drafted conclusions and recommendations, sign-off and an appendix of charts per sample. Copy into Word with tables and charts, copy as text, or print / save as PDF |
 
 ### Built-in GHA specifications
 Taken from the *GHA Standard Specification for Road and Bridge Works (2007, v1.1)*. Each layer's note gives the clause or table its values came from.
@@ -53,6 +54,8 @@ src/rehab.js    pavement evaluation, deflection and overlay design to TRL ORN 18
 src/rehab-ui.js Rehabilitation tab (inlined into the page by build.js)
 src/gravel.js   gravel wearing course material, gravel loss and thickness (no DOM)
 src/gravel-ui.js Gravel roads tab (inlined into the page by build.js)
+src/slope.js    slope stability, embankment settlement and staged construction (no DOM)
+src/slope-ui.js Slopes tab (inlined into the page by build.js)
 src/pave.js     traffic, Road Note 31 catalogue and AASHTO 1993 flexible pavement design (no DOM)
 src/pave-ui.js  Pavement design tab (inlined into the page by build.js)
 src/app.html    the page: layout, charts, specification library
@@ -65,6 +68,7 @@ test/seal.test.js  surface dressing checks against the manual's worked examples
 test/road.test.js  road materials checks against hand-worked values
 test/found.test.js boreholes and foundations checks against hand-worked values and published tables
 test/pave.test.js  pavement design checks, including the AASHTO 1993 worked example and Road Note 31 chart cells
+test/slope.test.js slope checks against Taylor's charts and the infinite slope, settlement, staged construction
 test/gravel.test.js gravel road checks: Gc, Sp, Figure 10.1 zones, Table 10.1, gravel loss, thickness and turnouts
 test/rehab.test.js rehabilitation checks: deflection beam, sections, eq. 3, structural number and the cause flow charts
 test/asphalt.test.js asphalt mix checks, including the MS-2 Table 5.1 worked example and GHA tables
@@ -85,6 +89,7 @@ node test/pave.test.js   # prints PAVEMENT TESTS PASSED
 node test/asphalt.test.js # prints ASPHALT TESTS PASSED
 node test/rehab.test.js   # prints REHAB TESTS PASSED
 node test/gravel.test.js  # prints GRAVEL TESTS PASSED
+node test/slope.test.js   # prints SLOPE TESTS PASSED
 node build.js            # writes geolab.html and dist/
 ```
 

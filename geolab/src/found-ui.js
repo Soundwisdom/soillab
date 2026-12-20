@@ -49,6 +49,7 @@ function normaliseFound(o) {
   normaliseMix(o);
   normaliseRehab(o);
   normaliseGravel(o);
+  normaliseSlope(o);
 }
 
 /* ---------- computation ---------- */
@@ -60,6 +61,7 @@ function computeFound() {
   computePave();
   computeRehab();
   computeGravel();
+  computeSlope();
   R.bhA = S.bh.list.map((b, j) => GF.analyseBorehole(b, { phiMethod: pm, lab: labFor(j) }));
   R.bhHas = R.bhA.some((A) => A.strata.length);
   const k = bhIdx(), B = S.bh.list[k], Sh = S.fdn.shallow, Pl = S.fdn.pile;
