@@ -4101,6 +4101,53 @@ function curve(inp, Qmax) { const cells = Math.max(1, Math.round(num(inp.cells) 
   else root.GeoWall = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
+<script>/* GeoLab borrow pit assessment. No DOM; used by the page and the tests.
+   Groups the saved samples by borrow pit, gives the range of each property (number, lowest, mean, highest), the suitability
+   of each pit for each layer from the specification check of every sample, and the usable and overburden volumes from the
+   pit area and depths. A pit is taken from the assignment the engineer makes, else from a "BP-3" style name in the sample id
+   or location. */
+(function (root) {
+  'use strict';
+  const num = (v) => { if (v === '' || v === null || v === undefined) return null; const x = +v; return Number.isFinite(x) ? x : null; };
+  /* "BP-3 / S-12", "Borrow pit BP 5, ch. 8+100" -> "BP-3", "BP-5" */
+  function pitKey(id, location) {
+    const m = String(id || '').match(/\bB\.?P\.?\s*-?\s*(\d+[A-Z]?)\b/i) || String(location || '').match(/\bB\.?P\.?\s*-?\s*(\d+[A-Z]?)\b/i) || String(location || '').match(/borrow\s*pit\s*(?:no\.?\s*)?(\d+[A-Z]?)/i);
+    return m ? `BP-${m[1].toUpperCase()}` : null;
+  }
+  function stats(values) {
+    const v = values.filter((x) => x !== null && x !== undefined && Number.isFinite(x));
+    if (!v.length) return null;
+    const mean = v.reduce((s, x) => s + x, 0) / v.length;
+    return { n: v.length, min: Math.min(...v), mean, max: Math.max(...v), sd: v.length > 1 ? Math.sqrt(v.reduce((s, x) => s + (x - mean) ** 2, 0) / (v.length - 1)) : null };
+  }
+  /* PROPS: key, label, decimals, getter on a sample row */
+  const PROPS = [
+    ['fines', 'Passing 0.075 mm (%)', 0], ['p2', 'Passing 2 mm (%)', 0], ['GM', 'Grading modulus', 2], ['LL', 'Liquid limit (%)', 0], ['PI', 'Plasticity index (%)', 0], ['LS', 'Linear shrinkage (%)', 1], ['PM', 'Plasticity modulus', 0],
+    ['mdd', 'MDD (Mg/m³)', 3], ['omc', 'OMC (%)', 1], ['cbr95', 'Soaked CBR at 95% MDD (%)', 0], ['cbr98', 'Soaked CBR at 98% MDD (%)', 0], ['swell', 'Swell (%)', 2],
+  ];
+  /* rows: [{ id, location, depth, props: { key: value }, comply: [{ layer, status }], uscs, aashto }] */
+  function group(rows, assign, pits) {
+    assign = assign || {}; pits = pits || {};
+    const by = {};
+    rows.forEach((r) => { const k = (assign[r.id] && assign[r.id].trim()) || pitKey(r.id, r.location) || 'Unassigned'; (by[k] = by[k] || []).push(r); });
+    return Object.keys(by).sort((a, b) => (a === 'Unassigned') - (b === 'Unassigned') || a.localeCompare(b, undefined, { numeric: true })).map((k) => {
+      const list = by[k], P = (typeof pits === 'function' ? pits(k) : pits[k]) || {};
+      const st = Object.fromEntries(PROPS.map(([key]) => [key, stats(list.map((r) => num(r.props[key])))]));
+      const layers = [...new Set(list.flatMap((r) => r.comply.map((c) => c.layer)))];
+      const suit = layers.map((L) => { const s = list.map((r) => (r.comply.find((c) => c.layer === L) || {}).status).filter(Boolean), pass = s.filter((x) => x === 'PASS').length, fail = s.filter((x) => x === 'FAIL').length;
+        return { layer: L, n: s.length, pass, fail, verdict: !s.length ? null : fail === 0 && pass === s.length ? 'suitable' : pass === 0 ? 'not suitable' : fail === 0 ? 'incomplete' : 'variable' }; });
+      const area = num(P.area), usable = num(P.depth), over = num(P.over), bulk = num(P.bulk) ?? 1.25;
+      const vol = area !== null && usable !== null ? { usable: area * usable, over: over !== null ? area * over : null, loose: area * usable * bulk, ratio: over !== null && usable > 0 ? over / usable : null } : null;
+      return { key: k, n: list.length, rows: list, st, suit, vol, P, classes: [...new Set(list.map((r) => r.uscs).filter(Boolean))] };
+    });
+  }
+  const best = (g) => g.suit.filter((s) => s.verdict === 'suitable').map((s) => s.layer);
+
+  const api = { pitKey, stats, PROPS, group, best };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.GeoPits = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
 <script>
 (function () {
 'use strict';
@@ -4211,7 +4258,7 @@ const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands
 const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
 const blankDcpPoint = (n) => ({ id: `DCP-${String(n).padStart(2, '0')}`, chainage: '', offset: '', zero: '', readings: [{ blows: '0', reading: '' }, ...Array.from({ length: 9 }, (_, k) => ({ blows: String((k + 1) * 5), reading: '' }))] });
 const TABS = [
-  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['mix', 'Asphalt mix'], ['pave', 'Pavement design'], ['rehab', 'Rehabilitation'], ['gravel', 'Gravel roads'], ['drain', 'Drainage'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['slope', 'Slopes'], ['wall', 'Retaining walls'], ['conc', 'Concrete'], ['summary', 'Summary'], ['report', 'Report'], ['feedback', 'Send feedback'],
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['pits', 'Borrow pits'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['mix', 'Asphalt mix'], ['pave', 'Pavement design'], ['rehab', 'Rehabilitation'], ['gravel', 'Gravel roads'], ['drain', 'Drainage'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['slope', 'Slopes'], ['wall', 'Retaining walls'], ['conc', 'Concrete'], ['summary', 'Summary'], ['report', 'Report'], ['feedback', 'Send feedback'],
 ];
 /* ---------- road materials data (field density raw readings, aggregates, stabilisation, certificates) ---------- */
 const tins2 = () => [{ no: '', tin: '', wet: '', dry: '' }, { no: '', tin: '', wet: '', dry: '' }];
@@ -5121,6 +5168,7 @@ function reportHtml(M) {
     ${M.samples.map((x) => `<tr><td style="text-align:left">${esc(x.id)}</td>${jl.map((L) => { const c = x.comply.find((y) => y.layer === L); return `<td style="text-align:left">${c ? pill(c.status) : '—'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
     <div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th style="text-align:left">Sample</th><th style="text-align:left">Layer</th><th style="text-align:left">Checks not met</th></tr></thead><tbody>
     ${M.samples.flatMap((x) => x.comply.filter((c) => c.status === 'FAIL').map((c) => `<tr><td style="text-align:left">${esc(x.id)}</td><td style="text-align:left">${esc(c.layer)}</td><td style="text-align:left;white-space:normal">${c.checks.filter((k) => k.pass === false).map((k) => `${esc(k.name)} ${fmtCheck(k)} (${esc(k.limit)})`).join('; ')}</td></tr>`)).join('') || '<tr><td colspan="3" style="text-align:left">All checks met.</td></tr>'}</tbody></table></div>`);
+  pitsReport(add, M);
   if (R.field.length) add('Field compaction control', `<p>Relative compaction against MDD ${f(R.comp.mdd, 3)} Mg/m³ from sample ${esc(sampleIdOf(S))}.</p><div class="tbl-wrap"><table><thead><tr><th>Test</th><th style="text-align:left">Location</th><th style="text-align:left">Layer</th><th>Dry density (Mg/m³)</th><th>RC (%)</th><th>Required (%)</th><th style="text-align:left">Result</th></tr></thead><tbody>
     ${R.field.map((r) => `<tr><td>${esc(r.id)}</td><td style="text-align:left">${esc(r.location)}</td><td style="text-align:left">${esc(r.layer)}</td><td class="num">${f(r.dry, 3)}</td><td class="num">${f(r.rc, 1)}</td><td class="num">${r.required ?? '—'}${r.minRc != null ? ` / ${r.minRc}` : ''}</td><td style="text-align:left">${fieldPass(r)}</td></tr>`).join('')}</tbody></table></div>
     ${R.lots.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th style="text-align:left">Layer (lot)</th><th>Tests</th><th>Mean RC (%)</th><th>Lowest (%)</th><th>Required mean / min (%)</th><th style="text-align:left">Result</th></tr></thead><tbody>
@@ -5896,6 +5944,7 @@ function normaliseFound(o) {
   normaliseDrain(o);
   normaliseSlope(o);
   normaliseWall(o);
+  normalisePits(o);
   normaliseConc(o);
   normaliseFeedback(o);
 }
@@ -8299,8 +8348,73 @@ function wallConclusions(con, recs) {
 }
 function wallText(H, L) { if (R.wallHas) { H('Retaining walls'); L.push(wlVerdict()); } }
 
+/* ---------- Borrow pits tab ----------
+   Inlined into the page script by build.js (at the PITSUI marker in app.html). Calculations in pits.js (window.GeoPits).
+   Saved samples are read at render time with withSample (which runs compute), never from compute itself. */
+const GPT = window.GeoPits;
+function blankPits() { return { assign: {}, pits: {} }; }
+function normalisePits(o) {
+  if (!o.pitsTab) { o.pitsTab = blankPits(); if (o.isExample) o.pitsTab.pits = { 'BP-3': { area: '6000', depth: '1.5', over: '0.3', bulk: '1.25', access: '0.6', notes: 'Lateritic gravel under 0.3 m topsoil; water table not met at 2.0 m' }, 'BP-5': { area: '4500', depth: '1.2', over: '0.5', bulk: '1.25', access: '2.4', notes: 'Clayey gravel; wet in the rains' } }; }
+  o.pitsTab = Object.assign(blankPits(), o.pitsTab, { assign: Object.assign({}, (o.pitsTab || {}).assign || {}), pits: Object.assign({}, (o.pitsTab || {}).pits || {}) });
+}
+const ptKey = (id) => String(id).replace(/\./g, '_');
+/* a sample row from a report sample (buildReport's M.samples) or from withSample */
+function ptRow(x) {
+  const k = x.gr && x.gr.ok ? x.gr.key : {}, c95 = G.cbrAtCompaction(x.specs || [], 95), c98 = G.cbrAtCompaction(x.specs || [], 98), sw = (x.specs || []).map((q) => q.swell).filter((v) => v != null);
+  return { id: x.id, location: (x.p || {}).location || '', depth: (x.p || {}).depth || '',
+    props: { fines: k.p075 ?? null, p2: k.p2 ?? null, GM: x.gr && x.gr.ok ? x.gr.GM : null, LL: x.lim ? x.lim.LL : null, PI: x.lim ? (x.lim.nonPlastic ? 0 : x.lim.PI) : null, LS: x.lim ? x.lim.LS : null, PM: x.PM ?? null,
+      mdd: x.comp ? x.comp.mdd : null, omc: x.comp ? x.comp.omc : null, cbr95: c95 ? c95.cbr : null, cbr98: c98 ? c98.cbr : null, swell: sw.length ? Math.max(...sw) : null },
+    comply: (x.comply || []).map((c) => ({ layer: c.layer, status: c.status })), uscs: x.uscs && x.uscs.symbol ? x.uscs.symbol : null };
+}
+function ptCollect() {
+  return reportSamples().map((x) => withSample(x.data, (r) => ptRow({ id: sampleIdOf(x.data) || 'Unnamed sample', p: x.data.project, gr: r.gr, lim: r.lim, PM: r.PM, comp: r.comp, specs: r.specs, comply: r.comply, uscs: r.uscs })));
+}
+function ptGroups(rows) {
+  const T = S.pitsTab, assign = Object.fromEntries(rows.map((r) => [r.id, T.assign[ptKey(r.id)] || '']));
+  return GPT.group(rows, assign, (k) => { const key = ptKey(k); if (k !== 'Unassigned' && !T.pits[key]) T.pits[key] = { area: '', depth: '', over: '', bulk: '', access: '', notes: '' }; return T.pits[key]; });
+}
+const PT_VERDICT = { suitable: 'PASS', 'not suitable': 'FAIL', variable: 'FAIL', incomplete: 'INCOMPLETE' };
+function ptPitCard(g, editable) {
+  const P = `pitsTab.pits.${ptKey(g.key)}`, D = g.P || {};
+  const statRows = GPT.PROPS.map(([k, lbl, d]) => { const s = g.st[k]; return s ? `<tr><td style="text-align:left">${lbl}</td><td class="num">${s.n}</td><td class="num">${f(s.min, d)}</td><td class="num">${f(s.mean, d)}</td><td class="num">${f(s.max, d)}</td></tr>` : ''; }).join('');
+  const suit = g.suit.length ? `<div class="tbl-wrap"><table>${thr(['<Layer', 'Samples', 'Pass', 'Fail', '<Pit'])}<tbody>${g.suit.map((s) => `<tr><td style="text-align:left;white-space:normal">${esc(s.layer)}</td><td class="num">${s.n}</td><td class="num">${s.pass}</td><td class="num">${s.fail}</td><td style="text-align:left">${s.verdict ? `<span class="pill ${PT_VERDICT[s.verdict]}">${s.verdict}</span>` : '—'}</td></tr>`).join('')}</tbody></table></div>` : '<p class="sub">Choose the layers to check on the Specification tab.</p>';
+  const fields = editable && g.key !== 'Unassigned' ? `<div class="fields">${field('Area', `${P}.area`, { num: 1, unit: 'm²' })}${field('Usable depth', `${P}.depth`, { num: 1, unit: 'm' })}${field('Overburden', `${P}.over`, { num: 1, unit: 'm' })}${field('Bulking factor', `${P}.bulk`, { num: 1, ph: '1.25' })}${field('Haul to site', `${P}.access`, { num: 1, unit: 'km' })}${field('Notes', `${P}.notes`, { wide: true })}</div>` : D.notes ? `<p class="sub">${esc(D.notes)}</p>` : '';
+  const vol = g.vol ? `<p>Usable material about <b>${f(g.vol.usable, 0)} m³</b> in place (${f(g.vol.loose, 0)} m³ loose at ${D.bulk || 1.25}×)${g.vol.over !== null ? `, with ${f(g.vol.over, 0)} m³ of overburden to strip (ratio ${f(g.vol.ratio, 2)})` : ''}${D.access ? `; haul ${esc(D.access)} km to site` : ''}.</p>` : '';
+  const res = `${vol}<div class="grid2"><div><h4>Properties</h4><div class="tbl-wrap"><table>${thr(['<Property', 'n', 'Lowest', 'Mean', 'Highest'])}<tbody>${statRows}</tbody></table></div></div><div><h4>Suitability</h4>${suit}</div></div>`;
+  if (editable === 'res') return res;
+  return `<div class="sheet"><h2>${esc(g.key)} <span class="unit">(${g.n} sample${g.n > 1 ? 's' : ''}: ${g.rows.map((r) => esc(r.id)).join(', ')}${g.classes.length ? `; ${g.classes.join(', ')}` : ''})</span></h2>${fields}<div id="ptr-${esc(ptKey(g.key)).replace(/[^\w-]/g, '_')}">${res}</div></div>`;
+}
+function ptChart(groups, small) {
+  const rows = groups.flatMap((g, gi) => g.rows.filter((r) => r.props.cbr95 !== null).map((r) => ({ g: g.key, gi, id: r.id, v: r.props.cbr95 })));
+  if (rows.length < 2) return '';
+  const max = Math.max(...rows.map((r) => r.v)) * 1.15, F = frame({ x: [0, rows.length], y: [0, Math.ceil(max / 10) * 10], xl: 'Sample', yl: 'Soaked CBR at 95% MDD (%)', w: small ? 520 : 600, h: small ? 260 : 300, xTicks: rows.map((r, k) => [k + 0.5, esc(String(r.id).split(/[\s/]/)[0])]), yd: 0 });
+  const cols = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--accent)'];
+  let s = F.open('Soaked CBR at 95% MDD by sample and pit');
+  rows.forEach((r, k) => { const x0 = F.X(k + 0.15), x1 = F.X(k + 0.85), y = F.Y(r.v); s += `<rect x="${x0}" y="${y}" width="${x1 - x0}" height="${F.Y(0) - y}" fill="${cols[r.gi % 4]}" fill-opacity="0.8"/><rect x="${x0}" y="${F.m.t}" width="${x1 - x0}" height="${F.ph}" fill="transparent" data-tip="${esc(`${r.id} (${r.g}): CBR <b>${f(r.v, 0)}</b>%`)}" tabindex="0"/>`; });
+  [15, 30, 60, 80].filter((v) => v < max).forEach((v) => { s += `<line x1="${F.m.l}" x2="${F.m.l + F.pw}" y1="${F.Y(v)}" y2="${F.Y(v)}" stroke="var(--ink)" stroke-opacity="0.35" stroke-dasharray="3 3"/><text x="${F.m.l + F.pw - 4}" y="${F.Y(v) - 3}" text-anchor="end" style="font-size:9px">${v}</text>`; });
+  return `<div class="legend">${groups.filter((g) => g.rows.some((r) => r.props.cbr95 !== null)).map((g, k) => `<span><i class="dot" style="background:${cols[groups.indexOf(g) % 4]}"></i>${esc(g.key)}</span>`).join('')}</div>${s}${F.close}<p class="sub">Dashed lines: CBR 15, 30, 60 and 80, the usual minimums for capping, sub-base and base materials.</p>`;
+}
+function ptVerdict(groups) {
+  return groups.filter((g) => g.key !== 'Unassigned').map((g) => { const b = GPT.best(g); return `${g.key} (${g.n} sample${g.n > 1 ? 's' : ''}${g.vol ? `, about ${f(g.vol.usable, 0)} m³ usable` : ''}): ${b.length ? `suitable for ${b.join('; ').toLowerCase()}` : 'not suitable for any of the layers checked'}${g.suit.some((s) => s.verdict === 'variable') ? `; variable for ${g.suit.filter((s) => s.verdict === 'variable').map((s) => s.layer).join('; ').toLowerCase()}` : ''}.`; });
+}
+function renderPits() {
+  const rows = ptCollect(), groups = ptGroups(rows);
+  const assign = rows.length ? `<div class="tbl-wrap"><table>${thr(['<Sample', '<Location', '<Pit (auto)', '<Assign to pit'])}<tbody>${rows.map((r) => `<tr><td style="text-align:left">${esc(r.id)}</td><td style="text-align:left;white-space:normal">${esc(r.location)}</td><td style="text-align:left">${esc(GPT.pitKey(r.id, r.location) || '—')}</td><td><input class="tag" data-act="set" data-key="pitsTab.assign.${esc(ptKey(r.id))}" value="${esc(S.pitsTab.assign[ptKey(r.id)] || '')}" placeholder="${esc(GPT.pitKey(r.id, r.location) || 'pit name')}" aria-label="Pit for ${esc(r.id)}"></td></tr>`).join('')}</tbody></table></div>` : '<p class="sub">No samples yet: save samples on the Sample tab (one per test pit or location).</p>';
+  return `<section class="panel"><div class="sheet"><h2>Borrow pits</h2><p class="sub">The saved samples grouped by borrow pit, with the range of each property, the suitability of each pit for the layers chosen on the Specification tab (all samples must pass) and the quantity of usable material. A pit is read from a "BP-3" style name in the sample id or location; type a pit name to override it (it applies when you leave the box).</p>${assign}</div>
+    <div id="ptGroups">${groups.map((g) => ptPitCard(g, true)).join('')}</div>
+    <div class="sheet"><h2>CBR by sample</h2><div id="ptSum">${ptSum(groups)}</div></div></section>`;
+}
+/* the tab is re-rendered fully on change; typing in the pit fields updates the cards */
+const ptSum = (groups) => `${ptChart(groups)}${groups.length ? `<div class="verdict">${ptVerdict(groups).map(esc).join(' ')}</div>` : ''}`;
+function refreshPits() { const g = ptGroups(ptCollect()), b = document.getElementById('ptSum'); g.forEach((x) => { const el = document.getElementById(`ptr-${ptKey(x.key).replace(/[^\w-]/g, '_')}`); if (el) el.innerHTML = ptPitCard(x, 'res'); }); if (b) b.innerHTML = ptSum(g); }
+function pitsReport(add, M) {
+  const rows = M.samples.map(ptRow), groups = ptGroups(rows).filter((g) => g.key !== 'Unassigned' || ptGroups(rows).length === 1);
+  if (!groups.length || (groups.length === 1 && groups[0].key === 'Unassigned')) return;
+  add('Borrow pit assessment', `${groups.map((g) => ptPitCard(g, false)).join('')}${ptChart(groups, true)}<p>${ptVerdict(groups).map(esc).join(' ')}</p>`);
+}
 
-const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, drain: renderDrain, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, wall: renderWall, conc: renderConc, feedback: renderFeedback, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
+
+const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, drain: renderDrain, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, wall: renderWall, pits: renderPits, conc: renderConc, feedback: renderFeedback, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
 function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
@@ -8355,6 +8469,8 @@ function refresh() {
     refreshSlope();
   } else if (t === 'wall') {
     refreshWall();
+  } else if (t === 'pits') {
+    refreshPits();
   } else if (t === 'feedback') {
     refreshFeedback();
   } else if (t === 'conc') {
@@ -8491,7 +8607,7 @@ document.addEventListener('click', (e) => {
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
         cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), sd: blankSd(), ui: { tab: 'project', specimen: 0 }, isExample: false,
-        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), mix: blankMix(), rehab: blankRehab(), gravel: blankGravel(), drain: blankDrain(), slope: blankSlope(), wall: blankWall(), conc: blankConc(), feedback: Object.assign(blankFeedback(), { name: (S.feedback || {}).name || '' }), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
+        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), mix: blankMix(), rehab: blankRehab(), gravel: blankGravel(), drain: blankDrain(), slope: blankSlope(), wall: blankWall(), pitsTab: Object.assign(blankPits(), { pits: (S.pitsTab || {}).pits || {}, assign: (S.pitsTab || {}).assign || {} }), conc: blankConc(), feedback: Object.assign(blankFeedback(), { name: (S.feedback || {}).name || '' }), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
       S.register = []; S.report = blankReport();
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       toast('New project started. Your specifications were kept.'); break;

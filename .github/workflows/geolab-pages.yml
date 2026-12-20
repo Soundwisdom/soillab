@@ -46,6 +46,7 @@ jobs:
           node test/concrete.test.js
           node test/drain.test.js
           node test/wall.test.js
+          node test/pits.test.js
       - name: Build
         run: node build.js
       - uses: actions/configure-pages@v5

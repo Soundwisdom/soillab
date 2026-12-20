@@ -14,6 +14,7 @@ GeoLab is a prototype. A competent engineer must check all results before they a
 | Compaction | BS 1377-4 light/heavy, ASTM D698/D1557, GHA S1 | MDD, OMC, curve with air-voids lines |
 | CBR | BS 1377-4 / ASTM D1883 | CBR per specimen, with origin correction and swell; CBR at any % of MDD |
 | Specification check | Built-in GHA 2007 specifications plus your own | Pass/fail per layer, grading envelopes, field compaction (per test and per lot) |
+| Borrow pits | GHA Specification checks of each sample | Saved samples grouped by borrow pit (from a BP number in the sample id or location, or assigned): number, lowest, mean and highest of grading, plasticity, compaction, CBR and swell; suitability of each pit for each layer checked (all samples must pass, otherwise variable or not suitable); usable, loose and overburden volumes from the pit area and depths, haul distance; CBR chart by sample; report section after the specification assessment |
 | DCP survey | TRL ORN 8, ASTM D6951 | In-situ CBR per layer band, layers found from the penetration curve, DSN800, CBR along the road, 10th percentiles, uniform sections (AASHTO 1993 cumulative difference) |
 | Road materials | BS 1377-9 cl. 2.1, 2.2, 2.4, 2.5 (GHA S5), ASTM D1556, D6938; BS 812-110, 812-111; AASHTO T 96 / ASTM C131, C535; BS EN 933-3, 1097-6; ASTM C127, C88; BS 1924-2; GHA Specification 2007 cl. 2.9.3, Tables 12.1, 13.1, 16.6, 17.1 and Section 14 | **Field density** from raw readings (sand replacement, sand cone, core cutter, nuclear gauge with offsets) feeding the field compaction check; **aggregate tests** (LAA, ACV, 10% fines dry and soaked, wet/dry, flakiness, particle density and absorption, sulfate soundness) checked against GHA base, subbase, chipping and asphalt aggregate classes; **stabilisation design** (gravel ICL, UCS, soaked CBR, treated PI/PM, design content ≥ ICL + 1%, spreading rate and bag spacing); printable **test certificates** |
 | Asphalt mix design | GHA Standard Specification (2007) Section 17 (Tables 17.3, 17.5, 17.6, 17.8, 17.9, Table 2.8); Asphalt Institute MS-2, 7th edition; AASHTO T 245, T 166, T 209 | **Blend**: stockpile gradings and specific gravities, combined grading against the GHA envelope (asphaltic concrete Type I/II wearing and base courses, dense bitumen macadam), suggested proportions, active filler limit, dust proportion. **Marshall**: specimens at five or more binder contents, Gmb, stability with volume correlation (4- or 6-inch moulds), flow, Gmm by T 209, soaked stability. **Design**: Va, VMA, VFB, stability, flow and density curves, optimum binder content at the design air voids or by the MS-2 average method, acceptable binder range, checks against GHA or MS-2 criteria, job mix formula with field and core density targets, certificate and report section; the Marshall density is used for the asphalt quantities in pavement design |
@@ -67,6 +68,8 @@ src/drain.js    flood estimate and culvert hydraulics (no DOM)
 src/drain-ui.js Drainage tab (inlined into the page by build.js)
 src/wall.js     retaining wall stability (no DOM)
 src/wall-ui.js  Retaining walls tab (inlined into the page by build.js)
+src/pits.js     borrow pit grouping, statistics, suitability and volumes (no DOM)
+src/pits-ui.js  Borrow pits tab (inlined into the page by build.js)
 src/pave.js     traffic, Road Note 31 catalogue and AASHTO 1993 flexible pavement design (no DOM)
 src/pave-ui.js  Pavement design tab (inlined into the page by build.js)
 src/app.html    the page: layout, charts, specification library
@@ -79,6 +82,7 @@ test/seal.test.js  surface dressing checks against the manual's worked examples
 test/road.test.js  road materials checks against hand-worked values
 test/found.test.js boreholes and foundations checks against hand-worked values and published tables
 test/pave.test.js  pavement design checks, including the AASHTO 1993 worked example and Road Note 31 chart cells
+test/pits.test.js borrow pit checks: pit names, statistics, suitability and volumes
 test/wall.test.js retaining wall checks: Ka, Kp, thrust, sliding, overturning, eccentricity, bearing and a rigid block by hand
 test/drain.test.js drainage checks: Appendix C intensities, Table 13.2, Rational method and the Guide's culvert example
 test/concrete.test.js concrete checks: strength, conformity rules, GHA tables and the DoE mix design
@@ -107,6 +111,7 @@ node test/slope.test.js   # prints SLOPE TESTS PASSED
 node test/concrete.test.js # prints CONCRETE TESTS PASSED
 node test/drain.test.js   # prints DRAIN TESTS PASSED
 node test/wall.test.js    # prints WALL TESTS PASSED
+node test/pits.test.js    # prints PITS TESTS PASSED
 node build.js            # writes geolab.html and dist/
 ```
 

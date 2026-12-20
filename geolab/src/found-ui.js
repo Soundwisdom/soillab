@@ -52,6 +52,7 @@ function normaliseFound(o) {
   normaliseDrain(o);
   normaliseSlope(o);
   normaliseWall(o);
+  normalisePits(o);
   normaliseConc(o);
   normaliseFeedback(o);
 }

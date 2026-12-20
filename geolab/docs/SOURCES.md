@@ -119,6 +119,9 @@ The example road in the app is made up.
 The example tests in the app are made up from chosen parameters (for example c' = 5 kPa, φ' = 26° for the CU test);
 `test/lab.test.js` checks that the calculations recover them.
 
+## Borrow pits
+The borrow pit report groups the saved samples by pit and applies the specification checks of each sample (GHA 2007 tables on the Specification tab): a pit is suitable for a layer only when every sample from it passes. Volumes are area × depth (in place), × a bulking factor (loose, default 1.25), and area × overburden thickness to strip. No external method beyond the specification is used.
+
 ## Retaining walls
 | Topic | Reference |
 |---|---|
