@@ -3967,6 +3967,140 @@ function curve(inp, Qmax) { const cells = Math.max(1, Math.round(num(inp.cells) 
   else root.GeoDrain = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
+<script>/* GeoLab retaining walls and culvert headwalls. No DOM; used by the page and the tests.
+     Walls:    mass concrete or masonry gravity walls and reinforced concrete cantilever walls, described by a base slab
+               (width B, thickness tb, toe) and a stem (height Hs, top and bottom thickness, back face vertical). Total height
+               H = Hs + tb.
+     Pressure: Rankine on the vertical plane through the heel (virtual back), with a sloping backfill (Ka for slope β,
+               thrust parallel to the surface), or Coulomb on the wall back with wall friction δ (gravity walls);
+               σa = Ka σ′v + u, integrated over the height, with a uniform surcharge q and an optional water level in the
+               backfill (drained backfill with weepholes is assumed otherwise); passive resistance in front of the toe
+               optional (Rankine Kp, often ignored or halved).
+     Checks:   sliding (V tan δb + ca B′, or cu B′ on clay) ÷ horizontal force ≥ 1.5; overturning about the toe ≥ 2.0;
+               resultant in the middle third (e ≤ B/6); bearing pressure qmax = V/B (1 + 6e/B) against an allowable value, or
+               the bearing resistance of BS EN 1997-1 Annex D on the effective width B′ = B − 2e with load inclination
+               (factor 3 on the ultimate). Surcharge on the heel counts only for bearing (unfavourable), not for sliding or
+               overturning. Global factors as commonly used in BS 8002 practice; CIRIA C760 and BS EN 1997-1 give the
+               limit state alternatives. */
+(function (root) {
+  'use strict';
+  const GF = typeof module !== 'undefined' && module.exports ? require('./found.js') : root.GeoFound;
+  const num = (v) => { if (v === '' || v === null || v === undefined) return null; const x = +v; return Number.isFinite(x) ? x : null; };
+  const rad = (d) => (d * Math.PI) / 180, GW = 9.81;
+
+  /* Rankine active coefficient for a backfill sloping at β (thrust parallel to the slope), and passive */
+  function kaRankine(phi, beta) {
+    const b = rad(beta || 0), p = rad(phi), cb = Math.cos(b), cp = Math.cos(p);
+    if (beta >= phi) return null;
+    const r = Math.sqrt(cb * cb - cp * cp);
+    return (cb * (cb - r)) / (cb + r);
+  }
+  const kpRankine = (phi) => Math.tan(rad(45 + phi / 2)) ** 2;
+  /* Coulomb active coefficient, vertical back, wall friction δ, backfill slope β */
+  function kaCoulomb(phi, delta, beta) {
+    const p = rad(phi), d = rad(delta || 0), b = rad(beta || 0);
+    if (beta >= phi) return null;
+    const s = Math.sqrt((Math.sin(p + d) * Math.sin(p - b)) / (Math.cos(d) * Math.cos(b)));
+    return (Math.cos(p) ** 2) / (Math.cos(d) * (1 + s) ** 2);
+  }
+
+  function analyse(inp) {
+    inp = inp || {}; const w = [];
+    const B = num(inp.B), tb = num(inp.tb) ?? 0, toe = num(inp.toe) ?? 0, Hs = num(inp.Hs), tt = num(inp.tt), ts = num(inp.ts) ?? num(inp.tt);
+    if (!(B > 0) || !(Hs > 0) || !(tt > 0)) return { ok: false, warnings: ['Enter the wall height, base width and stem thickness.'] };
+    const heel = B - toe - ts; if (heel < -1e-9) return { ok: false, warnings: ['The toe and the stem are wider than the base.'] };
+    const H = Hs + tb, gc = num(inp.gc) ?? 24;
+    const g = num(inp.gamma) ?? 19, gs = num(inp.gsat) ?? g + 1, phi = num(inp.phi) ?? 30, beta = num(inp.beta) ?? 0, q = num(inp.q) ?? 0;
+    const method = inp.method === 'coulomb' ? 'coulomb' : 'rankine', delta = num(inp.delta) ?? (method === 'coulomb' ? (2 / 3) * phi : beta);
+    const Ka = method === 'coulomb' ? kaCoulomb(phi, delta, beta) : kaRankine(phi, beta);
+    if (Ka === null) return { ok: false, warnings: ['The backfill slope must be flatter than the angle of friction of the backfill.'] };
+    // the plane the pressure acts on: virtual back through the heel (Rankine) or the back of the stem (Coulomb)
+    const xb = method === 'coulomb' ? toe + ts : B, Hv = H + (method === 'coulomb' ? 0 : heel * Math.tan(rad(beta)));
+    const thrustAngle = method === 'coulomb' ? delta : beta, hw = num(inp.hw); // water level above the underside of the base
+    // integrate σa = Ka σ′v + u over the height
+    const n = 200; let Pe = 0, Me = 0, Pw = 0, Mw = 0;
+    for (let k = 0; k < n; k++) {
+      const z = (k + 0.5) * (Hv / n), y = Hv - z, dz = Hv / n; // depth below the top, height above the base
+      const wet = hw !== null && y < hw, dryDepth = hw !== null ? Math.min(z, Math.max(0, Hv - hw)) : z, sv = q + g * dryDepth + (gs - GW) * Math.max(0, z - dryDepth);
+      const u = wet ? GW * (hw - y) : 0;
+      Pe += Ka * sv * dz; Me += Ka * sv * dz * y; Pw += u * dz; Mw += u * dz * y;
+    }
+    const PaH = Pe * Math.cos(rad(thrustAngle)) + Pw, PaV = Pe * Math.sin(rad(thrustAngle)), yP = (Me * Math.cos(rad(thrustAngle)) + Mw) / PaH;
+    // weights (per m run) and their lever arms about the toe
+    const parts = [];
+    const stemFront = ts - tt; // front face battered by this much over the stem height (back face vertical)
+    parts.push({ name: 'Stem (rectangle)', W: gc * tt * Hs, x: toe + stemFront + tt / 2 });
+    if (stemFront > 1e-9) parts.push({ name: 'Stem (front batter)', W: gc * 0.5 * stemFront * Hs, x: toe + (2 / 3) * stemFront });
+    if (tb > 0) parts.push({ name: 'Base slab', W: gc * B * tb, x: B / 2 });
+    if (method === 'rankine' && heel > 1e-9) {
+      parts.push({ name: 'Soil over the heel', W: g * heel * Hs, x: toe + ts + heel / 2 });
+      if (beta > 0) parts.push({ name: 'Soil wedge (sloping fill)', W: g * 0.5 * heel * heel * Math.tan(rad(beta)), x: toe + ts + (2 / 3) * heel });
+    }
+    const Df = num(inp.Df) ?? tb, front = Math.max(0, Df - tb);
+    if (front > 0 && toe > 0 && inp.toeSoil !== false && inp.toeSoil !== 'false') parts.push({ name: 'Soil over the toe', W: g * toe * front, x: toe / 2 });
+    parts.push({ name: 'Earth pressure, vertical component', W: PaV, x: xb });
+    const Qheel = method === 'rankine' && heel > 0 ? q * heel : 0;
+    // passive resistance in front, over the founding depth
+    const pas = inp.passive === 'full' ? 1 : inp.passive === 'half' ? 0.5 : 0, Kp = kpRankine(num(inp.phiF) ?? phi), Pp = pas * 0.5 * Kp * g * Df * Df;
+    const V = parts.reduce((s, p) => s + p.W, 0), MR = parts.reduce((s, p) => s + p.W * p.x, 0) + Pp * (Df / 3), MO = PaH * yP;
+    // surcharge thrust is included in PaH; surcharge on the heel only for bearing
+    const Vb = V + Qheel, Mb = MR + Qheel * (toe + ts + heel / 2);
+    const xR = (Mb - MO) / Vb, e = B / 2 - xR, Bp = B - 2 * Math.abs(e);
+    const qmax = e <= B / 6 ? (Vb / B) * (1 + (6 * Math.abs(e)) / B) : (2 * Vb) / (3 * Math.max(1e-6, xR)), qmin = e <= B / 6 ? (Vb / B) * (1 - (6 * Math.abs(e)) / B) : 0;
+    // foundation
+    const und = inp.undrained === true || inp.undrained === 'true', phiF = num(inp.phiF) ?? 30, cF = num(inp.cF) ?? 0, cuF = num(inp.cuF), gF = num(inp.gF) ?? 19;
+    const dbF = num(inp.dbFactor) ?? 2 / 3, caF = num(inp.caFactor) ?? 0.5;
+    const resist = und && cuF !== null ? cuF * Bp : V * Math.tan(rad(phiF * dbF)) + caF * cF * Bp;
+    const FSs = (resist + Pp) / PaH, FSo = MR / MO;
+    let bearing;
+    const qa = num(inp.qa);
+    if (qa !== null) bearing = { mode: 'allowable', qa, applied: qmax, ok: qmax <= qa + 1e-9 };
+    else {
+      const geo = { Bp: Math.max(Bp, 0.01), Lp: Infinity, V: Vb, H: PaH, Ap: Math.max(Bp, 0.01) }, qOver = gF * Df;
+      const r = und && cuF !== null ? GF.undrainedR(geo, cuF, qOver) : GF.drainedR(geo, phiF, cF, qOver, gF);
+      const applied = Vb / geo.Bp, F = r.q / applied;
+      bearing = { mode: 'ultimate', qult: r.q, applied, F, ok: F >= 3 - 1e-9, r };
+    }
+    const req = { slide: num(inp.FSslide) ?? 1.5, over: num(inp.FSover) ?? 2.0 };
+    const checks = [
+      { k: 'slide', lbl: 'Sliding', v: FSs, lim: `≥ ${req.slide}`, ok: FSs >= req.slide - 1e-9 },
+      { k: 'over', lbl: 'Overturning', v: FSo, lim: `≥ ${req.over}`, ok: FSo >= req.over - 1e-9 },
+      { k: 'e', lbl: 'Eccentricity e (m)', v: e, lim: `≤ B/6 = ${(B / 6).toFixed(2)}`, ok: Math.abs(e) <= B / 6 + 1e-9 },
+      bearing.mode === 'allowable' ? { k: 'q', lbl: 'Maximum bearing pressure (kPa)', v: qmax, lim: `≤ ${qa}`, ok: bearing.ok } : { k: 'q', lbl: 'Bearing: ultimate / applied on B′', v: bearing.F, lim: '≥ 3.0', ok: bearing.ok },
+    ];
+    if (heel < 0.05 && method === 'rankine' && inp.kind === 'cantilever') w.push('A cantilever wall needs a heel to hold the soil that stabilises it.');
+    if (method === 'coulomb' && heel > 0.05) w.push('Coulomb pressure acts on the back of the stem: the soil over the heel is not counted. Use Rankine on the virtual back for a cantilever wall.');
+    if (hw !== null) w.push(`Water ${hw} m above the base behind the wall: water pressure included. Provide drainage (weepholes and a filter) wherever possible.`);
+    if (!pas) w.push('Passive resistance in front of the toe is ignored (it may be removed by excavation or erosion).');
+    return { ok: true, H, B, tb, toe, ts, tt, Hs, heel, Ka, Kp, method, delta, beta, Hv, PaH, PaV, Pe, Pw, yP, parts, V, Vb, MR, MO, Pp, xR, e, Bp, qmax, qmin, FSs, FSo, bearing, checks, pass: checks.every((c) => c.ok), req, und, warnings: w };
+  }
+
+  /* typical proportions: cantilever B ≈ 0.5–0.7 H, toe ≈ B/3, stem 200–300 mm at the top; gravity B ≈ 0.5–0.7 H, top 0.3–0.6 m */
+  function proportion(kind, H) {
+    if (!(H > 0)) return null;
+    if (kind === 'gravity') return { tb: 0, B: +(0.6 * H).toFixed(2), toe: 0, tt: Math.max(0.3, +(0.15 * H).toFixed(2)), ts: +(0.6 * H).toFixed(2), Hs: H };
+    const tb = Math.max(0.3, +(0.1 * H).toFixed(2)), B = +(0.6 * H).toFixed(2);
+    return { tb, B, toe: +(B / 3).toFixed(2), tt: 0.25, ts: Math.max(0.3, +(0.1 * H).toFixed(2)), Hs: +(H - tb).toFixed(2) };
+  }
+  /* the narrowest base (step 0.05 m) that passes */
+  function narrowest(inp) {
+    for (let B = 0.5; B <= 15 + 1e-9; B += 0.05) { const x = { ...inp, B: String(+B.toFixed(2)) };
+      if (inp.kind === 'gravity') x.ts = x.B; else x.toe = String(+(B / 3).toFixed(2));
+      const r = analyse(x); if (r.ok && r.pass) return { B: +B.toFixed(2), r }; }
+    return null;
+  }
+
+  function example() {
+    return { kind: 'cantilever', title: 'Retaining wall at the road widening, km 3+100 (example)', Hs: '3.6', tb: '0.4', B: '3.2', toe: '1.0', tt: '0.25', ts: '0.35', gc: '24', method: 'rankine', delta: '',
+      gamma: '19', gsat: '20', phi: '32', beta: '0', q: '10', hw: '', Df: '1.0', toeSoil: true, passive: 'half',
+      undrained: false, gF: '19', phiF: '30', cF: '5', cuF: '', dbFactor: '0.67', caFactor: '0.5', qa: '', FSslide: '1.5', FSover: '2.0' };
+  }
+
+  const api = { kaRankine, kpRankine, kaCoulomb, analyse, proportion, narrowest, example };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.GeoWall = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
 <script>
 (function () {
 'use strict';
@@ -4077,7 +4211,7 @@ const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands
 const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
 const blankDcpPoint = (n) => ({ id: `DCP-${String(n).padStart(2, '0')}`, chainage: '', offset: '', zero: '', readings: [{ blows: '0', reading: '' }, ...Array.from({ length: 9 }, (_, k) => ({ blows: String((k + 1) * 5), reading: '' }))] });
 const TABS = [
-  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['mix', 'Asphalt mix'], ['pave', 'Pavement design'], ['rehab', 'Rehabilitation'], ['gravel', 'Gravel roads'], ['drain', 'Drainage'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['slope', 'Slopes'], ['conc', 'Concrete'], ['summary', 'Summary'], ['report', 'Report'], ['feedback', 'Send feedback'],
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['mix', 'Asphalt mix'], ['pave', 'Pavement design'], ['rehab', 'Rehabilitation'], ['gravel', 'Gravel roads'], ['drain', 'Drainage'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['slope', 'Slopes'], ['wall', 'Retaining walls'], ['conc', 'Concrete'], ['summary', 'Summary'], ['report', 'Report'], ['feedback', 'Send feedback'],
 ];
 /* ---------- road materials data (field density raw readings, aggregates, stabilisation, certificates) ---------- */
 const tins2 = () => [{ no: '', tin: '', wet: '', dry: '' }, { no: '', tin: '', wet: '', dry: '' }];
@@ -4940,6 +5074,7 @@ function buildReport() {
   rmReportStab().forEach(({ d, D }) => { if (D.design !== null) recs.push(`Use ${D.design}% ${d.stabiliser} by dry mass for ${d.material || d.id}, confirmed on a site trial section.`); });
   foundConclusions(con, recs);
   slopeConclusions(con, recs);
+  wallConclusions(con, recs);
   concConclusions(con, recs);
   if (S.sd.include) recs.push(sdSentence());
   recs.push(...P_(Rp.notes));
@@ -4965,6 +5100,7 @@ function reportHtml(M) {
   if (S.sd.include) meth.add('Surface dressing: GHA Surface Dressing Manual (Ministry of Road Transport, 2005), Section 6');
   foundMethods(meth);
   slopeMethods(meth);
+  wallMethods(meth);
   concMethods(meth);
   add('Test methods and standards', `<ul>${[...meth].map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`);
   const row = (label, fn) => `<tr><td style="text-align:left">${label}</td>${M.samples.map((x) => `<td class="num">${fn(x)}</td>`).join('')}</tr>`;
@@ -4998,6 +5134,7 @@ function reportHtml(M) {
   if (S.sd.include) add('Surface dressing design', `<p>${esc(SD_TREAT[S.sd.treatment])} to the GHA Surface Dressing Manual (2005).</p>${sdOut()}`);
   foundReport(add);
   slopeReport(add);
+  wallReport(add);
   concReport(add);
   add('Conclusions', `<ol>${M.con.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>`);
   add('Recommendations', `<ol>${M.recs.map((t) => `<li>${esc(t)}</li>`).join('')}</ol><p class="sub">Conclusions and recommendations are drafted from the test data. The responsible engineer must review and edit them before the report is issued.</p>`);
@@ -5035,6 +5172,7 @@ function reportText(M) {
   if (S.sd.include) { H('Surface dressing design'); sdSummaryText().forEach((l) => L.push(l.trim())); }
   foundText(H, L);
   slopeText(H, L);
+  wallText(H, L);
   concText(H, L);
   H('Conclusions'); M.con.forEach((t, i) => L.push(`${i + 1}. ${t}`));
   H('Recommendations'); M.recs.forEach((t, i) => L.push(`${i + 1}. ${t}`));
@@ -5757,6 +5895,7 @@ function normaliseFound(o) {
   normaliseGravel(o);
   normaliseDrain(o);
   normaliseSlope(o);
+  normaliseWall(o);
   normaliseConc(o);
   normaliseFeedback(o);
 }
@@ -5772,6 +5911,7 @@ function computeFound() {
   computeGravel();
   computeDrain();
   computeSlope();
+  computeWall();
   computeConc();
   R.bhA = S.bh.list.map((b, j) => GF.analyseBorehole(b, { phiMethod: pm, lab: labFor(j) }));
   R.bhHas = R.bhA.some((A) => A.strata.length);
@@ -8069,8 +8209,98 @@ function drainConclusions(con, recs) {
 }
 function drainText(H, L) { if (!R.drainHas) return; H('Drainage and culverts'); if (R.drFlood.ok) L.push(`Design flood ${f(R.drFlood.Q, 3)} m3/s (${R.drFlood.Tr}-year, ${S.drain.station}).`); if (R.drCulv.ok) L.push(drVerdict()); }
 
+/* ---------- Retaining walls and culvert headwalls ----------
+   Inlined into the page script by build.js (at the WALLUI marker in app.html). Calculations in wall.js (window.GeoWall).
+   The foundation soil can be imported from a borehole; a culvert headwall can be set up from the Drainage tab. */
+const GWL = window.GeoWall;
+function blankWall() {
+  return { kind: 'cantilever', title: '', Hs: '', tb: '0.4', B: '', toe: '', tt: '0.25', ts: '0.3', gc: '24', method: 'rankine', delta: '', gamma: '19', gsat: '20', phi: '30', beta: '0', q: '10', hw: '', Df: '0.8', toeSoil: true, passive: 'none',
+    undrained: false, gF: '19', phiF: '30', cF: '0', cuF: '', dbFactor: '0.67', caFactor: '0.5', qa: '', FSslide: '1.5', FSover: '2.0', bh: '0', narrow: null };
+}
+function normaliseWall(o) {
+  const b = blankWall();
+  if (!o.wall) { o.wall = b; if (o.isExample) Object.assign(o.wall, window.GeoWall.example()); }
+  o.wall = Object.assign(b, o.wall);
+}
+function computeWall() { R.wall = GWL.analyse(S.wall); R.wallHas = R.wall.ok; }
 
-const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, drain: renderDrain, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, conc: renderConc, feedback: renderFeedback, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
+function wlSection(small) {
+  const r = R.wall; if (!r.ok) return '';
+  const W = small ? 520 : 600, x0 = -1, x1 = r.B + 2.2, y0 = -Math.max(0.4, (nn(S.wall.Df) ?? r.tb) - r.tb + 0.3), y1 = r.Hv + 0.6;
+  const sc = Math.min((W - 74) / (x1 - x0), (420 - 56) / (y1 - y0)), F = frame({ x: [x0, x0 + (W - 74) / sc], y: [y0, y0 + (Math.max(240, (y1 - y0) * sc + 56) - 56) / sc], xl: 'Distance from the toe (m)', yl: 'Height above the base (m)', w: W, h: Math.max(240, (y1 - y0) * sc + 56), xd: 1, yd: 1 });
+  let s = F.open('Wall cross-section, earth pressure and resultant');
+  const P = (pts) => path(pts.map(([x, y]) => [F.X(x), F.Y(y)]));
+  const top = r.tb + r.Hs, sf = r.ts - r.tt, beta = ((+S.wall.beta || 0) * Math.PI) / 180, fill = (x) => top + Math.max(0, x - (r.toe + r.ts)) * Math.tan(beta);
+  // backfill and ground in front
+  s += `<path d="${P([[r.toe + r.ts, top], [x1, fill(x1)], [x1, 0], [r.B, 0], [r.B, r.tb], [r.toe + r.ts, r.tb]])}Z" fill="var(--s3)" fill-opacity="0.15"/>`;
+  const Df = nn(S.wall.Df) ?? r.tb; if (Df > 0) s += `<path d="${P([[x0, Df], [r.toe + sf, Df], [r.toe + sf, Math.min(Df, r.tb)], [0, Math.min(Df, r.tb)], [0, 0], [x0, 0]])}Z" fill="var(--s3)" fill-opacity="0.15"/>`;
+  // wall
+  s += `<path d="${P([[0, 0], [r.B, 0], [r.B, r.tb], [r.toe + r.ts, r.tb], [r.toe + r.ts, top], [r.toe + sf, top], [r.toe, r.tb], [0, r.tb]])}Z" fill="var(--ink)" fill-opacity="0.18" stroke="var(--ink)" stroke-width="1.5"/>`;
+  // pressure diagram on the virtual back
+  const xb = r.method === 'coulomb' ? r.toe + r.ts : r.B, pmax = (r.PaH * 2) / r.Hv, scP = 1.6 / Math.max(pmax, 1);
+  s += `<path d="${P([[xb, r.Hv], [xb, 0], [xb + pmax * scP, 0]])}Z" fill="var(--crit)" fill-opacity="0.12" stroke="var(--crit)" stroke-dasharray="4 3"/>`;
+  s += `<line x1="${F.X(xb + 1.9)}" y1="${F.Y(r.yP)}" x2="${F.X(xb + 0.15)}" y2="${F.Y(r.yP)}" stroke="var(--crit)" stroke-width="2"/><path d="M${F.X(xb + 0.15) + 7} ${F.Y(r.yP) - 4}L${F.X(xb + 0.15)} ${F.Y(r.yP)}L${F.X(xb + 0.15) + 7} ${F.Y(r.yP) + 4}" fill="none" stroke="var(--crit)" stroke-width="2"/><text x="${F.X(xb + 1.9)}" y="${F.Y(r.yP) - 6}" text-anchor="end" style="font-size:10px;fill:var(--crit)">Pa = ${f(r.PaH, 1)} kN/m</text>`;
+  // resultant on the base and the middle third
+  s += `<line x1="${F.X(r.B / 3)}" x2="${F.X((2 * r.B) / 3)}" y1="${F.Y(0) + 6}" y2="${F.Y(0) + 6}" stroke="var(--good)" stroke-width="3"/>${dot(F.X(r.xR), F.Y(0), Math.abs(r.e) <= r.B / 6 ? 'var(--good)' : 'var(--crit)', `Resultant ${f(r.xR, 2)} m from the toe, e = ${f(r.e, 3)} m`, 4)}`;
+  if (S.wall.hw !== '' && nn(S.wall.hw) !== null) s += `<line x1="${F.X(r.toe + r.ts)}" x2="${F.X(x1)}" y1="${F.Y(nn(S.wall.hw))}" y2="${F.Y(nn(S.wall.hw))}" stroke="var(--s1)" stroke-dasharray="6 3"/>`;
+  if (+S.wall.q > 0) for (let k = 0; k <= 4; k++) { const x = r.toe + r.ts + ((x1 - r.toe - r.ts) * k) / 4, y = fill(x); s += `<path d="M${F.X(x)} ${F.Y(y) - 14}L${F.X(x)} ${F.Y(y) - 2}M${F.X(x) - 3} ${F.Y(y) - 7}L${F.X(x)} ${F.Y(y) - 2}L${F.X(x) + 3} ${F.Y(y) - 7}" stroke="var(--crit)" fill="none"/>`; }
+  return `${s}${F.close}<p class="sub">Green bar: middle third of the base; dot: point where the resultant cuts the base. Dashed: earth pressure on the ${r.method === 'coulomb' ? 'back of the stem' : 'vertical plane through the heel'}.</p>`;
+}
+function wlVerdict() {
+  const r = R.wall; if (!r.ok) return '';
+  return `${S.wall.title || (S.wall.kind === 'gravity' ? 'The gravity wall' : 'The cantilever wall')}, ${f(r.H, 2)} m high on a ${f(r.B, 2)} m base: sliding ${f(r.FSs, 2)}, overturning ${f(r.FSo, 2)}, e = ${f(r.e, 3)} m (B/6 = ${f(r.B / 6, 3)}), bearing ${f(r.qmax, 0)} kPa${r.bearing.mode === 'ultimate' ? ` (factor ${f(r.bearing.F, 1)} on the ultimate)` : ''}. ${r.pass ? 'The wall is stable.' : `The wall fails: ${r.checks.filter((c) => !c.ok).map((c) => c.lbl.toLowerCase().split(' (')[0]).join(', ')}.`}`;
+}
+function wlOut() {
+  const r = R.wall; if (!r.ok) return notes(r.warnings);
+  const tiles = `<div class="results">${tile('Ka', f(r.Ka, 3), '', r.method === 'coulomb' ? `Coulomb, δ ${f(r.delta, 1)}°` : `Rankine${r.beta ? `, β ${r.beta}°` : ''}`)}${tile('Thrust', f(r.PaH, 1), 'kN/m', `at ${f(r.yP, 2)} m${r.Pw ? `; water ${f(r.Pw, 1)}` : ''}`)}${r.checks.map((c) => tile(c.lbl.split(' (')[0].replace('Bearing: ultimate / applied on B′', 'Bearing'), f(c.v, c.k === 'e' ? 3 : c.k === 'q' && r.bearing.mode === 'allowable' ? 0 : 2), c.k === 'e' ? 'm' : c.k === 'q' && r.bearing.mode === 'allowable' ? 'kPa' : '', c.lim, !c.ok)).join('')}</div>`;
+  const rows = r.parts.map((p) => `<tr><td style="text-align:left">${esc(p.name)}</td><td class="num">${f(p.W, 1)}</td><td class="num">${f(p.x, 2)}</td><td class="num">${f(p.W * p.x, 1)}</td></tr>`).join('');
+  const tbl = `<div class="tbl-wrap"><table>${thr(['<Force (per m run)', 'Vertical (kN)', 'Arm from toe (m)', 'Moment (kNm)'])}<tbody>${rows}<tr><td style="text-align:left"><b>Total restoring</b></td><td class="num"><b>${f(r.V, 1)}</b></td><td></td><td class="num"><b>${f(r.MR, 1)}</b></td></tr>
+    <tr><td style="text-align:left">Horizontal thrust</td><td class="num">${f(r.PaH, 1)} (horizontal)</td><td class="num">${f(r.yP, 2)} (height)</td><td class="num">${f(r.MO, 1)} (overturning)</td></tr>${r.Pp ? `<tr><td style="text-align:left">Passive resistance in front</td><td class="num">${f(r.Pp, 1)} (horizontal)</td><td></td><td></td></tr>` : ''}</tbody></table></div>`;
+  const chk = `<div class="tbl-wrap"><table>${thr(['<Check', 'Value', 'Requirement', ''])}<tbody>${r.checks.map((c) => `<tr><td style="text-align:left">${c.lbl}</td><td class="num">${f(c.v, c.k === 'e' ? 3 : c.k === 'q' && r.bearing.mode === 'allowable' ? 0 : 2)}</td><td class="num">${c.lim}</td><td>${c.ok ? '<span class="pill PASS">PASS</span>' : '<span class="pill FAIL">FAIL</span>'}</td></tr>`).join('')}</tbody></table></div>`;
+  return `${tiles}<div class="verdict" style="margin:10px 0">${esc(wlVerdict())}</div>${chk}${tbl}
+    <p class="sub">Bearing pressure under the base ${f(r.qmax, 0)} kPa at the toe, ${f(r.qmin, 0)} kPa at the heel (V = ${f(r.Vb, 1)} kN/m including the surcharge on the heel); effective width B′ = B − 2e = ${f(r.Bp, 2)} m${r.bearing.mode === 'ultimate' ? `; ultimate bearing resistance ${f(r.bearing.qult, 0)} kPa (BS EN 1997-1 Annex D with load inclination)` : ''}. Sliding resistance ${r.und ? 'cu B′' : 'V tan(δb) + ca B′'}${r.Pp ? ' + passive' : ''}.</p>${notes(r.warnings)}
+    ${S.wall.narrow ? `<p class="note info">${S.wall.narrow}</p>` : ''}`;
+}
+function renderWall() {
+  const V = S.wall, P = 'wall', bhs = S.bh.list.map((b, k) => [k, b.id]), cyl = V.kind === 'gravity';
+  return `<section class="panel"><div class="sheet"><h2>Wall</h2><p class="sub">Stability of a gravity or cantilever retaining wall, or a culvert headwall, per metre run: earth pressure, sliding, overturning, eccentricity and bearing. Structural design of the stem and base (reinforcement) is not included.</p>
+      <div class="fields">${field('Title', `${P}.title`, { wide: true })}${sel(`${P}.kind`, { cantilever: 'Reinforced concrete cantilever', gravity: 'Mass concrete or masonry gravity wall' }, V.kind, 'Wall type', true)}${field('Stem height Hs', `${P}.Hs`, { num: 1, unit: 'm' })}${field('Base thickness', `${P}.tb`, { num: 1, unit: 'm', ph: cyl ? '0 (no slab)' : '0.4' })}
+        ${field('Base width B', `${P}.B`, { num: 1, unit: 'm' })}${field('Toe', `${P}.toe`, { num: 1, unit: 'm' })}${field('Stem top', `${P}.tt`, { num: 1, unit: 'm' })}${field('Stem bottom', `${P}.ts`, { num: 1, unit: 'm' })}${field('Unit weight of wall', `${P}.gc`, { num: 1, unit: 'kN/m³', ph: '24 concrete, 22 masonry' })}</div>
+      <div class="btns"><button class="btn" data-act="wlprop">Typical proportions for this height</button><button class="btn" data-act="wlnarrow">Find the narrowest base that passes</button>${S.drain && R.drCulv && R.drCulv.ok ? '<button class="btn" data-act="wlhead">Headwall for the culvert on the Drainage tab</button>' : ''}</div></div>
+    <div class="sheet"><h2>Backfill and loads</h2><div class="fields">${sel(`${P}.method`, { rankine: 'Rankine on the virtual back (through the heel)', coulomb: 'Coulomb on the wall back (gravity walls)' }, V.method, 'Earth pressure', true)}${V.method === 'coulomb' ? field('Wall friction δ', `${P}.delta`, { num: 1, unit: '°', ph: '2/3 φ′' }) : ''}
+        ${field('γ backfill', `${P}.gamma`, { num: 1, unit: 'kN/m³' })}${field('γsat', `${P}.gsat`, { num: 1, unit: 'kN/m³' })}${field("φ′ backfill", `${P}.phi`, { num: 1, unit: '°' })}${field('Backfill slope β', `${P}.beta`, { num: 1, unit: '°' })}${field('Surcharge', `${P}.q`, { num: 1, unit: 'kPa', ph: '10 traffic' })}${field('Water level behind', `${P}.hw`, { num: 1, unit: 'm above base', ph: 'blank: drained' })}</div></div>
+    <div class="sheet"><h2>Foundation</h2><div class="fields">${field('Founding depth Df', `${P}.Df`, { num: 1, unit: 'm below front ground' })}${chk(`${P}.undrained`, 'Clay, undrained (cu)')}${field('γ', `${P}.gF`, { num: 1, unit: 'kN/m³' })}${V.undrained === true || V.undrained === 'true' ? field('cu', `${P}.cuF`, { num: 1, unit: 'kPa' }) : `${field("φ′", `${P}.phiF`, { num: 1, unit: '°' })}${field("c′", `${P}.cF`, { num: 1, unit: 'kPa' })}`}
+        ${field('Base friction δb / φ′', `${P}.dbFactor`, { num: 1, ph: '0.67 (1.0 cast on the soil)' })}${field('Adhesion ca / c′', `${P}.caFactor`, { num: 1, ph: '0.5' })}${sel(`${P}.passive`, { none: 'Ignored', half: 'Half of Rankine passive', full: 'Full Rankine passive' }, V.passive, 'Passive resistance in front')}${field('Allowable bearing', `${P}.qa`, { num: 1, unit: 'kPa', ph: 'blank: EC7 resistance ÷ 3' })}
+        ${field('Required FS sliding', `${P}.FSslide`, { num: 1, ph: '1.5' })}${field('Required FS overturning', `${P}.FSover`, { num: 1, ph: '2.0' })}</div>
+      ${bhs.length ? `<div class="btns"><select data-act="set" data-key="wall.bh" aria-label="Borehole">${bhs.map(([k, n]) => `<option value="${k}" ${String(k) === String(V.bh) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><button class="btn" data-act="wlimport">Foundation soil from borehole (at Df)</button></div>` : ''}</div>
+    <div class="sheet"><h2>Stability</h2><div id="wlOut">${wlOut()}</div><div id="wlSec" style="max-width:640px">${wlSection()}</div></div></section>`;
+}
+function refreshWall() { const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; }; set('wlOut', wlOut()); set('wlSec', wlSection()); }
+function wallClick(a) {
+  const V = S.wall;
+  switch (a) {
+    case 'wlprop': { const H = (nn(V.Hs) ?? 0) + (nn(V.tb) ?? 0); const p = GWL.proportion(V.kind, H); if (!p) { toast('Enter the stem height first.'); return true; } Object.entries(p).forEach(([k, v]) => { V[k] = String(v); }); V.narrow = null; toast('Typical proportions set: check them and refine.'); return true; }
+    case 'wlnarrow': { const r = GWL.narrowest(V); V.narrow = r ? `Narrowest base that passes every check: B = ${r.B} m${V.kind === 'gravity' ? '' : ` (toe B/3 = ${f(r.B / 3, 2)} m)`}. The base width has been set to it.` : 'No base up to 15 m passes: improve the foundation, add a shear key, or lower the wall.'; if (r) { V.B = String(r.B); if (V.kind === 'gravity') V.ts = String(r.B); else V.toe = String(+(r.B / 3).toFixed(2)); } return true; }
+    case 'wlhead': { const c = R.drCulv.b, H = +(c.D + 0.6).toFixed(2); Object.assign(V, { kind: 'gravity', title: `Headwall, ${S.drain.title || 'culvert'}`, Hs: String(H), tb: '0', toe: '0', B: String(+(0.6 * H).toFixed(2)), tt: '0.3', ts: String(+(0.6 * H).toFixed(2)), method: 'coulomb', q: '10', gc: '22' }); V.narrow = null; toast(`Headwall ${H} m high (culvert ${c.D} m + 0.6 m) set up as a masonry gravity wall.`); return true; }
+    case 'wlimport': { const k = Math.min(+V.bh || 0, S.bh.list.length - 1), A = R.bhA[k]; if (!A || !A.strata.length) { toast('That borehole has no strata yet.'); return true; }
+      const Df = nn(V.Df) ?? 1, L = A.strata.find((s) => Df >= s.top && Df < s.bottom) || A.strata[A.strata.length - 1], d = L.design, coh = L.kind === 'cohesive';
+      V.undrained = coh && d.cu !== null; V.gF = d.gamma ? String(+d.gamma.toFixed(1)) : V.gF; if (d.cu != null) V.cuF = String(+d.cu.toFixed(0)); if (d.phi != null) V.phiF = String(+d.phi.toFixed(1)); V.cF = d.c != null ? String(+d.c.toFixed(0)) : '0';
+      toast(`Foundation from ${S.bh.list[k].id} at ${Df} m: ${(L.desc || GF.SOILS[L.soil].label).replace(/\.$/, '')}.`); return true; }
+    default: return false;
+  }
+}
+function wallMethods(meth) { if (R.wallHas) meth.add(`Retaining wall: ${R.wall.method === 'coulomb' ? 'Coulomb' : 'Rankine'} earth pressure, sliding, overturning, eccentricity and bearing (BS EN 1997-1 Annex D on the effective width), global factors as in BS 8002 practice`); }
+function wallReport(add) { if (R.wallHas) add('Retaining walls', `${wlOut()}${wlSection(true)}`); }
+function wallConclusions(con, recs) {
+  if (!R.wallHas) return; con.push(wlVerdict());
+  const r = R.wall;
+  if (!r.pass) recs.push(`Redesign ${S.wall.title || 'the wall'}: widen the base, add a shear key under the base, or improve the foundation, until every stability check passes.`);
+  recs.push(`Provide a free-draining backfill behind ${S.wall.title || 'the wall'} with a filter and weepholes (or a drain at the heel) so that water pressure cannot build up; compact the backfill in thin layers with light plant close to the wall.`);
+}
+function wallText(H, L) { if (R.wallHas) { H('Retaining walls'); L.push(wlVerdict()); } }
+
+
+const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, drain: renderDrain, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, wall: renderWall, conc: renderConc, feedback: renderFeedback, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
 function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
@@ -8123,6 +8353,8 @@ function refresh() {
     refreshDrain();
   } else if (t === 'slope') {
     refreshSlope();
+  } else if (t === 'wall') {
+    refreshWall();
   } else if (t === 'feedback') {
     refreshFeedback();
   } else if (t === 'conc') {
@@ -8259,7 +8491,7 @@ document.addEventListener('click', (e) => {
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
         cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), sd: blankSd(), ui: { tab: 'project', specimen: 0 }, isExample: false,
-        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), mix: blankMix(), rehab: blankRehab(), gravel: blankGravel(), drain: blankDrain(), slope: blankSlope(), conc: blankConc(), feedback: Object.assign(blankFeedback(), { name: (S.feedback || {}).name || '' }), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
+        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), mix: blankMix(), rehab: blankRehab(), gravel: blankGravel(), drain: blankDrain(), slope: blankSlope(), wall: blankWall(), conc: blankConc(), feedback: Object.assign(blankFeedback(), { name: (S.feedback || {}).name || '' }), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
       S.register = []; S.report = blankReport();
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       toast('New project started. Your specifications were kept.'); break;
@@ -8291,7 +8523,7 @@ document.addEventListener('click', (e) => {
     case 'delicl': S.stab.list[S.ui.stabi].iclPts.splice(i, 1); break;
     case 'printcert': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
     case 'printreport': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
-    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i) && !mixClick(a, btn, i) && !rehabClick(a, btn, i) && !gravelClick(a, btn, i) && !slopeClick(a, btn, i) && !concClick(a, btn, i) && !feedbackClick(a, btn, i) && !drainClick(a, btn, i)) return;
+    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i) && !mixClick(a, btn, i) && !rehabClick(a, btn, i) && !gravelClick(a, btn, i) && !slopeClick(a, btn, i) && !concClick(a, btn, i) && !feedbackClick(a, btn, i) && !drainClick(a, btn, i) && !wallClick(a, btn, i)) return;
   }
   render();
 });

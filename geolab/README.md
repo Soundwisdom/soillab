@@ -27,6 +27,7 @@ GeoLab is a prototype. A competent engineer must check all results before they a
 | Foundations | BS EN 1997-1 Annex D with a global factor (BS 8004) or DA1 (UK National Annex); Burland & Burbidge (1985); one-dimensional settlement with Boussinesq stresses; FHWA-IF-99-025 (bored piles); API RP 2A-WSD (driven piles) | **Shallow foundations** (strip, square, rectangular, circular; eccentric and inclined loads; groundwater): undrained and drained bearing, settlement, allowable bearing pressure and a pressure-against-width chart. **Single piles**: shaft and base capacity by stratum, allowable load, capacity against toe depth |
 | Drainage and culverts | Ghana Road Design Guide (2023) Chapter 13 and Appendix C; FHWA HDS-5 | **Flood**: catchment sub-areas with runoff coefficients (Tables 13.4–13.6, weighted), time of concentration by Kirpich, rainfall intensity from the Appendix C table of the nearest of 71 stations, design and check return periods from Table 13.2, Rational and Modified Rational peak flow. **Culvert**: pipes or boxes in one or more barrels, inlet control (HDS-5) and outlet control headwater, HW/D ≤ 1.5 and allowable headwater, outlet velocity and end treatment (Table 13.51), channel velocity (Table 13.52), minimum sizes, performance curve and the smallest adequate size; report section |
 | Slopes and embankments | Bishop (1955) and Fellenius methods of slices; BS EN 1997-1; Osterberg (1957); Terzaghi consolidation; Ghana Road Design Guide (2023) Table 6.9 | **Slope stability**: embankment or cutting through horizontal layers (imported from a borehole with its design parameters, topsoil stripped under fills), water table, crest surcharge and earthquake coefficient; short-term (undrained cu) and long-term (c′, φ′) cases with an automatic search for the critical circle; global factors of safety or Eurocode 7 DA1-C2; cross-section with the slip circles; the steepest safe batter; typical batters and benches. **Soft ground**: settlement under the embankment from Cc/e0/σ′p or mv, time from cv, settlement–time curve, safe fill height on undrained clay and staged construction with strength gain; report section |
+| Retaining walls | Rankine and Coulomb earth pressure; BS EN 1997-1 Annex D; BS 8002 practice | Gravity (mass concrete or masonry) and cantilever walls and culvert headwalls per metre run: sloping backfill, surcharge, water behind the wall, passive resistance in front; forces and moments; sliding, overturning, middle third and bearing (allowable, or Annex D resistance on B − 2e); foundation soil from a borehole; typical proportions, the narrowest base that passes, a headwall for the culvert on the Drainage tab; cross-section with the pressure diagram and resultant; report section |
 | Concrete | GHA Standard Specification (2007) Section 18 and cl. 2.10 (BS EN 206); BS EN 12390-2, -3, -7; BS EN 12350-2; DoE mix design (BRE) | **Mix design**: class and exposure (Table 18.3 maximum w/c, minimum cement), target mean fck + 12 or k s, free water by the DoE tables for slump, size and aggregate type, cement content, aggregate by absolute volume, fine/coarse split, trial batch with moisture and absorption corrections, trial mix acceptance (cl. 18.5.3), prescribed non-structural mixes (Table 18.4). **Cube tests**: strength and density of cubes or cylinders, sample means to 0.5 N/mm², 15% range rule, 7-day indicator, slump against Table 18.5, conformity to Table 2.4 with the cl. 2.10.3 rules, lot sample sizes (Table 2.10), chart, certificate and report section |
 | Report | | Full report for the project: introduction, scope, methods, results for every sample, assessment against the specification, field compaction, DCP survey, asphalt mix design, pavement design, pavement rehabilitation, gravel road design, surface dressing, ground investigation with borehole logs, laboratory strength and consolidation tests, geotechnical parameters, foundation design, slopes and embankments, concrete, drafted conclusions and recommendations, sign-off and an appendix of charts per sample. Copy into Word with tables and charts, copy as text, or print / save as PDF |
 | Send feedback | | Last tab: testers describe a wrong result, error, layout problem or idea, then open a pre-filled issue on the public GitHub repository or copy the text for WhatsApp or email. Optional technical details (page, app version, specification, browser); no project data is sent |
@@ -64,6 +65,8 @@ src/concrete-ui.js Concrete tab (inlined into the page by build.js)
 src/feedback-ui.js Send feedback tab (inlined into the page by build.js)
 src/drain.js    flood estimate and culvert hydraulics (no DOM)
 src/drain-ui.js Drainage tab (inlined into the page by build.js)
+src/wall.js     retaining wall stability (no DOM)
+src/wall-ui.js  Retaining walls tab (inlined into the page by build.js)
 src/pave.js     traffic, Road Note 31 catalogue and AASHTO 1993 flexible pavement design (no DOM)
 src/pave-ui.js  Pavement design tab (inlined into the page by build.js)
 src/app.html    the page: layout, charts, specification library
@@ -76,6 +79,7 @@ test/seal.test.js  surface dressing checks against the manual's worked examples
 test/road.test.js  road materials checks against hand-worked values
 test/found.test.js boreholes and foundations checks against hand-worked values and published tables
 test/pave.test.js  pavement design checks, including the AASHTO 1993 worked example and Road Note 31 chart cells
+test/wall.test.js retaining wall checks: Ka, Kp, thrust, sliding, overturning, eccentricity, bearing and a rigid block by hand
 test/drain.test.js drainage checks: Appendix C intensities, Table 13.2, Rational method and the Guide's culvert example
 test/concrete.test.js concrete checks: strength, conformity rules, GHA tables and the DoE mix design
 test/slope.test.js slope checks against Taylor's charts and the infinite slope, settlement, staged construction
@@ -102,6 +106,7 @@ node test/gravel.test.js  # prints GRAVEL TESTS PASSED
 node test/slope.test.js   # prints SLOPE TESTS PASSED
 node test/concrete.test.js # prints CONCRETE TESTS PASSED
 node test/drain.test.js   # prints DRAIN TESTS PASSED
+node test/wall.test.js    # prints WALL TESTS PASSED
 node build.js            # writes geolab.html and dist/
 ```
 
