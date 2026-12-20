@@ -51,6 +51,7 @@ function normaliseFound(o) {
   normaliseGravel(o);
   normaliseDrain(o);
   normaliseSlope(o);
+  normaliseWall(o);
   normaliseConc(o);
   normaliseFeedback(o);
 }
@@ -66,6 +67,7 @@ function computeFound() {
   computeGravel();
   computeDrain();
   computeSlope();
+  computeWall();
   computeConc();
   R.bhA = S.bh.list.map((b, j) => GF.analyseBorehole(b, { phiMethod: pm, lab: labFor(j) }));
   R.bhHas = R.bhA.some((A) => A.strata.length);

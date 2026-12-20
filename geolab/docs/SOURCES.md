@@ -119,6 +119,13 @@ The example road in the app is made up.
 The example tests in the app are made up from chosen parameters (for example c' = 5 kPa, φ' = 26° for the CU test);
 `test/lab.test.js` checks that the calculations recover them.
 
+## Retaining walls
+| Topic | Reference |
+|---|---|
+| Earth pressure | Rankine active pressure on the vertical plane through the heel (virtual back), Ka for a backfill sloping at β with the thrust parallel to the surface; Coulomb Ka on a vertical wall back with wall friction δ (default 2/3 φ′) for gravity walls; σa = Ka σ′v + u integrated over the height, uniform surcharge, optional water level behind the wall; Rankine Kp in front (ignored, half or full) |
+| Stability | Sliding (V tan δb + ca B′, or cu B′ on undrained clay, + passive) ÷ horizontal force ≥ 1.5; overturning about the toe ≥ 2.0; resultant within the middle third; bearing pressure V/B (1 ± 6e/B) against an allowable value, or the bearing resistance of BS EN 1997-1 Annex D (drained D.4 or undrained D.3, strip, load inclination) on B′ = B − 2e with a factor of 3. Surcharge on the heel is counted only for bearing. These are the global factors of BS 8002 practice; CIRIA C760 and BS EN 1997-1 give limit-state alternatives |
+| Not included | Structural design of the stem and base (reinforcement, shear), global (overall) stability of the slope through the wall (use the Slopes tab), compaction pressures |
+
 ## Concrete
 | Topic | Reference |
 |---|---|
