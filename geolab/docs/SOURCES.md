@@ -49,6 +49,20 @@ The f1 and f2 factors are read from published charts and are approximate. Result
 Lab strength tab take precedence over the SPT correlations for the stratum the sample is in; values typed on the
 Boreholes tab take precedence over both.
 
+## Asphalt mix design (Marshall)
+| Topic | Reference |
+|---|---|
+| Mix types and gradings | GHA Standard Specification for Road and Bridge Works (2007) Section 17: asphaltic concrete envelopes Table 17.3 (Type I wearing course 14, 10, 6 mm; Type I base course 20, 14, 10 mm; Type II wearing course 14, 10 mm), dense bitumen macadam Table 17.8 (40, 30 mm); active filler not more than 1% of the aggregate (cl. 17.3.2(c)) |
+| Design criteria | GHA 2007 Table 17.5 (stability, flow, air voids, VFB, 75 blows) and Table 17.9 (DBM, with loss of stability after soaking not more than 35%); minimum VMA Table 17.6, interpolated for the nominal maximum particle size and design air voids |
+| Alternative criteria | Asphalt Institute MS-2 *Asphalt Mix Design Methods*, 7th edition (2014): Table 7.2 light, medium and heavy traffic criteria, Table 7.3 minimum VMA, dust proportion 0.6–1.2, section 7.5 large-stone (6-inch) moulds (stability × 2.25, flow × 1.5, 112 blows for heavy traffic) |
+| Test methods | AASHTO T 245 (Marshall stability and flow), T 166 (bulk specific gravity Gmb = A/(B − C)), T 209 (maximum specific gravity Gmm); stability correlation ratios by specimen volume MS-2 Table 7.1 (4-inch) and Table 7.4 (6-inch) |
+| Volumetrics | MS-2 Chapter 5: combined Gsb of the blend, effective specific gravity Gse from T 209, Gmm at other binder contents from Gse, Va, VMA, VFA, absorbed and effective binder (Pba, Pbe), dust proportion; checked against the MS-2 Table 5.1 worked example in `test/asphalt.test.js` |
+| Optimum binder content | Binder content at the design air voids (4%, 6% for DBM) from the fitted curves, or the average of the binder contents at maximum stability, maximum density and the design air voids (MS-2 section 7.4); range of binder content meeting all criteria |
+| Temperatures and compaction | GHA 2007 cl. 17.3.5 and 17.4.4 (AC-20: mixing 150–170 °C, start of compaction ≥ 130 °C, end ≥ 100 °C); cl. 17.3.6 (cores ≥ 93% of Gmm); Table 2.8 (asphalt: (97 − design voids)% of maximum theoretical density, or 97% of Marshall density) |
+
+Curves through the set means are least-squares quadratics. The MS-2 PDF is not kept in this public repository: only
+clauses, tables and equation numbers are cited. The example mix in the app is made up; replace it with laboratory results.
+
 ## Pavement design
 | Topic | Reference |
 |---|---|
@@ -62,7 +76,7 @@ Boreholes tab take precedence over both.
 | Subgrade moisture | Ghana Road Design Guide (2023) cl. 13.9.2: subgrade about 1.2 m above the water table, otherwise design on soaked conditions |
 | Uniform sections | AASHTO 1993 Appendix J cumulative difference method, applied to the DCP band used for the design CBR |
 
-The default layer coefficients and moduli are typical values: replace them with values for the materials used. The
+The default layer coefficients and moduli are typical values: replace them with values for the materials used.
 The Road Note 31 catalogue is the design basis by default (the 4th edition, 1993, as used in Ghana); the AASHTO 1993 structural number of the catalogue structure is shown as an independent check. The ORN 31 PDF is not kept in this public repository: only clauses, tables and chart numbers are cited.
 
 ## Laboratory strength and consolidation

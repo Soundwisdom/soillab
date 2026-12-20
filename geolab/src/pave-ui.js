@@ -47,6 +47,7 @@ function paveCbr() {
   return { cbr: nn(D.cbr), note: 'Entered by the engineer' };
 }
 function computePave() {
+  computeMix();
   const T = S.pave.traffic, D = S.pave.design;
   R.paveT = GP.cumulativeEsa(T);
   const W18 = nn(D.W18) ?? (R.paveT.ok ? R.paveT.total : null), c = paveCbr();
@@ -69,11 +70,17 @@ function computePave() {
   R.paveOrn = D.basis !== 'aashto';
   R.paveHas = R.paveOrn ? R.orn.ok : R.pave.ok;
 }
+/* compacted density of a bituminous layer: the Marshall density of the designed mix when it is of that kind, else the default */
+function paveDensity(type) {
+  const T = GP.LAYER_TYPES[type] || {};
+  if (R.mixHas && ((type === 'ac' && !R.mix.mix.dbm) || (type === 'bb' && R.mix.mix.dbm))) return +R.mix.res.gmb.toFixed(3);
+  return T.density || null;
+}
 /* the governing structure: [{ label, role, type, D, width, density, lifts }] top down */
 function paveGov() {
   const D = S.pave.design, cw = nn(D.cw) ?? 7.3, sh = nn(D.sh) ?? 0;
-  if (R.paveOrn) return R.ornLayers.map((L) => ({ ...L, width: L.role === 'surface' ? cw : +(cw + 2 * sh).toFixed(2), density: (GP.LAYER_TYPES[L.type] || {}).density || null, lifts: L.code === 'SD' ? null : L.D > 300 ? 2 : 1 }));
-  return R.pave.ok ? R.pave.layers.map((L) => ({ ...L, width: nn(D.layers[L.i].width) })) : [];
+  if (R.paveOrn) return R.ornLayers.map((L) => ({ ...L, width: L.role === 'surface' ? cw : +(cw + 2 * sh).toFixed(2), density: paveDensity(L.type), lifts: L.code === 'SD' ? null : L.D > 300 ? 2 : 1 }));
+  return R.pave.ok ? R.pave.layers.map((L) => ({ ...L, width: nn(D.layers[L.i].width), density: paveDensity(L.type) })) : [];
 }
 const sgText = () => (R.paveCbr.cls ? `an estimated subgrade class ${R.paveCbr.cls} (ORN 31 Table 3.2)` : `a subgrade of design CBR ${f(R.paveCbr.cbr, 1)}% (${R.orn.S})`);
 const ornStr = (Ls) => Ls.map((L) => (L.code === 'SD' ? 'SD' : `${L.code === 'FA' || L.code === 'AC' ? L.code + ' ' : ''}${L.D}${L.star ? '*' : ''}`)).join(' / ');
@@ -165,7 +172,7 @@ function quantOut() {
   const g = paveGov(); if (!g.length) return '';
   const D = S.pave.design, q = GP.quantities(g, D.len);
   return `<p class="sub">${R.paveOrn ? `Road Note 31 Chart ${R.orn.chart} structure; surfacing over the carriageway, other layers over the carriageway and shoulders.` : 'AASHTO structure with the widths of the layer table.'}</p><div class="tbl-wrap"><table>${thr(['<Layer', 'Width (m)', 'Thickness (mm)', 'Area (m²)', 'Compacted volume (m³)', 'Mass (t)'])}<tbody>${q.map((x) => `<tr><td style="text-align:left">${esc(layName(x))}</td><td class="num">${x.width ?? '—'}</td><td class="num">${f(x.D, 0)}</td><td class="num">${x.area === null ? '—' : kn(x.area)}</td><td class="num">${x.vol === null || x.type === 'sd' ? '—' : kn(x.vol)}</td><td class="num">${x.tonnes === null ? '—' : kn(x.tonnes)}</td></tr>`).join('')}</tbody></table></div>
-    <p class="sub">For ${esc(D.len || '1')} km. Compacted quantities; add for wastage, bulking and haul. Surface dressing quantities are on the Surface dressing tab. MRH/SD/4: structural layers extend to the edge of construction; the prime extends 0.15 m beyond the edge of the surfacing.</p>`;
+    <p class="sub">For ${esc(D.len || '1')} km. Compacted quantities; add for wastage, bulking and haul.${R.mixHas ? ` Asphalt mass at the Marshall density of ${esc(S.mix.id)} (${f(R.mix.res.gmb, 3)} Mg/m³).` : ''} Surface dressing quantities are on the Surface dressing tab. MRH/SD/4: structural layers extend to the edge of construction; the prime extends 0.15 m beyond the edge of the surfacing.</p>`;
 }
 function sectionsOut() {
   if (!R.paveSec.length) return '';
@@ -264,12 +271,14 @@ function paveClick(a, btn, i) {
 
 /* ---------- report ---------- */
 function paveMethods(meth) {
+  mixMethods(meth);
   if (!R.paveHas) return;
   meth.add('Design traffic: TRL Overseas Road Note 40, equivalence factors (P/8.16)^4.5 (ORN 31 Table 2.1); traffic classes ORN 31 Table 2.2, subgrade classes Table 3.1');
   if (R.paveOrn) meth.add(`Pavement design: TRL Overseas Road Note 31 (4th edition, 1993), structure catalogue Chart ${R.orn.chart}, Table 10.1 and Chapters 6–8; checked by the AASHTO Guide for Design of Pavement Structures (1993)`);
   else meth.add(`Pavement design: AASHTO Guide for Design of Pavement Structures (1993), ${GP.METHODS[S.pave.design.method].toLowerCase()}`);
 }
 function paveReport(add) {
+  mixReport(add);
   if (!R.paveHas) return;
   const t = R.paveT, d = R.pave, c = R.paveCbr;
   const tr = t.ok ? `<div class="tbl-wrap"><table>${thr(['<Vehicle class', 'AADT', 'EF', 'AADT at opening', 'Cumulative (msa)'])}<tbody>${t.rows.filter((r) => r.aadt !== null).map((r) => `<tr><td style="text-align:left">${esc(r.name)}</td><td class="num">${f(r.aadt, 0)}</td><td class="num">${r.ef != null ? f(r.ef, 3) : '—'}</td><td class="num">${f(r.open, 0)}</td><td class="num">${r.cum != null ? msa(r.cum / 1e6) : '—'}</td></tr>`).join('')}
@@ -279,6 +288,7 @@ function paveReport(add) {
     <h4>Pavement structure</h4>${R.paveOrn ? ornOut() : `<p>${esc(paveVerdict())}</p>${designOut()}`}${sectionsOut()}<h4>Quantities</h4>${quantOut()}`);
 }
 function paveConclusions(con, recs) {
+  mixConclusions(con, recs);
   if (!R.paveHas) return;
   con.push(paveVerdict());
   const d = R.pave, g = paveGov();
@@ -288,6 +298,7 @@ function paveConclusions(con, recs) {
   if (!R.paveOrn && d.ok && R.paveSec.some((x) => x.d.ok && x.d.SN > d.SN + 0.05)) recs.push('Some uniform sections need a stronger pavement than the overall design CBR gives: check the section table and design those sections separately.');
 }
 function paveText(H, L) {
+  mixText(H, L);
   if (!R.paveHas) return;
   H('Pavement design');
   if (R.paveT.ok) L.push(`Design traffic ${msa(R.paveT.msa)} msa (${R.paveT.cls}) over ${R.paveT.N} years.`);

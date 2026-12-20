@@ -91,7 +91,7 @@ function lineChart(o) {
   const F = frame({ x, y, xl: o.xl, yl: o.yl, w: o.small ? 500 : 540, h: o.small ? 280 : 320, xd: o.xd, yd: o.yd, xGrid: true });
   let s = F.open(o.label);
   o.series.forEach((se, k) => { const c = se.color || SER[k % 4];
-    if (se.pts.length > 1) s += `<path d="${path(se.pts.map((p) => [F.X(p[0]), F.Y(p[1])]))}" fill="none" stroke="${c}" stroke-width="1.75" ${se.dash ? 'stroke-dasharray="6 4"' : ''} clip-path="url(#${F.clipId})"/>`;
+    if (se.pts.length > 1 && se.line !== false) s += `<path d="${path(se.pts.map((p) => [F.X(p[0]), F.Y(p[1])]))}" fill="none" stroke="${c}" stroke-width="1.75" ${se.dash ? 'stroke-dasharray="6 4"' : ''} clip-path="url(#${F.clipId})"/>`;
     if (se.marks !== false) se.pts.forEach((p, j) => { s += se.tips ? dot(F.X(p[0]), F.Y(p[1]), c, se.tips[j], 3) : `<circle cx="${F.X(p[0])}" cy="${F.Y(p[1])}" r="2.5" fill="${c}"/>`; });
     if (se.peak) s += `<rect x="${F.X(se.peak[0]) - 4}" y="${F.Y(se.peak[1]) - 4}" width="8" height="8" fill="none" stroke="${c}" stroke-width="1.5" transform="rotate(45 ${F.X(se.peak[0])} ${F.Y(se.peak[1])})"/>`; });
   if (o.extra) s += o.extra(F);
