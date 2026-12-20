@@ -25,8 +25,9 @@ html = html.replace('/*CORE*/', () => read('src/core.js'))
   .replace('/*REHABUI*/', () => read('src/rehab-ui.js'))
   .replace('/*GRAVELUI*/', () => read('src/gravel-ui.js'))
   .replace('/*SLOPEUI*/', () => read('src/slope-ui.js'))
-  .replace('/*CONCUI*/', () => read('src/concrete-ui.js'));
-if (/\/\*(CORE|SAMPLE|SEAL|ROAD|FOUND|FOUNDUI|LAB|LABUI|PAVE|PAVEUI|MIX|MIXUI|REHAB|REHABUI|GRAVEL|GRAVELUI|SLOPE|SLOPEUI|CONC|CONCUI)\*\//.test(html)) throw new Error('a source file was not inlined');
+  .replace('/*CONCUI*/', () => read('src/concrete-ui.js'))
+  .replace('/*FEEDBACKUI*/', () => read('src/feedback-ui.js'));
+if (/\/\*(CORE|SAMPLE|SEAL|ROAD|FOUND|FOUNDUI|LAB|LABUI|PAVE|PAVEUI|MIX|MIXUI|REHAB|REHABUI|GRAVEL|GRAVELUI|SLOPE|SLOPEUI|CONC|CONCUI|FEEDBACKUI)\*\//.test(html)) throw new Error('a source file was not inlined');
 fs.writeFileSync(p('geolab.html'), html);
 console.log('built geolab.html', html.length, 'bytes');
 
