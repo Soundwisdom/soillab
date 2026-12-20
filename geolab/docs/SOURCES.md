@@ -79,6 +79,22 @@ clauses, tables and equation numbers are cited. The example mix in the app is ma
 The default layer coefficients and moduli are typical values: replace them with values for the materials used.
 The Road Note 31 catalogue is the design basis by default (the 4th edition, 1993, as used in Ghana); the AASHTO 1993 structural number of the catalogue structure is shown as an independent check. The ORN 31 PDF is not kept in this public repository: only clauses, tables and chart numbers are cited.
 
+## Pavement rehabilitation
+| Topic | Reference |
+|---|---|
+| Evaluation procedure | TRL Overseas Road Note 18 (1999), *A guide to the pavement evaluation and maintenance of bitumen-surfaced roads in tropical and sub-tropical countries*, Figure 2.1; surveys after the wettest period of the year (paras 7.1, 9.12) |
+| Condition survey | ORN 18 ch. 4: blocks of 10–100 m (para 4.3), crack type, intensity 0–5, position, width 1–4 and extent (paras 4.14–4.18, Table 3), rut depth by 2 m straight-edge and shoving (paras 4.20–4.22), potholes and patching, edge failures (F over 150 mm, S step over 50 mm), drainage (paras 4.25–4.27); performance charts (ch. 6) |
+| Localised defects | ORN 18 Tables 6 (thin seals) and 7 (asphalt surfacings), by extent below or above 10% |
+| Deflection beam | ORN 18 Appendix C: 6350 kg rear axle (62.3 kN), transient deflection as the mean of the loading and recovery deflections, duplicate tests within Table C1, plastic flow, standard temperature 35 °C at 40 mm with a project correction; scaling to the standard axle (para 7.3) |
+| Homogeneous sections | ORN 18 Appendix D: cumulative sums of deviations from the mean, CoV below 0.2 good, 0.2–0.3 moderate, above 0.3 poor; representative deflection = mean + 1.3 standard deviations (90th percentile). Boundaries are found by splitting at the largest cumulative sum where the two parts differ significantly (t test at 5%, over 15% of the mean), or entered |
+| Deflection approach | ORN 18 paras 9.11–9.14 and Figure 9.1: rut depth against deflection, best fit and one-sided 90% limit, critical rut 10 mm (asphalt) or 15 mm (thin seal), criterion line through the traffic to date, capacity and remaining life, overlay T = (0.036 + 0.818 Dr − Dd) / (0.0027 Dr) (eq. 3, Dr 0.25–1.2 mm, T 40–150 mm). Default criterion slope −0.2438 on log–log axes, the form of the Asphalt Institute MS-17 (1983) curve that para 9.11 cites; replace it with a local criterion where one exists |
+| Structural approach | ORN 18 paras 7.11 and 9.8–9.9: SN = 0.0394 Σ ai di (eq. 1), SNC = SN + 3.51 log CBR − 0.85 (log CBR)² − 1.43 (eq. 2, Hodges et al. 1975); required SN by the AASHTO 1993 flexible pavement equation on the 10th percentile in situ CBR; overlay = (SNf − SNeff) / (0.0394 a), a = 0.44 for dense asphalt; existing layer coefficients for condition, AASHTO 1993 Part III Table 5.2 |
+| Design basis | ORN 18 para 9.2: check the pavement by at least two methods and design with the one that predicts its present performance. The calibrated deflection approach is used where available, with the structural approach as a check |
+| Causes and treatments | ORN 18 ch. 8, Figures 8.1–8.8 (rutting without and with shoving, wheelpath and non-wheelpath cracking in asphalt and thin seals, paras 8.4–8.29); treatments Tables 10 (thin seal) and 11 (asphalt); reflection cracking, patching of intensity 3 or more before an overlay (para 9.16) |
+
+ORN 18 is published by TRL and is not kept in this repository: only paragraphs, tables, figures and equation numbers are cited.
+The example road in the app is made up.
+
 ## Laboratory strength and consolidation
 | Test | Reference |
 |---|---|
