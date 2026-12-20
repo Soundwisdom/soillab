@@ -123,7 +123,7 @@ function renderMarshall() {
 function mixVerdict() {
   const d = R.mix; if (!R.mixHas) return '';
   const r = d.res;
-  return `${S.mix.id} ${d.mix.name}: optimum binder content ${f(d.opt, 1)}% by mass of mix (${d.method === 'avg' ? 'average of the binder contents at maximum stability, maximum density and the design air voids' : `at ${f(d.vaD, 1)}% air voids`}). At the optimum: stability ${f(r.stab, 1)} kN, flow ${f(r.flow, 1)} mm, Va ${f(r.va, 1)}%, VMA ${f(r.vma, 1)}%${r.vfa !== null ? `, VFB ${f(r.vfa, 0)}%` : ''}, Gmb ${f(r.gmb, 3)}. ${d.pass ? 'The mix meets' : 'The mix does not meet'} the ${d.criteria === 'gha' ? `GHA requirements (Section 17) for ${mixLc(d.mix.name)}` : `${d.crit.name} criteria and the GHA grading for ${lc1(d.mix.name)}`}${d.okRange ? `; binder contents ${f(d.okRange[0], 1)}–${f(d.okRange[1], 1)}% meet all of them` : ''}.`;
+  return `${S.mix.id} ${d.mix.name}: optimum binder content ${f(d.opt, 1)}% by mass of mix (${d.method === 'avg' ? 'average of the binder contents at maximum stability, maximum density and the design air voids' : `at ${f(d.vaD, 1)}% air voids`}). At the optimum: stability ${f(r.stab, 1)} kN, flow ${f(r.flow, 1)} mm, Va ${f(r.va, 1)}%, VMA ${f(r.vma, 1)}%${r.vfa !== null ? `, VFB ${f(r.vfa, 0)}%` : ''}, Gmb ${f(r.gmb, 3)}. ${d.pass ? 'The mix meets' : 'The mix does not meet'} the ${d.criteria === 'gha' ? `GHA requirements (Section 17) for ${mixLc(d.mix.name)}` : `${d.crit.name} criteria and the GHA grading for ${mixLc(d.mix.name)}`}${d.okRange ? `; binder contents ${f(d.okRange[0], 1)}–${f(d.okRange[1], 1)}% meet all of them` : ''}.`;
 }
 function mixChecks() {
   const d = R.mix; if (!R.mixHas) return '';
