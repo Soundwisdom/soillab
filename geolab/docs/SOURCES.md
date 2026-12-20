@@ -119,6 +119,16 @@ The example road in the app is made up.
 The example tests in the app are made up from chosen parameters (for example c' = 5 kPa, φ' = 26° for the CU test);
 `test/lab.test.js` checks that the calculations recover them.
 
+## Concrete
+| Topic | Reference |
+|---|---|
+| Classes and limits | GHA Standard Specification (2007) Table 18.3 (C20/25 to C50/60, maximum w/c for moderate (A) and severe (B) exposure, minimum cement content), cl. 18.5.2; Table 18.4 nominal prescribed mixes NS 10, NS 15, NS 20 |
+| Trial mixes | GHA cl. 2.10.1(v) target mean fcm = fck + 12 (or about twice the standard deviation, 6–12 N/mm²); cl. 18.5.3 three trial batches, mean of the nine 28-day results ≥ fck + 4 and none below fck − 4 |
+| Sampling and testing | GHA cl. 2.10.2: one sample per 50 m³ (three times as often until compliance is shown), six specimens (two at 7 days, four at 28), results to 0.5 N/mm², specimens disregarded where the range exceeds 15% of the mean; Table 2.10 minimum sample sizes per lot; BS EN 12390-2 (making and curing), BS EN 12390-3 (compressive strength f = F/Ac), BS EN 12390-7 (density) |
+| Consistence | BS EN 12350-2 slump; GHA cl. 18.5.5 target 75 mm unless specified, Table 18.5 tolerances; slump classes S1–S5 of BS EN 206 |
+| Conformity | GHA Table 2.4 (BS EN 206): initial production mean of three consecutive results ≥ fck + 4, continuous (more than 15 results) ≥ fck + 1.48 σ, any result ≥ fck − 4; Table 2.5 minimum current margins; cl. 2.10.3 non-complying batches |
+| Mix design | DoE method (Teychenné, Franklin and Erntroy, BRE, *Design of normal concrete mixes*, 2nd edition 1997): Table 2 approximate compressive strengths at w/c 0.5, Table 3 free-water contents (mixed aggregates 2/3 fine + 1/3 coarse), coarse aggregate split 1:2 (20 mm) and 1:1.5:3 (40 mm), maximum cement about 550 kg/m³. The Figure 4 curves are approximated by f = f0.5 · e^(−2.6 (w/c − 0.5)) to give a starting w/c, which the engineer replaces with a Figure 4 reading or trial-mix results; the wet density (Figure 5) is replaced by an absolute-volume calculation; the fine aggregate proportion (Figure 6) is entered |
+
 ## Slopes and embankments
 | Topic | Reference |
 |---|---|
