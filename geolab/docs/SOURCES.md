@@ -79,6 +79,17 @@ clauses, tables and equation numbers are cited. The example mix in the app is ma
 The default layer coefficients and moduli are typical values: replace them with values for the materials used.
 The Road Note 31 catalogue is the design basis by default (the 4th edition, 1993, as used in Ghana); the AASHTO 1993 structural number of the catalogue structure is shown as an independent check. The ORN 31 PDF is not kept in this public repository: only clauses, tables and chart numbers are cited.
 
+## Gravel roads
+| Topic | Reference |
+|---|---|
+| Wearing course material | GHA Standard Specification for Road and Bridge Works (2007) Section 10: Table 10.1 gradings Class 1 and 2 (the printed "0.75" sieve taken as 0.075 mm), grading coefficient Gc = (P26.5 − P2) × P4.75 / 100, shrinkage product Sp = LS × P0.425 on the grading normalised to 100% passing 37.5 mm, max. 5% over 37.5 mm, soaked CBR ≥ 20 at 95% MDD (cl. 10.4); Figure 10.1 zones A erodible (Gc < 16), B corrugates and ravels (Sp < 100), C ravels (Gc > 34), D slippery (Sp > 365), E good; mechanical stabilisation (cl. 10.8) |
+| Construction | GHA 2007 cl. 10.5 (selected layer over swelling soils), 10.7 (layers 100–200 mm, 80–105% OMC, 95% MDD, final trim), 10.9 (proof rolling), 10.11 (tolerances); testing frequencies Section 2 (gravel wearing course) |
+| Gravel loss | TRRL Laboratory Report LR 1111 (Jones, 1984), *The Kenya maintenance study on unpaved roads: research on deterioration*, eqn 4.1: GLA = f · TA² / (TA² + 50) · (4.2 + 0.092 TA + 3.50 RL² + 1.88 VC); f lateritic 0.94, quartzitic 1.1, volcanic 0.7, coral 1.5, raised to 1.29, 1.51, 0.96 and sandstone 1.38 to fit the 1979–81 measurements (para 4.1.6); range 10–30 mm a year per 100 vehicles a day (para 4.1.7); rates hold for the first two or three years (para 4.1.8); gullies on gradients over about 5% (para 4.1.3) |
+| Thickness | Minimum thickness to remain at re-gravelling (default 100 mm, the minimum compacted layer of cl. 10.7) plus the gravel lost over the re-gravelling interval, rounded up to 25 mm; the life of an adopted thickness is the time for it to wear down to the minimum. The minimum and the interval are the engineer's (or the client's) choice |
+| Drainage | Ghana Road Design Guide (2023) Table 6.4 (gravel carriageway 4%), Table 6.5 (gravel shoulders 4–6%), cl. 13.5.6.2.2 and Table 13.34 (turnout spacing by side drain gradient; the printed 500 m at 6% and 400 m at 8% are taken as 50 m and 40 m, as the spacing falls with gradient) |
+
+TRL publishes LR 1111 on its website; it is cited, not kept in this repository.
+
 ## Pavement rehabilitation
 | Topic | Reference |
 |---|---|

@@ -3221,6 +3221,151 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
   else root.GeoRehab = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
+<script>/* GeoLab gravel (unpaved) road design. No DOM; used by the page and the tests.
+     Material: GHA Standard Specification for Road and Bridge Works (2007) Section 10, gravel wearing course:
+               Table 10.1 gradings (Class 1, Class 2; the "0.75" sieve is 0.075 mm), grading coefficient
+               Gc = (P26.5 − P2) × P4.75 / 100 and shrinkage product Sp = LS × P0.425 on the grading normalised to 100%
+               passing 37.5 mm, max. 5% over 37.5 mm, soaked CBR ≥ 20 at 95% MDD (cl. 10.4); Figure 10.1 zones:
+               A erodible (Gc < 16), B corrugates and ravels (Sp < 100), C ravels (Gc > 34), D slippery (Sp > 365), E good.
+     Gravel loss: TRRL equation (TRRL LR 1111, Jones 1984, eqn 4.1, from the earlier TRRL Kenya study):
+               GLA = f · TA² / (TA² + 50) · (4.2 + 0.092 TA + 3.50 RL² + 1.88 VC), mm per year, with TA the annual traffic
+               in both directions (thousands of vehicles), RL the annual rainfall (m), VC the gradient (%), f the material
+               constant: original values, or as raised in LR 1111 to fit the 1979–81 measurements (37.5% higher losses).
+     Thickness: the minimum thickness to remain at re-gravelling plus the gravel lost over the re-gravelling interval;
+               compacted layers 100–200 mm, at 95% MDD and 80–105% of OMC (cl. 10.7).
+     Drainage: crossfall 4% for gravel and 4–6% for gravel shoulders (Ghana Road Design Guide 2023, Tables 6.4, 6.5);
+               maximum spacing of turnouts (mitre drains) by side drain gradient, Table 13.34.
+     Testing:  frequencies of GHA cl. 2.x(e) for gravel wearing course. */
+(function (root) {
+  'use strict';
+  const num = (v) => { if (v === '' || v === null || v === undefined) return null; const x = +v; return Number.isFinite(x) ? x : null; };
+
+  /* ---------- material ---------- */
+  const ENVELOPES = {
+    1: { name: 'Class 1', env: { 20: [95, 100], 10: [65, 100], 5: [45, 85], 2: [30, 68], 0.425: [18, 44], 0.075: [12, 32] } },
+    2: { name: 'Class 2', env: { 37.5: [100, 100], 20: [85, 100], 10: [55, 100], 5: [35, 92], 2: [23, 77], 0.425: [14, 50], 0.075: [10, 40] } },
+  };
+  const ZONES = { A: 'Erodible', B: 'Corrugates and ravels', C: 'Ravels', D: 'Slippery', E: 'Good' };
+  const zoneOf = (Gc, Sp) => (Gc === null || Sp === null ? null : Sp < 100 ? 'B' : Sp > 365 ? 'D' : Gc < 16 ? 'A' : Gc > 34 ? 'C' : 'E');
+  /* what to do about a material outside zone E (the usual remedies in mechanical stabilisation, cl. 10.8) */
+  const ZONE_ADVICE = {
+    A: 'Too fine and erodible: blend with a coarser gravel or crushed stone to raise the grading coefficient.',
+    B: 'Too little cohesion (low shrinkage product): corrugates and ravels; blend with a plastic (clayey) gravel or fines.',
+    C: 'Too coarse or gap-graded: ravels; blend with a finer gravel or add fines to bring Gc below 34.',
+    D: 'Too plastic: slippery when wet; blend with non-plastic fines or a sandy gravel to lower the shrinkage product (cl. 10.8).',
+    E: 'Good: within the GHA Figure 10.1 zone E.',
+  };
+  /* log-linear % passing at size d from {size: pass} */
+  function passAt(pass, d) {
+    const pts = Object.entries(pass || {}).map(([k, v]) => [+k, num(v)]).filter(([, v]) => v !== null).sort((a, b) => a[0] - b[0]);
+    if (!pts.length) return null;
+    const hit = pts.find((p) => Math.abs(p[0] - d) < 1e-9); if (hit) return hit[1];
+    if (d > pts[pts.length - 1][0]) return pts[pts.length - 1][1] >= 100 - 1e-9 ? 100 : null;
+    if (d < pts[0][0]) return null;
+    for (let i = 1; i < pts.length; i++) if (pts[i][0] > d) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i]; return y0 + ((Math.log10(d) - Math.log10(x0)) / (Math.log10(x1) - Math.log10(x0))) * (y1 - y0); }
+    return null;
+  }
+  /* m: { name, pass: {size: %}, or P26.5/P4.75/P2/P0.425 entered; LS (%), cbr (soaked at 95% MDD), PI, type } */
+  function material(m) {
+    m = m || {}; const pass = m.pass || {}, w = [];
+    const p375 = num(m.p375) ?? passAt(pass, 37.5) ?? 100, nrm = (v) => (v === null ? null : (v / p375) * 100);
+    const P = (d, key) => nrm(num(m[key]) ?? passAt(pass, d));
+    const p265 = P(26.5, 'p265'), p475 = P(4.75, 'p475'), p2 = P(2, 'p2'), p425 = P(0.425, 'p425');
+    const Gc = num(m.Gc) ?? (p265 !== null && p475 !== null && p2 !== null ? ((p265 - p2) * p475) / 100 : null);
+    const LS = num(m.LS), Sp = num(m.Sp) ?? (LS !== null && p425 !== null ? LS * p425 : null);
+    const zone = zoneOf(Gc, Sp), cbr = num(m.cbr), over = p375 < 100 ? 100 - p375 : 0;
+    const envChk = (cls) => { const E = ENVELOPES[cls].env, rows = Object.entries(E).map(([d, [lo, hi]]) => { const v = nrm(passAt(pass, +d)); return { size: +d, v, lo, hi, ok: v === null ? null : v >= lo - 0.05 && v <= hi + 0.05 }; });
+      const known = rows.filter((r) => r.ok !== null); return { cls, rows, ok: known.length < 3 ? null : known.every((r) => r.ok), bad: known.filter((r) => !r.ok).map((r) => r.size) }; };
+    const env = { 1: envChk(1), 2: envChk(2) };
+    if (Gc === null) w.push('Grading coefficient needs the percentages passing 26.5, 4.75 and 2 mm.');
+    if (Sp === null) w.push('Shrinkage product needs the linear shrinkage (GHA S6) and the percentage passing 0.425 mm.');
+    const checks = [
+      { k: 'zone', lbl: 'Figure 10.1 zone', v: zone ? `${zone} ${ZONES[zone].toLowerCase()}` : null, ok: zone === null ? null : zone === 'E', lim: 'E (Gc 16–34, Sp 100–365)' },
+      { k: 'cbr', lbl: 'Soaked CBR at 95% MDD', v: cbr, ok: cbr === null ? null : cbr >= 20 - 1e-9, lim: '≥ 20' },
+      { k: 'over', lbl: 'Oversize (> 37.5 mm)', v: over, ok: over <= 5 + 1e-9, lim: '≤ 5%' },
+    ];
+    const pass1 = checks.every((c) => c.ok !== false);
+    return { name: m.name || '', type: m.type || 'lateritic', p265, p475, p2, p425, p375, Gc, LS, Sp, zone, zoneName: zone ? ZONES[zone] : null, advice: zone ? ZONE_ADVICE[zone] : null, cbr, PI: num(m.PI), over, env, checks,
+      ok: zone === 'E' && (cbr === null || cbr >= 20 - 1e-9) && over <= 5, complete: zone !== null && cbr !== null, pass: pass1, warnings: w };
+  }
+
+  /* ---------- gravel loss (TRRL LR 1111 eqn 4.1) ---------- */
+  const F_TYPES = {
+    lateritic: { label: 'Lateritic gravel', lr673: 0.94, lr1111: 1.29 },
+    quartzitic: { label: 'Quartzitic gravel', lr673: 1.1, lr1111: 1.51 },
+    volcanic: { label: 'Volcanic gravel', lr673: 0.7, lr1111: 0.96 },
+    sandstone: { label: 'Sandstone gravel', lr673: 1.38, lr1111: 1.38 },
+    coral: { label: 'Coral gravel', lr673: 1.5, lr1111: 1.5 },
+  };
+  const F_BASIS = { lr1111: 'Constants raised in LR 1111 (1979–81 measurements)', lr673: 'Original TRRL constants' };
+  const fOf = (type, basis) => (F_TYPES[type] || F_TYPES.lateritic)[basis === 'lr673' ? 'lr673' : 'lr1111'];
+  function gravelLoss(TA, RL, VC, f) { if (!(TA >= 0) || RL === null || VC === null) return null; return f * (TA * TA / (TA * TA + 50)) * (4.2 + 0.092 * TA + 3.5 * RL * RL + 1.88 * VC); }
+
+  /* ---------- drainage ---------- */
+  /* Ghana Road Design Guide (2023) Table 13.34; the printed 500 m (6%) and 400 m (8%) are taken as 50 m and 40 m, as the spacing must fall as the gradient rises */
+  const TURNOUTS = [[2, 200], [4, 100], [6, 50], [8, 40], [10, 25], [12, 20]];
+  function turnoutSpacing(S) {
+    if (S === null || S < 0) return null;
+    if (S <= 2) return 200;
+    if (S >= 12) return 20;
+    for (let i = 1; i < TURNOUTS.length; i++) if (S <= TURNOUTS[i][0]) { const [a, A] = TURNOUTS[i - 1], [b, B] = TURNOUTS[i]; return A + ((S - a) / (b - a)) * (B - A); }
+    return 20;
+  }
+
+  /* ---------- design ---------- */
+  function design(inp) {
+    inp = inp || {}; const w = [];
+    const adt = num(inp.adt), r = (num(inp.growth) ?? 0) / 100, RL = num(inp.rain) !== null ? num(inp.rain) / 1000 : null, n = Math.round(num(inp.interval) ?? 5);
+    const type = inp.type || 'lateritic', f = num(inp.f) ?? fOf(type, inp.fBasis), dmin = num(inp.dmin) ?? 100, width = num(inp.width), cf = num(inp.cf) ?? 1.3, cross = num(inp.cross) ?? 4;
+    if (adt === null) w.push('Enter the average daily traffic (both directions), or the traffic on the Pavement design tab.');
+    if (RL === null) w.push('Enter the mean annual rainfall.');
+    const segs = (inp.segments || []).filter((s) => num(s.len) > 0);
+    if (!segs.length) w.push('Enter the road sections with their lengths and gradients.');
+    if (adt === null || RL === null || !segs.length) return { ok: false, warnings: w };
+    if (!(n >= 1)) return { ok: false, warnings: ['Enter the re-gravelling interval (years).'] };
+    const tAd = num(inp.tAdopt);
+    if (tAd !== null && tAd <= dmin) w.push('The adopted thickness must be more than the minimum thickness to remain.');
+    const years = Array.from({ length: n }, (_, k) => adt * (1 + r) ** k);
+    const out = segs.map((s, i) => {
+      const VC = num(s.grad) ?? 0, gl = years.map((a) => gravelLoss((365 * a) / 1000, RL, VC, f)), total = gl.reduce((x, y) => x + y, 0);
+      const T = Math.ceil((dmin + total) / 25) * 25, layers = Math.max(1, Math.ceil(T / 200)), each = T / layers;
+      const len = num(s.len), vol = width ? (T / 1000) * width * 1000 : null, lossVol = width ? (gl[0] / 1000) * width * 1000 : null, regravel = width ? (total / 1000) * width * 1000 : null;
+      // life of an adopted thickness: years until the thickness falls to the minimum
+      let life = null;
+      if (tAd !== null) { let acc = 0, k = 0; while (k < 50) { const g = gravelLoss((365 * adt * (1 + r) ** k) / 1000, RL, VC, f); if (acc + g > tAd - dmin) { life = k + (tAd - dmin - acc) / g; break; } acc += g; k++; } if (life === null) life = 50; }
+      const sw = []; if (VC > 6) sw.push(`Gradient ${VC}%: gravel loss is high and gullies form on gradients over about 5% in wet areas (LR 1111 para 4.1.3); consider spot improvement (sealing or paving) of this section.`);
+      if (each < 100 - 1e-9) sw.push('Layer below 100 mm: increase the thickness (cl. 10.7).');
+      return { i, name: s.name || `Section ${i + 1}`, len, grad: VC, gl, life, gl1: gl[0], glAvg: total / n, total, T, layers, each, perKm: { vol, loose: vol !== null ? vol * cf : null, lossVol, regravel, regravelLoose: regravel !== null ? regravel * cf : null },
+        qty: width ? { vol: vol * len, loose: vol * cf * len, regravel: regravel * len, regravelLoose: regravel * cf * len, area: width * len * 1000 } : null, turnout: turnoutSpacing(VC), warnings: sw };
+    });
+    const L = out.reduce((s, x) => s + x.len, 0);
+    // LR 1111 para 4.1.7: 10–30 mm per year per 100 vehicles a day
+    const rate = (out.reduce((s, x) => s + x.gl1 * x.len, 0) / L) / (adt / 100);
+    if (rate < 10 || rate > 30) w.push(`Predicted loss ${rate.toFixed(0)} mm a year per 100 vehicles a day is outside the 10–30 mm range found in practice (LR 1111 para 4.1.7): check the traffic, rainfall and material constant.`);
+    if (n > 7) w.push('Losses over long intervals are uncertain: the rates hold for the first two or three years of the deterioration cycle (LR 1111 para 4.1.8). Monitor and re-gravel when the minimum thickness is reached.');
+    // testing frequency, GHA cl. 2.x(e)
+    let tests = null;
+    if (width) {
+      const area = width * L * 1000, maxLayers = Math.max(...out.map((x) => x.layers)), vol = out.reduce((s, x) => s + x.qty.vol, 0);
+      tests = { area, vol, mdd: Math.ceil(area / 350) * maxLayers, fdd: Math.max(3, Math.ceil(area / 350)) * maxLayers, cbrPi: Math.ceil(vol / 150), grading: Math.ceil(vol / 300) };
+    }
+    const crown = width ? (cross / 100) * (width / 2) * 1000 : null;
+    return { ok: true, tAdopt: tAd, adt, r, RL, n, f, type, dmin, width, cf, cross, crown, sections: out, length: L, rate, tests, warnings: w,
+      totals: width ? { vol: out.reduce((s, x) => s + x.qty.vol, 0), loose: out.reduce((s, x) => s + x.qty.loose, 0), regravel: out.reduce((s, x) => s + x.qty.regravel, 0), regravelLoose: out.reduce((s, x) => s + x.qty.regravelLoose, 0), annual: out.reduce((s, x) => s + (x.perKm.lossVol || 0) * x.len, 0) } : null };
+  }
+
+  /* ---------- example (made up) ---------- */
+  function example() {
+    return { adt: '150', growth: '5', rain: '1500', interval: '4', tAdopt: '200', type: 'lateritic', fBasis: 'lr1111', f: '', dmin: '100', width: '6.0', cf: '1.3', cross: '4', sh: '1.0', mat: '0',
+      segments: [{ name: 'km 0+000–3+000 (flat)', len: '3.0', grad: '2' }, { name: 'km 3+000–4+500 (rolling)', len: '1.5', grad: '5' }, { name: 'km 4+500–6+000 (hilly)', len: '1.5', grad: '8' }],
+      manual: [{ name: 'BP-7 quartzitic gravel (km 2+500)', p265: '92', p475: '58', p2: '41', p425: '27', LS: '6', cbr: '38', PI: '11', type: 'quartzitic' }] };
+  }
+
+  const api = { ENVELOPES, ZONES, zoneOf, ZONE_ADVICE, passAt, material, F_TYPES, F_BASIS, fOf, gravelLoss, TURNOUTS, turnoutSpacing, design, example };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.GeoGravel = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
 <script>
 (function () {
 'use strict';
@@ -3331,7 +3476,7 @@ const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands
 const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
 const blankDcpPoint = (n) => ({ id: `DCP-${String(n).padStart(2, '0')}`, chainage: '', offset: '', zero: '', readings: [{ blows: '0', reading: '' }, ...Array.from({ length: 9 }, (_, k) => ({ blows: String((k + 1) * 5), reading: '' }))] });
 const TABS = [
-  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['mix', 'Asphalt mix'], ['pave', 'Pavement design'], ['rehab', 'Rehabilitation'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['summary', 'Summary'], ['report', 'Report'],
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['mix', 'Asphalt mix'], ['pave', 'Pavement design'], ['rehab', 'Rehabilitation'], ['gravel', 'Gravel roads'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['summary', 'Summary'], ['report', 'Report'],
 ];
 /* ---------- road materials data (field density raw readings, aggregates, stabilisation, certificates) ---------- */
 const tins2 = () => [{ no: '', tin: '', wet: '', dry: '' }, { no: '', tin: '', wet: '', dry: '' }];
@@ -4998,6 +5143,7 @@ function normaliseFound(o) {
   normalisePave(o);
   normaliseMix(o);
   normaliseRehab(o);
+  normaliseGravel(o);
 }
 
 /* ---------- computation ---------- */
@@ -5008,6 +5154,7 @@ function computeFound() {
   computeLab();
   computePave();
   computeRehab();
+  computeGravel();
   R.bhA = S.bh.list.map((b, j) => GF.analyseBorehole(b, { phiMethod: pm, lab: labFor(j) }));
   R.bhHas = R.bhA.some((A) => A.strata.length);
   const k = bhIdx(), B = S.bh.list[k], Sh = S.fdn.shallow, Pl = S.fdn.pile;
@@ -5319,6 +5466,7 @@ function groundSummary(k) {
 function foundMethods(meth) {
   paveMethods(meth);
   rehabMethods(meth);
+  gravelMethods(meth);
   labMethods(meth);
   if (!R.bhHas) return;
   meth.add('Boreholes: BS 5930:2015; SPT BS EN ISO 22476-3, N60 with energy, rod length and borehole diameter corrections');
@@ -5329,6 +5477,7 @@ function foundMethods(meth) {
 function foundReport(add) {
   paveReport(add);
   rehabReport(add);
+  gravelReport(add);
   if (!R.bhHas) { labReport(add); return; }
   const bhs = S.bh.list.map((b, k) => ({ b, A: R.bhA[k], k })).filter((x) => x.A.strata.length);
   add('Ground investigation', `<div class="tbl-wrap"><table>${thr(['<Borehole', '<Location', 'Ground level (m)', 'Depth (m)', '<Method', 'Water struck / standing (m)', 'SPT'])}<tbody>
@@ -5349,6 +5498,7 @@ function foundReport(add) {
 function foundConclusions(con, recs) {
   paveConclusions(con, recs);
   rehabConclusions(con, recs);
+  gravelConclusions(con, recs);
   if (!R.bhHas) return;
   S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) con.push(`Ground conditions, ${t}`); });
   if (R.shalHas) {
@@ -5362,6 +5512,7 @@ function foundConclusions(con, recs) {
 function foundText(H, L) {
   paveText(H, L);
   rehabText(H, L);
+  gravelText(H, L);
   if (!R.bhHas) { labText(H, L); return; }
   H('Ground investigation'); S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) L.push(t); });
   labText(H, L);
@@ -6579,8 +6730,199 @@ function rehabText(H, L) {
   R.rehab.sections.forEach((q, k) => L.push(`Section ${k + 1} ${rhCh(q.from)}-${rhCh(q.to)}: Dr ${q.Dr != null ? f(q.Dr, 2) : '-'} mm; ${rhAction(q).join(' ')}`));
 }
 
+/* ---------- Gravel roads tab ----------
+   Inlined into the page script by build.js (at the GRAVELUI marker in app.html). Uses the page's state and helpers like pave-ui.js.
+   Calculations are in gravel.js (window.GeoGravel). Each saved sample is assessed as wearing course from its own grading, linear
+   shrinkage and CBR; borrow pits not in the register can be entered by hand. Samples are read at render time (withSample runs
+   compute), never from computeGravel. */
+const GV = window.GeoGravel;
+const GV_SUBS = [['material', 'Wearing course material'], ['design', 'Thickness and re-gravelling']];
+const GV_SIEVES = [50, 37.5, 26.5, 20, 10, 5, 4.75, 2, 0.425, 0.075];
+function gvSeg(x) { return Object.assign({ name: '', len: '', grad: '' }, x || {}); }
+function gvMan(x) { return Object.assign({ name: '', p265: '', p475: '', p2: '', p425: '', LS: '', cbr: '', PI: '', type: 'lateritic' }, x || {}); }
+function blankGravel() {
+  return { sub: 'material', road: '', adt: '', growth: '5', rain: '', interval: '5', tAdopt: '', type: 'lateritic', fBasis: 'lr1111', f: '', dmin: '100', width: '6.0', cf: '1.3', cross: '4', sh: '1.0', cls: '1', mat: '', types: {},
+    segments: [gvSeg({ name: 'Section 1' })], manual: [] };
+}
+function normaliseGravel(o) {
+  const b = blankGravel();
+  if (!o.gravel) { o.gravel = b; if (o.isExample) Object.assign(o.gravel, window.GeoGravel.example(), { sub: 'material', road: 'Example feeder road, km 0+000 to 6+000' }); }
+  o.gravel = Object.assign(b, o.gravel, { types: Object.assign({}, (o.gravel || {}).types || {}) });
+  o.gravel.segments = (o.gravel.segments || []).map(gvSeg); o.gravel.manual = (o.gravel.manual || []).map(gvMan);
+}
 
-const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, bh: renderBh, lab: renderLab, fdn: renderFdn, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
+/* ---------- computation ---------- */
+function computeGravel() {
+  const V = S.gravel, adt = nn(V.adt) ?? (R.paveT && R.paveT.ok && R.paveT.adt ? R.paveT.adt : null);
+  R.gvAdtFrom = nn(V.adt) !== null ? 'entered' : adt !== null ? 'Pavement design tab' : null;
+  R.gravel = GV.design({ ...V, adt });
+  R.gravelHas = R.gravel.ok;
+}
+/* materials: each saved sample (from its own test results) and the hand-entered borrow pits */
+function gvMaterials() {
+  const V = S.gravel, out = [];
+  reportSamples().forEach((x, i) => {
+    const m = withSample(x.data, (r) => { if (!r.gr || !r.gr.ok) return null; const pass = {}; GV_SIEVES.forEach((d) => { const v = r.gr.passingAt(d); if (v !== null && v !== undefined) pass[d] = v; });
+      const c = G.cbrAtCompaction(r.specs || [], 95); return { pass, LS: r.lim ? r.lim.LS : null, PI: r.lim ? r.lim.PI : null, cbr: c ? +c.cbr.toFixed(0) : null }; });
+    if (!m) return;
+    const id = sampleIdOf(x.data) || `Sample ${i + 1}`, p = x.data.project || {};
+    out.push({ key: `s${i}`, src: 'sample', id, label: `${id}${p.location ? `, ${p.location}` : ''}`, r: GV.material({ ...m, name: id, type: V.types[gvTypeKey(id)] || 'lateritic' }) });
+  });
+  V.manual.forEach((m, k) => out.push({ key: `m${k}`, src: 'manual', k, id: m.name || `Borrow pit ${k + 1}`, label: m.name || `Borrow pit ${k + 1}`, r: GV.material(m) }));
+  return out;
+}
+const gvCls = () => (S.gravel.cls === '2' ? 2 : 1);
+/* meets cl. 10.4: zone E, CBR, oversize and the grading envelope of the class */
+const gvOk = (m) => m.r.ok && m.r.env[gvCls()].ok !== false;
+const gvDone = (m) => m.r.complete && (m.src === 'manual' || m.r.env[gvCls()].ok !== null);
+const gvTypeKey = (id) => String(id).replace(/\./g, '_');
+const gvAdopted = (mats) => mats.find((m) => m.key === S.gravel.mat) || null;
+
+/* ---------- charts ---------- */
+function gvZoneChart(mats, small) {
+  const pts = mats.filter((m) => m.r.Gc !== null && m.r.Sp !== null);
+  const F = frame({ x: [0, 44], y: [0, 500], xl: 'Grading coefficient Gc', yl: 'Shrinkage product Sp', w: small ? 500 : 560, h: small ? 300 : 340, xd: 0, yd: 0 });
+  let s = F.open('Gravel wearing course material classification, GHA Figure 10.1');
+  const box = (x0, x1, y0, y1, z, fill) => `<rect x="${F.X(x0)}" y="${F.Y(y1)}" width="${F.X(x1) - F.X(x0)}" height="${F.Y(y0) - F.Y(y1)}" fill="${fill}" fill-opacity="0.1" stroke="var(--ink)" stroke-opacity="0.45"/><text x="${(F.X(x0) + F.X(x1)) / 2}" y="${(F.Y(y0) + F.Y(y1)) / 2}" text-anchor="middle" style="font-size:11px"><tspan font-weight="600">${z}</tspan> ${GV.ZONES[z]}</text>`;
+  s += box(0, 44, 365, 500, 'D', 'var(--crit)') + box(0, 16, 100, 365, 'A', 'var(--crit)') + box(16, 34, 100, 365, 'E', 'var(--good)') + box(34, 44, 100, 365, 'C', 'var(--crit)') + box(0, 44, 0, 100, 'B', 'var(--crit)');
+  pts.forEach((m, k) => { const x = F.X(Math.min(44, Math.max(0, m.r.Gc))), y = F.Y(Math.min(500, Math.max(0, m.r.Sp))); s += dot(x, y, m.key === S.gravel.mat ? 'var(--accent)' : 'var(--s1)', `${esc(m.label)}: Gc ${f(m.r.Gc, 1)}, Sp ${f(m.r.Sp, 0)}, zone ${m.r.zone} (${m.r.zoneName.toLowerCase()})`, 4.5) + `<text x="${x + 7}" y="${k % 2 ? y + 14 : y - 6}" style="font-size:10px">${esc(String(m.id).split(/[\s/]/)[0])}</text>`; });
+  return `${s}${F.close}${pts.length ? '' : '<p class="sub">Enter the grading and linear shrinkage of a material to plot it.</p>'}`;
+}
+
+/* ---------- material page ---------- */
+function gvMatTable(mats) {
+  if (!mats.length) return '<p class="sub">No sample with a grading yet: test a sample on the Grading and Limits tabs, or enter a borrow pit below.</p>';
+  const cls = S.gravel.cls === '2' ? 2 : 1, yes = (v) => (v === null ? '<span class="unit">—</span>' : v ? '<span class="pill PASS">PASS</span>' : '<span class="pill FAIL">FAIL</span>');
+  return `<div class="tbl-wrap"><table>${thr(['<Material', 'Gc', 'P0.425 (%)', 'LS (%)', 'Sp', '<Zone', `Grading ${GV.ENVELOPES[cls].name}`, 'CBR at 95%', 'Oversize (%)', '<Gravel type', 'Result', ''])}<tbody>${mats.map((m) => { const r = m.r, e = r.env[cls];
+    const typeSel = m.src === 'sample' ? `<select data-act="set" data-key="gravel.types.${esc(gvTypeKey(m.id))}" aria-label="Gravel type">${Object.entries(GV.F_TYPES).map(([k, t]) => `<option value="${k}" ${k === r.type ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select>` : esc(GV.F_TYPES[r.type].label);
+    return `<tr><td style="text-align:left;white-space:normal;min-width:150px">${esc(m.label)}</td><td class="num">${f(r.Gc, 1)}</td><td class="num">${f(r.p425, 0)}</td><td class="num">${f(r.LS, 1)}</td><td class="num">${f(r.Sp, 0)}</td><td style="text-align:left">${r.zone ? `${r.zone} ${esc(r.zoneName.toLowerCase())}` : '—'}</td>
+      <td>${yes(e.ok)}${e.bad.length ? ` <span class="unit">${e.bad.join(', ')} mm</span>` : ''}</td><td class="num">${r.cbr ?? '—'}</td><td class="num">${f(r.over, 0)}</td><td style="text-align:left">${typeSel}</td><td>${yes(!gvDone(m) ? null : gvOk(m))}</td>
+      <td>${S.gravel.mat === m.key ? '<span class="unit">for design</span>' : `<button class="btn" style="padding:3px 8px;font-size:12px" data-act="gvuse" data-k="${m.key}" data-t="${r.type}">Use for design</button>`}</td></tr>`; }).join('')}</tbody></table></div>
+    <p class="sub">Gc = (P26.5 − P2) × P4.75 / 100 and Sp = LS × P0.425 on the grading normalised to 100% passing 37.5 mm (GHA Table 10.1); sizes not sieved are interpolated on log size. Zone E of Figure 10.1 is required unless the Engineer approves otherwise; soaked CBR ≥ 20 at 95% MDD (cl. 10.4). The full grading envelope is checked only for samples tested on the Grading tab, not for hand-entered borrow pits.</p>`;
+}
+function gvAdvice(mats) {
+  const cls = gvCls(), out = [];
+  mats.forEach((m) => { if (m.r.zone && m.r.zone !== 'E') out.push(`${m.label}: ${m.r.advice}`);
+    const e = m.r.env[cls]; if (e.ok === false) out.push(`${m.label}: outside the ${GV.ENVELOPES[cls].name} grading at ${e.bad.join(', ')} mm${cls === 1 && m.r.env[2].ok ? '; it is within Class 2' : ''}: blend with another gravel or screen it (cl. 10.4, 10.8).`);
+    if (m.r.cbr !== null && m.r.cbr < 20) out.push(`${m.label}: soaked CBR ${m.r.cbr} below 20 at 95% MDD.`); });
+  return out.length ? notes(out) : '';
+}
+function gvManTable() {
+  const P = 'gravel.manual';
+  if (!S.gravel.manual.length) return '<div class="btns"><button class="btn" data-act="gvaddman">Add borrow pit</button></div>';
+  return `<div class="tbl-wrap"><table>${thr(['<Borrow pit', 'P26.5 (%)', 'P4.75 (%)', 'P2 (%)', 'P0.425 (%)', 'LS (%)', 'CBR at 95%', 'PI', '<Gravel type', ''])}<tbody>${S.gravel.manual.map((m, k) => `<tr><td style="min-width:180px">${cell(`${P}.${k}.name`, 'tag wide')}</td>${['p265', 'p475', 'p2', 'p425', 'LS', 'cbr', 'PI'].map((c) => `<td>${cell(`${P}.${k}.${c}`)}</td>`).join('')}
+    <td><select data-act="set" data-key="${P}.${k}.type" aria-label="Gravel type">${Object.entries(GV.F_TYPES).map(([v, t]) => `<option value="${v}" ${v === m.type ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}</select></td><td><button class="rowx" data-act="gvdelman" data-i="${k}" aria-label="Remove">×</button></td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">Percentages passing on the grading normalised to 100% passing 37.5 mm.</p><div class="btns"><button class="btn" data-act="gvaddman">Add borrow pit</button></div>`;
+}
+function renderGvMaterial() {
+  const V = S.gravel, P = 'gravel', mats = gvMaterials();
+  return `<div class="sheet"><h2>Road</h2><p class="sub">Gravel wearing course for unsealed roads to the GHA Standard Specification (2007) Section 10, with gravel loss from the TRRL Kenya studies (LR 1111, 1984). The material class (1 or 2, by maximum particle size) is set by the Special Specification.</p>
+      <div class="fields">${field('Road', `${P}.road`, { wide: true })}${sel(`${P}.cls`, { 1: 'Class 1 (20 mm maximum)', 2: 'Class 2 (37.5 mm maximum)' }, V.cls, 'Material class', true)}</div></div>
+    <div class="sheet"><h2>Samples and borrow pits</h2><div id="gvMat">${gvMatTable(mats)}${gvAdvice(mats)}</div></div>
+    <div class="sheet"><h2>Other borrow pits</h2>${gvManTable()}</div>
+    <div class="sheet"><h2>Classification (Figure 10.1)</h2><div id="gvZone" style="max-width:600px">${gvZoneChart(mats)}</div></div>`;
+}
+
+/* ---------- design page ---------- */
+function gvSegTable() {
+  const P = 'gravel.segments', d = R.gravel; let j = 0;
+  const qs = S.gravel.segments.map((s) => (d.ok && nn(s.len) > 0 ? d.sections[j++] : null));
+  return `<div class="tbl-wrap"><table>${thr(['<Section', 'Length (km)', 'Gradient (%)', 'Loss, year 1 (mm)', `Loss over ${d.ok ? d.n : '—'} years (mm)`, 'Design thickness (mm)', ...(d.ok && d.tAdopt ? [`Life of ${d.tAdopt} mm (years)`] : []), 'Turnout spacing (m)', ''])}<tbody>${S.gravel.segments.map((s, k) => { const q = qs[k];
+    return `<tr><td style="min-width:200px">${cell(`${P}.${k}.name`, 'tag wide')}</td><td>${cell(`${P}.${k}.len`)}</td><td>${cell(`${P}.${k}.grad`)}</td><td class="calc" id="gvl${k}">${q ? f(q.gl1, 1) : '—'}</td><td class="calc" id="gvt${k}">${q ? f(q.total, 0) : '—'}</td><td class="calc" id="gvd${k}"><b>${q ? q.T : '—'}</b></td>${d.ok && d.tAdopt ? `<td class="calc" id="gvy${k}">${q ? f(q.life, 1) : '—'}</td>` : ''}<td class="calc" id="gvs${k}">${q ? f(q.turnout, 0) : '—'}</td><td><button class="rowx" data-act="gvdelseg" data-i="${k}" aria-label="Remove section">×</button></td></tr>`; }).join('')}</tbody></table></div>`;
+}
+function gvDesignOut() {
+  const d = R.gravel; if (!d.ok) return notes(d.warnings || []);
+  const L = d.length, wavg = (k) => d.sections.reduce((s, x) => s + x[k] * x.len, 0) / L;
+  const tiles = `<div class="results">${tile('Traffic', f(d.adt, 0), 'veh/day', R.gvAdtFrom || '')}${tile('Material constant f', f(d.f, 2), '', GV.F_TYPES[d.type].label.toLowerCase())}${tile('Gravel loss', f(wavg('gl1'), 1), 'mm/year', `${f(d.rate, 0)} mm per 100 veh/day`)}${tile('Design thickness', `${Math.min(...d.sections.map((x) => x.T))}–${Math.max(...d.sections.map((x) => x.T))}`, 'mm', `${d.dmin} mm + ${d.n} years of loss`, true)}${d.width ? tile('Crown height', f(d.crown, 0), 'mm', `${d.cross}% crossfall`) : ''}</div>`;
+  const rows = d.sections.map((x) => `<tr><td style="text-align:left">${esc(x.name)}</td><td class="num">${x.T}</td><td class="num">${x.layers} × ${f(x.each, 0)}</td><td class="num">${f(x.perKm.vol, 0)}</td><td class="num">${f(x.perKm.loose, 0)}</td><td class="num">${f(x.perKm.lossVol, 0)}</td><td class="num">${f(x.perKm.regravelLoose, 0)}</td><td class="num">${x.qty ? f(x.qty.loose, 0) : '—'}</td></tr>`).join('');
+  const tot = d.totals ? `<tr><td style="text-align:left"><b>Total (${f(L, 2)} km)</b></td><td></td><td></td><td></td><td></td><td class="num"><b>${f(d.totals.annual, 0)}</b></td><td></td><td class="num"><b>${f(d.totals.loose, 0)}</b></td></tr>` : '';
+  return `${tiles}<div class="tbl-wrap"><table>${thr(['<Section', 'Thickness (mm)', 'Layers (mm)', 'Compacted (m³/km)', 'Loose (m³/km)', 'Lost a year (m³/km)', `Re-gravel every ${d.n} years, loose (m³/km)`, 'Construction, loose (m³)'])}<tbody>${rows}${tot}</tbody></table></div>
+    <p class="sub">Annual gravel loss GLA = f · TA² / (TA² + 50) · (4.2 + 0.092 TA + 3.50 RL² + 1.88 VC) mm (TRRL LR 1111 eqn 4.1), TA = ${f((365 * d.adt) / 1000, 1)} thousand vehicles a year in year 1 growing at ${f(100 * d.r, 1)}%, RL = ${f(d.RL, 2)} m. Design thickness = ${d.dmin} mm to remain at re-gravelling + the loss over ${d.n} years, rounded up to 25 mm; layers 100–200 mm thick (cl. 10.7). Loose volumes at ${f(d.cf, 2)} × compacted; carriageway width ${f(d.width, 1)} m.</p>
+    ${notes([...d.warnings, ...d.sections.flatMap((x) => x.warnings.map((w) => `${x.name}: ${w}`))])}`;
+}
+function gvControl() {
+  const d = R.gravel; if (!d.ok || !d.tests) return '';
+  const t = d.tests;
+  return `<div class="tbl-wrap"><table>${thr(['<Requirement', '<Value', '<Source'])}<tbody>
+    <tr><td style="text-align:left">Compaction</td><td style="text-align:left">at least 95% MDD (GHA S1), moisture 80–105% of OMC; final trim in cut before 25% of the compactive effort</td><td style="text-align:left">cl. 10.7</td></tr>
+    <tr><td style="text-align:left">Layers</td><td style="text-align:left">100–200 mm compacted; thicker courses in two or more layers; proof roll each layer</td><td style="text-align:left">cl. 10.7, 10.9</td></tr>
+    <tr><td style="text-align:left">Crossfall</td><td style="text-align:left">${f(d.cross, 1)}% on the carriageway (crown ${f(d.crown, 0)} mm above the edge); gravel shoulders 4–6%</td><td style="text-align:left">Road Design Guide Tables 6.4, 6.5</td></tr>
+    <tr><td style="text-align:left">Turnouts (mitre drains)</td><td style="text-align:left">${d.sections.map((x) => `${esc(x.name)}: every ${f(x.turnout, 0)} m`).join('; ')}; at least 0.6 m wide, 30° (never over 45°) to the side drain</td><td style="text-align:left">Road Design Guide cl. 13.5.6.2.2, Table 13.34</td></tr>
+    <tr><td style="text-align:left">Tolerances</td><td style="text-align:left">level Hmax 25 mm; thickness Dmax 30 mm, Daverage 0 mm</td><td style="text-align:left">cl. 10.11</td></tr>
+    <tr><td style="text-align:left">Black cotton or swelling soils</td><td style="text-align:left">place the wearing course over an imported selected layer</td><td style="text-align:left">cl. 10.5</td></tr></tbody></table></div>
+    <h4>Testing for ${f(t.area, 0)} m² per layer (${f(t.vol, 0)} m³ compacted)</h4>
+    <div class="tbl-wrap"><table>${thr(['<Test', '<Frequency', 'Number'])}<tbody>
+    <tr><td style="text-align:left">MDD and OMC (GHA S1)</td><td style="text-align:left">each new material and once per 350 m² of each layer</td><td class="num">${t.mdd}</td></tr>
+    <tr><td style="text-align:left">Field dry density</td><td style="text-align:left">once per 350 m² of each layer, at least three per section</td><td class="num">${t.fdd}</td></tr>
+    <tr><td style="text-align:left">Soaked CBR and plasticity index</td><td style="text-align:left">each new source and once per 150 m³</td><td class="num">${t.cbrPi}</td></tr>
+    <tr><td style="text-align:left">Grading</td><td style="text-align:left">once per 300 m³</td><td class="num">${t.grading}</td></tr></tbody></table></div><p class="sub">GHA Standard Specification (2007) Section 2, testing of gravel wearing course.</p>`;
+}
+function renderGvDesign() {
+  const V = S.gravel, P = 'gravel', mats = gvMaterials(), ad = gvAdopted(mats);
+  return `<div class="sheet"><h2>Traffic, climate and material</h2><div class="fields">${field('Traffic (both directions)', `${P}.adt`, { num: 1, unit: 'veh/day', ph: R.paveT && R.paveT.ok ? `${f(R.paveT.adt, 0)} (Pavement design)` : 'ADT' })}${field('Traffic growth', `${P}.growth`, { num: 1, unit: '% a year' })}${field('Mean annual rainfall', `${P}.rain`, { num: 1, unit: 'mm' })}
+      ${sel(`${P}.type`, Object.fromEntries(Object.entries(GV.F_TYPES).map(([k, t]) => [k, t.label])), V.type, 'Gravel type')}${sel(`${P}.fBasis`, GV.F_BASIS, V.fBasis, 'Material constant')}${field('f (override)', `${P}.f`, { num: 1, ph: f(GV.fOf(V.type, V.fBasis), 2) })}</div>
+      <p class="sub">${ad ? `Design material: ${esc(ad.label)} (zone ${ad.r.zone || '—'}${gvOk(ad) ? ', meets cl. 10.4' : gvDone(ad) ? ', does not meet cl. 10.4' : ''}). ` : 'Choose the design material on the Wearing course material page. '}f: lateritic 0.94 (1.29 in LR 1111), quartzitic 1.10 (1.51), volcanic 0.70 (0.96), sandstone 1.38, coral 1.50.</p></div>
+    <div class="sheet"><h2>Thickness and re-gravelling</h2><div class="fields">${field('Minimum thickness to remain', `${P}.dmin`, { num: 1, unit: 'mm', ph: '100' })}${field('Re-gravelling interval', `${P}.interval`, { num: 1, unit: 'years', ph: '5' })}${field('Adopted thickness (check)', `${P}.tAdopt`, { num: 1, unit: 'mm', ph: 'life of a thickness' })}
+      ${field('Carriageway width', `${P}.width`, { num: 1, unit: 'm' })}${field('Crossfall', `${P}.cross`, { num: 1, unit: '%', ph: '4 (gravel)' })}${field('Loose / compacted volume', `${P}.cf`, { num: 1, ph: '1.3' })}</div>
+      ${gvSegTable()}<div class="btns"><button class="btn" data-act="gvaddseg">Add section</button></div><div id="gvDes">${gvDesignOut()}</div></div>
+    <div class="sheet"><h2>Construction and control</h2><div id="gvCtl">${gvControl()}</div></div>`;
+}
+
+function renderGravel() {
+  const sub = S.gravel.sub || 'material';
+  const nav = `<div class="chips" role="tablist" aria-label="Gravel roads">${GV_SUBS.map(([k, n]) => `<button class="chip" data-act="gvsub" data-k="${k}" aria-pressed="${k === sub}">${n}</button>`).join('')}</div>`;
+  return `<section class="panel">${nav}${sub === 'design' ? renderGvDesign() : renderGvMaterial()}</section>`;
+}
+function refreshGravel() {
+  const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; }, sub = S.gravel.sub || 'material';
+  if (sub === 'material') { const mats = gvMaterials(); set('gvMat', gvMatTable(mats) + gvAdvice(mats)); set('gvZone', gvZoneChart(mats)); return; }
+  const d = R.gravel; let j = 0;
+  S.gravel.segments.forEach((s, k) => { const q = d.ok && nn(s.len) > 0 ? d.sections[j++] : null; set('gvl' + k, q ? f(q.gl1, 1) : '—'); set('gvt' + k, q ? f(q.total, 0) : '—'); set('gvd' + k, `<b>${q ? q.T : '—'}</b>`); set('gvy' + k, q && q.life !== null ? f(q.life, 1) : '—'); set('gvs' + k, q ? f(q.turnout, 0) : '—'); });
+  set('gvDes', gvDesignOut()); set('gvCtl', gvControl());
+}
+function gravelClick(a, btn, i) {
+  const V = S.gravel;
+  switch (a) {
+    case 'gvsub': V.sub = btn.dataset.k; return true;
+    case 'gvuse': V.mat = btn.dataset.k; if (btn.dataset.t) V.type = btn.dataset.t; toast('Design material set: its gravel type sets the material constant on the Thickness page.'); return true;
+    case 'gvaddman': V.manual.push(gvMan()); return true;
+    case 'gvdelman': V.manual.splice(i, 1); if (V.mat === `m${i}`) V.mat = ''; return true;
+    case 'gvaddseg': V.segments.push(gvSeg({ name: `Section ${V.segments.length + 1}` })); return true;
+    case 'gvdelseg': V.segments.splice(i, 1); return true;
+    default: return false;
+  }
+}
+
+/* ---------- report ---------- */
+function gravelVerdict(mats) {
+  const d = R.gravel; if (!d.ok) return '';
+  const ad = gvAdopted(mats), good = mats.filter(gvOk);
+  return `${S.gravel.road || 'The road'} (${f(d.length, 2)} km, ${f(d.adt, 0)} vehicles a day): gravel loss ${f(d.sections.reduce((s, x) => s + x.gl1 * x.len, 0) / d.length, 0)} mm a year on average, design wearing course ${d.sections.map((x) => `${x.T} mm (${x.name})`).join(', ')} for re-gravelling every ${d.n} years.${ad ? ` Design material ${ad.label}: zone ${ad.r.zone || '—'} of GHA Figure 10.1${gvOk(ad) ? ', meets cl. 10.4' : gvDone(ad) ? ', does not meet cl. 10.4' : ''}.` : ''}${mats.length ? ` ${good.length} of ${mats.length} materials meet the GHA wearing course requirements${good.length ? ` (${good.map((m) => m.id).join(', ')})` : ''}.` : ''}`;
+}
+function gravelMethods(meth) {
+  if (!R.gravelHas) return;
+  meth.add('Gravel roads: GHA Standard Specification (2007) Section 10 (Table 10.1, Figure 10.1, cl. 10.4–10.11); gravel loss by the TRRL equation (LR 1111, 1984, eqn 4.1); crossfall and turnouts to the Ghana Road Design Guide (2023) Tables 6.4, 6.5, 13.34');
+}
+function gravelReport(add) {
+  if (!R.gravelHas) return;
+  const mats = gvMaterials();
+  add('Gravel road design', `<p>${esc(gravelVerdict(mats))}</p><h4>Wearing course material</h4>${gvMatTable(mats).replace(/<button[^>]*>[^<]*<\/button>/g, '').replace(/<select[^>]*>[\s\S]*?<option value="[^"]*" selected>([^<]*)<\/option>[\s\S]*?<\/select>/g, '$1')}${gvAdvice(mats)}${gvZoneChart(mats, true)}
+    <h4>Thickness and re-gravelling</h4>${gvDesignOut()}<h4>Construction and control</h4>${gvControl()}`);
+}
+function gravelConclusions(con, recs) {
+  if (!R.gravelHas) return;
+  const mats = gvMaterials(), d = R.gravel; con.push(gravelVerdict(mats));
+  recs.push(`Construct the gravel wearing course ${d.sections.map((x) => `${x.T} mm thick on ${x.name}`).join(', ')}, in ${Math.max(...d.sections.map((x) => x.layers))} layer(s) compacted to 95% MDD at ${f(d.cross, 1)}% crossfall, and programme re-gravelling every ${d.n} years (about ${d.totals ? f(d.totals.regravelLoose, 0) : '—'} m³ loose each time); grade regularly to keep the camber and the drains open.`);
+  const bad = mats.filter((m) => gvDone(m) && !gvOk(m)); if (bad.length) recs.push(`Do not use ${bad.map((m) => m.id).join(', ')} as wearing course as dug: blend or screen them (mechanical stabilisation, cl. 10.8) and retest against Table 10.1 and Figure 10.1.`);
+  if (d.sections.some((x) => x.grad > 6)) recs.push('On the steep sections consider spot improvement (sealing or a paved surface) to reduce gravel loss and erosion.');
+}
+function gravelText(H, L) {
+  if (!R.gravelHas) return;
+  H('Gravel road design'); L.push(gravelVerdict(gvMaterials()));
+}
+
+
+const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, bh: renderBh, lab: renderLab, fdn: renderFdn, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
 function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
@@ -6627,6 +6969,8 @@ function refresh() {
     refreshMix();
   } else if (t === 'rehab') {
     refreshRehab();
+  } else if (t === 'gravel') {
+    refreshGravel();
   } else if (t === 'dcp') {
     const i = S.ui.dcpPoint, a = R.dcp[i];
     S.dcp.points[i].readings.forEach((r, k) => { const c = $('#dz' + k); if (c) { const d = a.rows.find((x) => String(x.blows) === String(+r.blows)); c.textContent = d ? f(d.pen, 0) : '—'; } });
@@ -6759,7 +7103,7 @@ document.addEventListener('click', (e) => {
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
         cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), sd: blankSd(), ui: { tab: 'project', specimen: 0 }, isExample: false,
-        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), mix: blankMix(), rehab: blankRehab(), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
+        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), mix: blankMix(), rehab: blankRehab(), gravel: blankGravel(), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
       S.register = []; S.report = blankReport();
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       toast('New project started. Your specifications were kept.'); break;
@@ -6791,7 +7135,7 @@ document.addEventListener('click', (e) => {
     case 'delicl': S.stab.list[S.ui.stabi].iclPts.splice(i, 1); break;
     case 'printcert': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
     case 'printreport': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
-    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i) && !mixClick(a, btn, i) && !rehabClick(a, btn, i)) return;
+    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i) && !mixClick(a, btn, i) && !rehabClick(a, btn, i) && !gravelClick(a, btn, i)) return;
   }
   render();
 });
