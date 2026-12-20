@@ -119,6 +119,17 @@ The example road in the app is made up.
 The example tests in the app are made up from chosen parameters (for example c' = 5 kPa, φ' = 26° for the CU test);
 `test/lab.test.js` checks that the calculations recover them.
 
+## Slopes and embankments
+| Topic | Reference |
+|---|---|
+| Methods of slices | Bishop A W (1955) The use of the slip circle in the stability analysis of slopes, *Géotechnique* 5(1): simplified method, moment equilibrium with vertical force equilibrium of each slice, F = Σ[c′b + (W − ub) tan φ′]/mα ÷ Σ W sin α, mα = cos α + sin α tan φ′ / F; Fellenius (1936) ordinary method as a check. Undrained (total stress) analysis with φ = 0 and cu for the end of construction; effective stress with pore pressures from the water table for the long term; pseudo-static earthquake load kh W |
+| Checks of the analysis | Taylor D W (1948) *Fundamentals of Soil Mechanics*, stability numbers for φ = 0 slopes (toe circles with a firm base at the toe, and base failure in deep clay, Ns → 0.181), and the infinite slope F = tan φ′ / tan β for dry sand, in `test/slope.test.js` |
+| Criteria | Global factors of safety, by default 1.3 at the end of construction and 1.5 in the long term (values commonly used, e.g. US Army Corps of Engineers EM 1110-2-1902 (2003) Table 3-1; set by the client or the engineer); or BS EN 1997-1 Design Approach 1 Combination 2 (γφ′ = γc′ = 1.25, γcu = 1.4, variable actions 1.3, F ≥ 1.0). Slopes steeper than 1:0.5 are flagged as approximate |
+| Batters and benches | Ghana Road Design Guide (2023) Table 6.9 typical design batter slopes for cuts (earth, medium/hard, rock) and fills by height; cl. 6.7.1 benches on batters over 5–6 m, at least 2 m wide, crossfall up to 10%; roadside safety slopes cl. 6.7 |
+| Stress under an embankment | Osterberg J O (1957) Influence values for vertical stresses in a semi-infinite mass due to an embankment loading, under the centre line |
+| Consolidation | One-dimensional settlement from Cc, Cr, e0 and σ′p (or mv) of the oedometer test (Lab strength tab); Terzaghi time factor Tv = (π/4) U² (U < 60%), Tv = 1.781 − 0.933 log(100 − U%) |
+| Fill height and staging | Undrained bearing of a strip on clay, H = Nc cu / (γ F) with Nc = 5.14; strength gain with consolidation Δcu = 0.22 U Δσ′ (cu/σ′v ≈ 0.22 for normally consolidated clay, Mesri 1975); each stage to be confirmed by the slope analysis and monitoring |
+
 ## Example output
 `example-report.pdf` is the full project report GeoLab produces for its built-in example job
 (made-up data). It shows the report layout: sample register, results per sample, charts,

@@ -3366,6 +3366,219 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
   else root.GeoGravel = api;
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
+<script>/* GeoLab slope stability, embankments and settlement on soft ground. No DOM; used by the page and the tests.
+     Geometry: a slope of height H at 1 (vertical) : n (horizontal), crest at the left (x ≤ 0, level y = H), toe at x = nH,
+               level ground y = 0 beyond; horizontal soil layers by top elevation (an embankment is a fill layer from 0 to H
+               on its foundation, a cutting is the natural strata cut to the slope).
+     Stability: circular slips, method of slices. Bishop simplified (moment equilibrium, vertical force equilibrium of
+               each slice): F = Σ [c′b + (W − ub) tan φ′] / mα ÷ Σ W sin α, mα = cos α + sin α tan φ′ / F, iterated;
+               Fellenius (ordinary method): F = Σ [c′b sec α + (W cos α − ub sec α) tan φ′] ÷ Σ W sin α.
+               Undrained (short-term) layers: φ = 0, c = cu, pore pressure not used (total stress). Pore pressure from a
+               horizontal water table, u = γw (zw − y). Surcharge q on the crest; pseudo-static earthquake load kh W at
+               each slice centroid (moment kh W (yc − yg)). Grid search of centres and tangent levels, then refined.
+     Criteria: global factor of safety (default 1.3 end of construction, 1.5 long term, as commonly used, e.g. USACE
+               EM 1110-2-1902 Table 3-1), or Eurocode 7 (BS EN 1997-1) Design Approach 1 Combination 2: tan φ′ / 1.25,
+               c′ / 1.25, cu / 1.4, variable surcharge × 1.3, F ≥ 1.0.
+     Soft ground: vertical stress under the centre of the embankment (Osterberg 1957); consolidation settlement
+               mv Δσ H or Cc/(1 + e0) log (with Cr below σ′p); time from cv (Terzaghi, Tv = π/4 U² below U = 60%,
+               Tv = 1.781 − 0.933 log(100 − U%) above); safe fill height on undrained clay H = 5.14 cu / (γ F);
+               staged construction with a strength gain Δcu = 0.22 U Δσ′ (cu/σ′v ≈ 0.22 for normally consolidated clay).
+     Batters:  Ghana Road Design Guide (2023) Table 6.9 typical design batter slopes and cl. 6.7.1 benches. */
+(function (root) {
+  'use strict';
+  const num = (v) => { if (v === '' || v === null || v === undefined) return null; const x = +v; return Number.isFinite(x) ? x : null; };
+  const GW = 9.81, rad = Math.PI / 180;
+
+  /* ---------- geometry and soil ---------- */
+  function model(inp) {
+    const H = num(inp.H), n = num(inp.n);
+    if (!(H > 0) || !(n > 0)) return null;
+    const layers = (inp.layers || []).map((L) => ({ name: L.name || '', top: num(L.top), gamma: num(L.gamma) ?? 18, gsat: num(L.gsat) ?? num(L.gamma) ?? 18, undrained: L.undrained === true || L.undrained === 'true',
+      cu: num(L.cu), c: num(L.c) ?? 0, phi: num(L.phi) ?? 0 })).filter((L) => L.top !== null).sort((a, b) => b.top - a.top);
+    if (!layers.length) return null;
+    const zw = num(inp.zw), q = num(inp.q) ?? 0, qFrom = num(inp.qFrom) ?? 0, qW = num(inp.qWidth) ?? 1e9, kh = num(inp.kh) ?? 0;
+    const ground = (x) => (x <= 0 ? H : x >= n * H ? 0 : H - x / n);
+    /* layer i occupies (top of layer i+1, top of layer i]; the top layer also takes anything above its top */
+    const lo = (i) => (i + 1 < layers.length ? layers[i + 1].top : -Infinity);
+    const layerAt = (y) => { for (let i = 0; i < layers.length; i++) if (y > lo(i)) return layers[i]; return layers[layers.length - 1]; };
+    /* weight of a vertical column from yb to ys (kN per m width per m run) and the height of its centroid; saturated unit weight below the water table */
+    const column = (yb, ys) => {
+      let w = 0, m = 0;
+      const add = (p0, p1, g) => { if (p1 > p0) { w += g * (p1 - p0); m += g * (p1 - p0) * ((p0 + p1) / 2); } };
+      layers.forEach((L, i) => {
+        const a = Math.max(yb, lo(i)), b = i === 0 ? ys : Math.min(ys, L.top); if (b <= a) return;
+        if (zw === null) add(a, b, L.gamma); else { add(a, Math.min(b, zw), L.gsat); add(Math.max(a, zw), b, L.gamma); }
+      });
+      return { w, yg: w ? m / w : (yb + ys) / 2 };
+    };
+    return { H, n, layers, zw, q, qFrom, qW, kh, ground, layerAt, column, depth: num(inp.depth) ?? H, crest: num(inp.crest) ?? Math.max(2 * H, 3 * (num(inp.depth) ?? H), 10), right: Math.max(3 * H, 3 * (num(inp.depth) ?? H), 10) };
+  }
+  /* design strengths for a case: 'short' (undrained layers use cu) or 'long' (all drained); ec7 factors */
+  function strength(L, cs, ec7) {
+    const und = cs === 'short' && L.undrained && L.cu !== null;
+    const fc = ec7 ? 1.25 : 1, fu = ec7 ? 1.4 : 1;
+    return und ? { und: true, c: L.cu / fu, tan: 0 } : { und: false, c: L.c / fc, tan: Math.tan(L.phi * rad) / fc };
+  }
+
+  /* ---------- one circle ---------- */
+  function slices(M, xc, yc, R, ns) {
+    const lowArc = (x) => yc - Math.sqrt(Math.max(0, R * R - (x - xc) ** 2));
+    const xr = M.n * M.H + M.right, x0 = Math.max(xc - R, -M.crest), x1 = Math.min(xc + R, xr);
+    // entry and exit: where the arc crosses the ground
+    const N = 240, inside = []; for (let k = 0; k <= N; k++) { const x = x0 + ((x1 - x0) * k) / N; inside.push([x, lowArc(x) < M.ground(x) - 1e-6 && Math.abs(x - xc) < R]); }
+    let a = -1, b = -1; for (let k = 0; k <= N; k++) if (inside[k][1]) { if (a < 0) a = k; b = k; }
+    if (a < 0 || b <= a) return null;
+    if ((b === N && x1 >= xr - 1e-9) || (a === 0 && x0 <= -M.crest + 1e-9)) return null; // leaves the model
+    for (let k = a; k <= b; k++) if (!inside[k][1]) return null; // one slip mass only
+    const refine = (lo, hi) => { for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2, ins = lowArc(m) < M.ground(m) && Math.abs(m - xc) < R; if (ins === (lowArc(hi) < M.ground(hi) && Math.abs(hi - xc) < R)) hi = m; else lo = m; } return (lo + hi) / 2; };
+    const xa = a > 0 ? refine(inside[a - 1][0], inside[a][0]) : inside[a][0], xb = b < N ? refine(inside[b + 1][0], inside[b][0]) : inside[b][0];
+    if (xb - xa < 0.2 * M.H) return null;
+    if (xa < -M.crest + 1e-6) return null; // runs off the model
+    const out = [], bw = (xb - xa) / ns;
+    for (let k = 0; k < ns; k++) {
+      const xl = xa + k * bw, xr = xl + bw, xm = (xl + xr) / 2, yb = lowArc(xm), ys = M.ground(xm);
+      if (ys - yb <= 0) continue;
+      const col = M.column(yb, ys), alpha = Math.asin(Math.max(-1, Math.min(1, (xc - xm) / R)));
+      const onQ = xm <= -M.qFrom && xm >= -M.qFrom - M.qW ? M.q : 0;
+      const u = M.zw !== null && M.zw > yb ? GW * (M.zw - yb) : 0;
+      out.push({ x: xm, b: bw, yb, ys, W: col.w * bw, yg: col.yg, Q: onQ * bw, alpha, u, L: M.layerAt(yb) });
+    }
+    return out.length ? { xa, xb, sl: out } : null;
+  }
+  function fosCircle(M, xc, yc, R, cs, ec7, ns) {
+    const S = slices(M, xc, yc, R, ns || 30); if (!S) return null;
+    const qf = ec7 ? 1.3 : 1;
+    let drive = 0, fel = 0;
+    S.sl.forEach((s) => { const W = s.W + s.Q * qf; s.Wt = W; drive += W * Math.sin(s.alpha) + M.kh * s.W * (yc - s.yg) / R;
+      const st = strength(s.L, cs, ec7); s.st = st; const u = st.und ? 0 : s.u;
+      fel += (st.c * s.b) / Math.cos(s.alpha) + Math.max(0, W * Math.cos(s.alpha) - (u * s.b) / Math.cos(s.alpha)) * st.tan; });
+    if (!(drive > 0)) return null;
+    const Ff = fel / drive;
+    let F = Ff;
+    for (let it = 0; it < 60; it++) {
+      let res = 0, bad = false;
+      S.sl.forEach((s) => { const st = s.st, u = st.und ? 0 : s.u, ma = Math.cos(s.alpha) + (Math.sin(s.alpha) * st.tan) / F; if (ma < 0.2 && st.tan > 0) bad = true; res += (st.c * s.b + Math.max(0, s.Wt - u * s.b) * st.tan) / ma; });
+      if (bad) return null;
+      const Fn = res / drive; if (Math.abs(Fn - F) < 1e-5) { F = Fn; break; } F = Fn;
+    }
+    return { F, Ff, xc, yc, R, xa: S.xa, xb: S.xb, slices: S.sl, drive };
+  }
+
+  /* ---------- search ---------- */
+  function search(M, cs, ec7, opts) {
+    opts = opts || {}; const H = M.H, n = M.n, L = n * H;
+    let best = null; const consider = (r) => { if (r && (!best || r.F < best.F)) best = r; };
+    const tangents = (yc) => { const t = [], dmax = M.depth; for (let k = 0; k <= 8; k++) t.push(-dmax + (k / 8) * (dmax + 0.5 * H)); return t.filter((y) => y < yc - 0.5); };
+    const run = (xs, ys, rs) => xs.forEach((xc) => ys.forEach((yc) => { (rs ? rs(yc) : tangents(yc)).forEach((yt) => consider(fosCircle(M, xc, yc, yc - yt, cs, ec7, opts.ns))); const rt = Math.hypot(xc - L, yc); consider(fosCircle(M, xc, yc, rt, cs, ec7, opts.ns)); }));
+    const lin = (a, b, k) => Array.from({ length: k }, (_, i) => a + ((b - a) * i) / (k - 1));
+    run(lin(-0.5 * H - 0.5 * M.depth, L + 0.5 * H + 0.5 * M.depth, 14), lin(H, H * 2.5 + L * 0.3 + M.depth, 12));
+    if (!best) return null;
+    // refine around the best centre
+    for (let pass = 0; pass < 3; pass++) {
+      const dx = (L + H) / (12 * (pass + 1) * 1.5), dy = (H * 1.5) / (10 * (pass + 1) * 1.5), b0 = best, ytb = b0.yc - b0.R;
+      run(lin(b0.xc - 2 * dx, b0.xc + 2 * dx, 5), lin(Math.max(H, b0.yc - 2 * dy), b0.yc + 2 * dy, 5), () => lin(ytb - 0.3 * H / (pass + 1), Math.min(ytb + 0.3 * H / (pass + 1), b0.yc - 0.5), 5));
+    }
+    return best;
+  }
+
+  /* ---------- soft ground ---------- */
+  /* Osterberg (1957): stress under the centre of an embankment of top half-width b, side length a (horizontal), load q */
+  function osterberg(q, a, b, z) {
+    if (!(z > 0)) return q;
+    const a2 = Math.atan(b / z), a1 = Math.atan((a + b) / z) - a2;
+    return 2 * (q / Math.PI) * (((a + b) / a) * (a1 + a2) - (b / a) * a2);
+  }
+  const Tv = (U) => (U <= 0 ? 0 : U < 0.6 ? (Math.PI / 4) * U * U : 1.781 - 0.933 * Math.log10(100 - 100 * Math.min(U, 0.9999)));
+  const Uof = (T) => { if (T <= 0) return 0; if (T <= Tv(0.6)) return Math.sqrt((4 * T) / Math.PI); return Math.min(1, (100 - 10 ** ((1.781 - T) / 0.933)) / 100); };
+  /* comp: [{ name, top, bottom (depth below ground, m), gamma, gsat, mv (m²/MN) or Cc, Cr, e0, sp (σ′p, kPa), cv (m²/yr), drain: 'two'|'one' }] */
+  function settlement(inp) {
+    const H = num(inp.H), n = num(inp.n), bw = num(inp.topWidth), gf = num(inp.gFill) ?? 20, zw = num(inp.zwDepth) ?? 0, w = [];
+    if (!(H > 0) || !(n > 0) || !(bw > 0)) return { ok: false, warnings: ['Enter the embankment height, side slope and top width for the settlement.'] };
+    const q = gf * H, a = n * H, b = bw / 2;
+    const comp = (inp.comp || []).map((c) => ({ ...c, top: num(c.top), bottom: num(c.bottom), gamma: num(c.gamma) ?? 17, gsat: num(c.gsat) ?? num(c.gamma) ?? 17, mv: num(c.mv), Cc: num(c.Cc), Cr: num(c.Cr), e0: num(c.e0), sp: num(c.sp), cv: num(c.cv), drain: c.drain === 'one' ? 'one' : 'two' }))
+      .filter((c) => c.top !== null && c.bottom !== null && c.bottom > c.top).sort((x, y) => x.top - y.top);
+    if (!comp.length) return { ok: false, warnings: ['Enter the compressible layers below the embankment.'] };
+    // effective vertical stress at depth z below ground (layers taken in order; gaps at 17 kN/m³); buoyant below the water table
+    const eff = (g, gs, z0, z1) => { const dry = Math.max(0, Math.min(z1, zw) - z0), wet = Math.max(0, z1 - Math.max(z0, zw)); return g * dry + (gs - GW) * wet; };
+    const sv0 = (z) => { let s = 0, d = 0; for (const c of comp) { if (z <= d) break; if (c.top > d) { s += eff(17, 17, d, Math.min(c.top, z)); d = Math.min(c.top, z); } if (z > c.top) { const e = Math.min(c.bottom, z); s += eff(c.gamma, c.gsat, c.top, e); d = e; } } if (z > d) s += eff(17, 17, d, z); return s; };
+    const rows = comp.map((c) => {
+      const nsub = Math.max(4, Math.ceil((c.bottom - c.top) / 0.5)), dz = (c.bottom - c.top) / nsub; let s = 0;
+      for (let k = 0; k < nsub; k++) { const z = c.top + (k + 0.5) * dz, s0 = Math.max(1, sv0(z)), ds = osterberg(q, a, b, z);
+        if (c.Cc !== null && c.e0 !== null) { const sp = c.sp !== null && c.sp > s0 ? c.sp : s0, s1 = s0 + ds;
+          s += s1 <= sp ? ((c.Cr ?? c.Cc / 5) * dz * Math.log10(s1 / s0)) / (1 + c.e0) : (((c.Cr ?? c.Cc / 5) * Math.log10(sp / s0) + c.Cc * Math.log10(s1 / sp)) * dz) / (1 + c.e0); }
+        else if (c.mv !== null) s += (c.mv / 1000) * ds * dz; }
+      const Hdr = c.drain === 'one' ? c.bottom - c.top : (c.bottom - c.top) / 2;
+      const t = (U) => (c.cv > 0 ? (Tv(U) * Hdr * Hdr) / c.cv : null);
+      return { name: c.name, top: c.top, bottom: c.bottom, s, Hdr, cv: c.cv, t50: t(0.5), t90: t(0.9), dsMid: osterberg(q, a, b, (c.top + c.bottom) / 2), s0Mid: sv0((c.top + c.bottom) / 2), by: c.Cc !== null && c.e0 !== null ? 'Cc' : c.mv !== null ? 'mv' : null };
+    });
+    rows.filter((r) => r.by === null).forEach((r) => w.push(`${r.name || 'Layer'}: enter mv or Cc and e0.`));
+    const total = rows.reduce((x, r) => x + r.s, 0);
+    const at = (t) => rows.reduce((x, r) => x + r.s * (r.cv > 0 ? Uof((r.cv * t) / (r.Hdr * r.Hdr)) : 1), 0);
+    const t90 = rows.filter((r) => r.t90 !== null && r.s > 0).reduce((x, r) => Math.max(x, r.t90), 0) || null;
+    const curve = t90 ? Array.from({ length: 41 }, (_, k) => { const tt = (k / 40) * 1.5 * t90; return [tt, at(tt)]; }) : [];
+    return { ok: true, q, a, b, rows, total, at, t90, curve, warnings: w };
+  }
+  /* safe fill height on undrained clay and staged construction */
+  function staged(inp) {
+    const cu = num(inp.cu), gf = num(inp.gFill) ?? 20, F = num(inp.F) ?? 1.3, H = num(inp.H), U = (num(inp.U) ?? 90) / 100, tU = num(inp.tU);
+    if (!(cu > 0) || !(H > 0)) return null;
+    const Hs = (c) => (5.14 * c) / (gf * F);
+    const stages = []; let c = cu, h = 0;
+    for (let k = 0; k < 6 && h < H - 1e-9; k++) { const hn = Math.min(H, Hs(c)); if (hn <= h + 0.05) { stages.push({ k: k + 1, to: h, cu: c, stalled: true }); break; } stages.push({ k: k + 1, from: h, to: hn, cu: c, wait: hn < H ? tU : null }); c += 0.22 * U * gf * (hn - h); h = hn; }
+    return { Hsafe: Hs(cu), F, cu, stages, ok: h >= H - 1e-9, time: stages.filter((s) => s.wait).reduce((x, s) => x + (s.wait || 0), 0) };
+  }
+
+  /* ---------- Road Design Guide Table 6.9 ---------- */
+  const BATTERS = {
+    cut: { earth: [[1, 3], [3, 2], [Infinity, 1.5]], medium: [[1, 2], [3, 1.5], [Infinity, 1]], rock: [[1, 1], [3, 0.33], [Infinity, 0.1]] },
+    fill: [[1, 4], [3, 2], [Infinity, 2]],
+  };
+  const MATERIALS = { earth: 'Earth', medium: 'Medium / hard', rock: 'Rock' };
+  function batter(kind, mat, h) {
+    if (h === null) return null;
+    const T = kind === 'cut' ? BATTERS.cut[mat] || BATTERS.cut.earth : BATTERS.fill;
+    const n = T.find((r) => h <= r[0] + 1e-9)[1];
+    const note = kind === 'fill' ? (h <= 1 ? '1:4' : h <= 3 ? '1:4 to 1:2' : '1:2 desirable maximum with guard rail, 1:1.5 absolute maximum with guard rail') : mat === 'rock' && h > 1 ? (h > 3 ? 'variable, 3:1 to 10:1' : '1:1 to 3:1') : `1:${n}`;
+    return { n, note, bench: h > 5, benchNote: 'Benches on batters over 5–6 m high: at least 2 m wide, crossfall up to 10%, drained to the ends (cl. 6.7.1)' };
+  }
+
+  /* ---------- the whole analysis ---------- */
+  function analyse(inp) {
+    inp = inp || {}; const M = model(inp), w = [];
+    if (!M) return { ok: false, warnings: ['Enter the slope height, the side slope and the soil layers.'] };
+    const ec7 = inp.criteria === 'ec7';
+    const req = ec7 ? { short: 1.0, long: 1.0 } : { short: num(inp.Fshort) ?? 1.3, long: num(inp.Flong) ?? 1.5 };
+    const anyUnd = M.layers.some((L) => L.undrained && L.cu !== null);
+    const cases = (anyUnd ? ['short', 'long'] : ['long']).map((cs) => { const r = search(M, cs, ec7, { ns: num(inp.ns) || 30 }); return { cs, r, req: req[cs], ok: r ? r.F >= req[cs] - 1e-9 : null }; });
+    if (cases.some((c) => !c.r)) w.push('No valid slip circle was found: check the geometry and the layers.');
+    const kind = inp.kind === 'cut' ? 'cut' : 'fill', bt = batter(kind, inp.mat || 'earth', M.H);
+    if (bt && M.n < bt.n - 1e-9) w.push(`The side slope 1:${M.n} is steeper than the typical design batter for ${kind === 'cut' ? 'a cut' : 'a fill'} ${M.H} m high (${bt.note}, Road Design Guide Table 6.9).`);
+    M.layers.filter((L) => !(L.c > 0) && !(L.phi > 0) && !(L.undrained && L.cu > 0)).forEach((L) => w.push(`${L.name || 'A layer'} has no strength (c′, φ′ and cu all zero): enter its parameters.`));
+    if (M.n < 0.5) w.push('Slopes steeper than 1:0.5: the critical circle may have its centre below the crest, which this analysis does not search; treat the factor of safety as approximate (it can be about 10% high for a vertical cut).');
+    if (M.kh > 0) w.push(`Pseudo-static earthquake coefficient kh = ${M.kh} included.`);
+    return { ok: cases.every((c) => c.r), M, cases, ec7, req, kind, batter: bt, pass: cases.every((c) => c.ok), warnings: w };
+  }
+  /* steepest batter (1:n, n in steps of 0.25) that meets the required factors */
+  function steepest(inp) {
+    for (let n = 1; n <= 5 + 1e-9; n += 0.25) { const a = analyse({ ...inp, n: String(n) }); if (a.ok && a.pass) return { n, a }; }
+    return null;
+  }
+
+  /* ---------- example (made up): 6 m embankment on 5 m of soft clay ---------- */
+  function example() {
+    return { kind: 'fill', mat: 'earth', H: '6', n: '2', topWidth: '12', criteria: 'fos', Fshort: '1.3', Flong: '1.5', zw: '-0.5', q: '10', qFrom: '0', qWidth: '6', kh: '0', depth: '8',
+      layers: [{ name: 'Embankment fill (lateritic gravel)', top: '6', gamma: '20', gsat: '21', undrained: false, cu: '', c: '5', phi: '32' },
+        { name: 'Soft grey silty CLAY', top: '0', gamma: '16.5', gsat: '16.5', undrained: true, cu: '30', c: '2', phi: '24' },
+        { name: 'Medium dense clayey SAND', top: '-5', gamma: '19', gsat: '20', undrained: false, cu: '', c: '0', phi: '33' }],
+      comp: [{ name: 'Soft grey silty CLAY', top: '0', bottom: '5', gamma: '16.5', gsat: '16.5', mv: '', Cc: '0.45', Cr: '0.06', e0: '1.25', sp: '45', cv: '1.5', drain: 'two' }],
+      zwDepth: '0.5', U: '90' };
+  }
+
+  const api = { model, strength, slices, fosCircle, search, osterberg, Tv, Uof, settlement, staged, BATTERS, MATERIALS, batter, analyse, steepest, example };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.GeoSlope = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
 <script>
 (function () {
 'use strict';
@@ -3476,7 +3689,7 @@ const EXAMPLE_DCP = { correlation: 'TRL', tolerance: '10', sectionBand: 2, bands
 const blankDcp = () => ({ correlation: 'TRL', tolerance: '10', sectionBand: 2, bands: DCP_BANDS(), points: [blankDcpPoint(1)] });
 const blankDcpPoint = (n) => ({ id: `DCP-${String(n).padStart(2, '0')}`, chainage: '', offset: '', zero: '', readings: [{ blows: '0', reading: '' }, ...Array.from({ length: 9 }, (_, k) => ({ blows: String((k + 1) * 5), reading: '' }))] });
 const TABS = [
-  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['mix', 'Asphalt mix'], ['pave', 'Pavement design'], ['rehab', 'Rehabilitation'], ['gravel', 'Gravel roads'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['summary', 'Summary'], ['report', 'Report'],
+  ['project', 'Sample'], ['grading', 'Grading'], ['limits', 'Limits'], ['compaction', 'Compaction'], ['cbr', 'CBR'], ['spec', 'Specification'], ['dcp', 'DCP survey'], ['road', 'Road materials'], ['mix', 'Asphalt mix'], ['pave', 'Pavement design'], ['rehab', 'Rehabilitation'], ['gravel', 'Gravel roads'], ['seal', 'Surface dressing'], ['bh', 'Boreholes'], ['lab', 'Lab strength'], ['fdn', 'Foundations'], ['slope', 'Slopes'], ['summary', 'Summary'], ['report', 'Report'],
 ];
 /* ---------- road materials data (field density raw readings, aggregates, stabilisation, certificates) ---------- */
 const tins2 = () => [{ no: '', tin: '', wet: '', dry: '' }, { no: '', tin: '', wet: '', dry: '' }];
@@ -4338,6 +4551,7 @@ function buildReport() {
   rmReportAgg().forEach(({ a, r }) => { if (r.spec && r.status !== 'NOLIMIT') con.push(`Aggregate ${a.id}${a.source ? ` (${a.source})` : ''}: ${r.status === 'PASS' ? 'meets' : r.status === 'FAIL' ? `does not meet (${r.checks.filter((c) => c.pass === false).map((c) => `${c.name} ${c.value}`).join(', ')})` : 'could not be fully assessed against'} the requirements for ${r.spec.name}.`); });
   rmReportStab().forEach(({ d, D }) => { if (D.design !== null) recs.push(`Use ${D.design}% ${d.stabiliser} by dry mass for ${d.material || d.id}, confirmed on a site trial section.`); });
   foundConclusions(con, recs);
+  slopeConclusions(con, recs);
   if (S.sd.include) recs.push(sdSentence());
   recs.push(...P_(Rp.notes));
   return { Rp, proj, specName, jobLayers, samples, allTargets, con, recs,
@@ -4361,6 +4575,7 @@ function reportHtml(M) {
   if (rmReportStab().length) meth.add('Stabilisation: ICL GHA Specification cl. 2.9.3; UCS BS 1924-2 cl. 4.1; design to GHA Section 14');
   if (S.sd.include) meth.add('Surface dressing: GHA Surface Dressing Manual (Ministry of Road Transport, 2005), Section 6');
   foundMethods(meth);
+  slopeMethods(meth);
   add('Test methods and standards', `<ul>${[...meth].map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`);
   const row = (label, fn) => `<tr><td style="text-align:left">${label}</td>${M.samples.map((x) => `<td class="num">${fn(x)}</td>`).join('')}</tr>`;
   const fr = (x) => x.gr.fractions || {};
@@ -4392,6 +4607,7 @@ function reportHtml(M) {
     <div class="tbl-wrap"><table>${thr(['Content (%)', 'Mean UCS (MPa)', 'Soaked CBR (%)', 'Treated PI', 'Treated PM'])}<tbody>${D.rows.map((r) => `<tr><td class="num">${r.pct}</td><td class="num">${f(r.ucs, 2)}</td><td class="num">${r.cbr ?? '—'}</td><td class="num">${r.pi ?? '—'}</td><td class="num">${r.pm ?? '—'}</td></tr>`).join('')}</tbody></table></div>`).join(''));
   if (S.sd.include) add('Surface dressing design', `<p>${esc(SD_TREAT[S.sd.treatment])} to the GHA Surface Dressing Manual (2005).</p>${sdOut()}`);
   foundReport(add);
+  slopeReport(add);
   add('Conclusions', `<ol>${M.con.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>`);
   add('Recommendations', `<ol>${M.recs.map((t) => `<li>${esc(t)}</li>`).join('')}</ol><p class="sub">Conclusions and recommendations are drafted from the test data. The responsible engineer must review and edit them before the report is issued.</p>`);
   const Rp = M.Rp;
@@ -4427,6 +4643,7 @@ function reportText(M) {
   if (rmS.length) { H('Stabilisation design'); rmS.forEach(({ d, D }) => L.push(`${d.id} ${d.material}: ${d.stabiliser}, ICL ${D.icl ?? '-'}%, design content ${D.design ?? '-'}%`)); }
   if (S.sd.include) { H('Surface dressing design'); sdSummaryText().forEach((l) => L.push(l.trim())); }
   foundText(H, L);
+  slopeText(H, L);
   H('Conclusions'); M.con.forEach((t, i) => L.push(`${i + 1}. ${t}`));
   H('Recommendations'); M.recs.forEach((t, i) => L.push(`${i + 1}. ${t}`));
   L.push('', `Prepared by: ${M.Rp.preparedBy}   Checked by: ${M.Rp.checkedBy}   Approved by: ${M.Rp.approvedBy}`);
@@ -5144,6 +5361,7 @@ function normaliseFound(o) {
   normaliseMix(o);
   normaliseRehab(o);
   normaliseGravel(o);
+  normaliseSlope(o);
 }
 
 /* ---------- computation ---------- */
@@ -5155,6 +5373,7 @@ function computeFound() {
   computePave();
   computeRehab();
   computeGravel();
+  computeSlope();
   R.bhA = S.bh.list.map((b, j) => GF.analyseBorehole(b, { phiMethod: pm, lab: labFor(j) }));
   R.bhHas = R.bhA.some((A) => A.strata.length);
   const k = bhIdx(), B = S.bh.list[k], Sh = S.fdn.shallow, Pl = S.fdn.pile;
@@ -6921,8 +7140,204 @@ function gravelText(H, L) {
   H('Gravel road design'); L.push(gravelVerdict(gvMaterials()));
 }
 
+/* ---------- Slopes and embankments tab ----------
+   Inlined into the page script by build.js (at the SLOPEUI marker in app.html). Uses the page's state and helpers like found-ui.js.
+   Calculations are in slope.js (window.GeoSlope). Layers can be imported from a borehole (with its design parameters and lab
+   results). The circle search is cached on its inputs, as compute runs on every keystroke. */
+const GSL = window.GeoSlope;
+const SL_SUBS = [['stab', 'Slope stability'], ['soft', 'Embankment on soft ground']];
+function slLayer(x) { return Object.assign({ name: '', top: '', gamma: '', gsat: '', undrained: false, cu: '', c: '', phi: '' }, x || {}); }
+function slComp(x) { return Object.assign({ name: '', top: '', bottom: '', gamma: '', gsat: '', mv: '', Cc: '', Cr: '', e0: '', sp: '', cv: '', drain: 'two' }, x || {}); }
+function blankSlope() {
+  return { sub: 'stab', title: '', kind: 'fill', mat: 'earth', H: '', n: '2', topWidth: '', criteria: 'fos', Fshort: '1.3', Flong: '1.5', zw: '', q: '10', qFrom: '0', qWidth: '', kh: '0', depth: '', bh: '0', steep: null,
+    layers: [slLayer({ name: 'Embankment fill', gamma: '20', gsat: '21', c: '0', phi: '32' }), slLayer({ name: 'Foundation soil', top: '0' })], comp: [], zwDepth: '0', U: '90' };
+}
+function normaliseSlope(o) {
+  const b = blankSlope();
+  if (!o.slope) { o.slope = b; if (o.isExample) Object.assign(o.slope, window.GeoSlope.example(), { sub: 'stab', title: 'Approach embankment on soft clay (example)' }); }
+  o.slope = Object.assign(b, o.slope); o.slope.layers = (o.slope.layers || []).map(slLayer); o.slope.comp = (o.slope.comp || []).map(slComp);
+}
 
-const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, bh: renderBh, lab: renderLab, fdn: renderFdn, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
+/* ---------- computation (cached) ---------- */
+let SL_CACHE = { key: null, a: null };
+function computeSlope() {
+  const P = S.slope, key = JSON.stringify([P.H, P.n, P.criteria, P.Fshort, P.Flong, P.zw, P.q, P.qFrom, P.qWidth, P.kh, P.depth, P.kind, P.mat, P.layers]);
+  if (SL_CACHE.key !== key) SL_CACHE = { key, a: GSL.analyse(P) };
+  R.slope = SL_CACHE.a; R.slopeHas = R.slope.ok;
+  const fill = P.layers.find((L) => nn(L.top) !== null && nn(L.top) > 0), gFill = fill ? nn(fill.gamma) ?? 20 : 20;
+  R.slSet = P.kind === 'fill' && P.comp.length ? GSL.settlement({ ...P, gFill }) : null;
+  const und = P.layers.filter((L) => (L.undrained === true || L.undrained === 'true') && nn(L.cu) !== null && nn(L.top) !== null && nn(L.top) <= 0);
+  const cu = und.length ? Math.min(...und.map((L) => nn(L.cu))) : null;
+  R.slStage = P.kind === 'fill' && cu !== null ? GSL.staged({ cu, H: P.H, gFill, F: P.criteria === 'ec7' ? 1.4 : nn(P.Fshort) ?? 1.3, U: P.U, tU: R.slSet && R.slSet.ok ? R.slSet.t90 : null }) : null;
+}
+const slCase = (cs) => (cs === 'short' ? 'Short term (end of construction, undrained)' : 'Long term (drained, effective stress)');
+
+/* ---------- drawing ---------- */
+function slSection(small) {
+  const a = R.slope; if (!a.ok) return `<p class="sub">${esc((a.warnings || [])[0] || 'Enter the slope.')}</p>`;
+  const M = a.M, H = M.H, L = M.n * H, cases = a.cases.filter((c) => c.r);
+  const xs = [-Math.max(0.6 * H, 4), L + Math.max(H, 4), ...cases.flatMap((c) => [c.r.xa - 1, c.r.xb + 1])], ys = [Math.min(-M.depth, ...M.layers.map((x) => x.top), ...cases.map((c) => c.r.yc - c.r.R)) - 0.5, H + 1, ...cases.map((c) => Math.min(c.r.yc, H * 2.2))];
+  const y0 = Math.min(...ys), y1 = Math.max(...ys) + 0.5, W = small ? 560 : 640;
+  let x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const sc = Math.min((W - 74) / (x1 - x0), (460 - 56) / (y1 - y0)), Hh = Math.max(220, (y1 - y0) * sc + 56);
+  const xw = (W - 74) / sc; x0 -= (xw - (x1 - x0)) / 2; x1 = x0 + xw; // equal scales
+  const F = frame({ x: [x0, x1], y: [y0, y0 + (Hh - 56) / sc], xl: 'Distance (m)', yl: 'Level (m)', w: W, h: Hh, xd: 0, yd: 0 });
+  let s = F.open('Cross-section with the critical slip circles');
+  const gr = [[x0, H], [0, H], [L, 0], [x1, 0]];
+  const cols = ['var(--s3)', 'var(--s2)', 'var(--accent)', 'var(--s1)'];
+  M.layers.forEach((Ly, i) => { const top = i === 0 ? H : Ly.top, bot = i + 1 < M.layers.length ? M.layers[i + 1].top : F.m && y0;
+    const poly = []; for (let k = 0; k <= 60; k++) { const x = x0 + ((x1 - x0) * k) / 60; poly.push([x, Math.min(top, M.ground(x))]); }
+    const pts = poly.filter((p) => p[1] > bot).map((p) => [F.X(p[0]), F.Y(p[1])]);
+    if (pts.length) s += `<path d="${path([[F.X(x0), F.Y(bot)], ...poly.map((p) => [F.X(p[0]), F.Y(Math.max(bot, p[1]))]), [F.X(x1), F.Y(bot)]])}Z" fill="${cols[i % 4]}" fill-opacity="0.13" stroke="none"/><text x="${F.X(x0) + 6}" y="${Math.min(F.Y(bot) - 4, F.Y(Math.min(top, M.ground(x0))) + 13)}" style="font-size:10px">${esc(Ly.name || `Layer ${i + 1}`)}</text>`; });
+  s += `<path d="${path(gr.map(([x, y]) => [F.X(x), F.Y(y)]))}" fill="none" stroke="var(--ink)" stroke-width="1.75"/>`;
+  if (M.zw !== null) s += `<line x1="${F.X(x0)}" x2="${F.X(x1)}" y1="${F.Y(M.zw)}" y2="${F.Y(M.zw)}" stroke="var(--s1)" stroke-dasharray="6 3"/><text x="${F.X(x1) - 4}" y="${F.Y(M.zw) + 12}" text-anchor="end" style="font-size:10px;fill:var(--s1)">▽ water table</text>`;
+  if (M.q > 0) { const qa = Math.max(x0, -M.qFrom - Math.min(M.qW, 50)), qb = -M.qFrom; if (qb > qa) for (let k = 0; k <= 5; k++) { const x = F.X(qa + ((qb - qa) * k) / 5); s += `<line x1="${x}" x2="${x}" y1="${F.Y(H) - 16}" y2="${F.Y(H) - 2}" stroke="var(--crit)" marker-end=""/><path d="M${x - 3} ${F.Y(H) - 7}L${x} ${F.Y(H) - 2}L${x + 3} ${F.Y(H) - 7}" fill="none" stroke="var(--crit)"/>`; } s += `<text x="${F.X(qb) - 2}" y="${F.Y(H) - 19}" text-anchor="end" style="font-size:10px;fill:var(--crit)">q = ${M.q} kPa</text>`; }
+  cases.forEach((c, k) => { const r = c.r, arc = []; for (let j = 0; j <= 60; j++) { const x = r.xa + ((r.xb - r.xa) * j) / 60; arc.push([F.X(x), F.Y(r.yc - Math.sqrt(Math.max(0, r.R * r.R - (x - r.xc) ** 2)))]); }
+    const col = c.cs === 'short' ? 'var(--crit)' : 'var(--good)';
+    s += `<path d="${path(arc)}" fill="none" stroke="${col}" stroke-width="2.25"/><line x1="${F.X(r.xc)}" y1="${F.Y(r.yc)}" x2="${arc[0][0]}" y2="${arc[0][1]}" stroke="${col}" stroke-opacity="0.35" stroke-dasharray="2 3"/><line x1="${F.X(r.xc)}" y1="${F.Y(r.yc)}" x2="${arc[60][0]}" y2="${arc[60][1]}" stroke="${col}" stroke-opacity="0.35" stroke-dasharray="2 3"/>${dot(F.X(r.xc), F.Y(r.yc), col, `${slCase(c.cs)}: F = <b>${f(r.F, 2)}</b> (Bishop), centre (${f(r.xc, 1)}, ${f(r.yc, 1)}), R ${f(r.R, 1)} m`, 3.5)}<text x="${F.X(r.xc) + 6}" y="${F.Y(r.yc) - 6 + k * 12}" style="font-size:10px;fill:${col}">F = ${f(r.F, 2)}</text>`; });
+  return `<div class="legend">${cases.map((c) => `<span><i style="border-color:${c.cs === 'short' ? 'var(--crit)' : 'var(--good)'}"></i>${slCase(c.cs).split(' (')[0]}</span>`).join('')}${M.zw !== null ? '<span><i class="dash" style="border-color:var(--s1)"></i>Water table</span>' : ''}</div>${s}${F.close}`;
+}
+
+/* ---------- stability page ---------- */
+function slLayerTable() {
+  const P = 'slope.layers';
+  return `<div class="tbl-wrap"><table>${thr(['<Layer', 'Top level (m)', 'γ (kN/m³)', 'γsat (kN/m³)', 'Undrained (short term)', 'cu (kPa)', "c' (kPa)", "φ' (°)", ''])}<tbody>${S.slope.layers.map((L, j) => `<tr><td style="min-width:200px">${cell(`${P}.${j}.name`, 'tag wide')}</td><td>${cell(`${P}.${j}.top`)}</td><td>${cell(`${P}.${j}.gamma`)}</td><td>${cell(`${P}.${j}.gsat`)}</td>
+    <td style="text-align:center"><input type="checkbox" data-act="set" data-key="${P}.${j}.undrained" ${L.undrained === true || L.undrained === 'true' ? 'checked' : ''} aria-label="Undrained"></td><td>${cell(`${P}.${j}.cu`)}</td><td>${cell(`${P}.${j}.c`)}</td><td>${cell(`${P}.${j}.phi`)}</td><td><button class="rowx" data-act="sldellay" data-i="${j}" aria-label="Remove layer">×</button></td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">Levels are relative to the toe (0); the slope crest is at H. Each layer extends down to the top of the next. Tick "undrained" for clays: the short-term (end of construction) case then uses cu with φ = 0 (total stress); the long-term case uses c′ and φ′ with the pore pressures from the water table.</p>`;
+}
+function slVerdict() {
+  const a = R.slope; if (!a.ok) return '';
+  const P = S.slope;
+  return `${P.title || (a.kind === 'cut' ? 'The cutting' : 'The embankment')}, ${f(a.M.H, 1)} m high at 1:${f(a.M.n, 2).replace(/\.?0+$/, '')}: ${a.cases.map((c) => `${c.cs === 'short' ? 'short term' : 'long term'} F = ${f(c.r.F, 2)} (${a.ec7 ? 'Eurocode 7 DA1-C2, ' : ''}required ${f(c.req, 2)})`).join(', ')}. ${a.pass ? 'The slope is stable with the required margin.' : 'The slope does not have the required factor of safety: flatten it, add a berm, improve the drainage or the foundation, or build in stages.'}`;
+}
+function slResults() {
+  const a = R.slope; if (!a.ok) return notes(a.warnings || []);
+  const tiles = `<div class="results">${a.cases.map((c) => tile(c.cs === 'short' ? 'Short term F' : 'Long term F', f(c.r.F, 2), '', `Bishop; Fellenius ${f(c.r.Ff, 2)}; required ${f(c.req, 2)}`, true)).join('')}${a.batter ? tile('Typical batter', a.batter.note.length < 12 ? a.batter.note : `1:${a.batter.n}`, '', `RDG Table 6.9, ${a.kind}`) : ''}</div>`;
+  const tbl = `<div class="tbl-wrap"><table>${thr(['<Case', 'Bishop F', 'Fellenius F', 'Required', '', 'Centre x, y (m)', 'Radius (m)', 'Slip from – to (m)'])}<tbody>${a.cases.map((c) => `<tr><td style="text-align:left">${slCase(c.cs)}</td><td class="num"><b>${f(c.r.F, 3)}</b></td><td class="num">${f(c.r.Ff, 3)}</td><td class="num">${f(c.req, 2)}</td><td>${c.ok ? '<span class="pill PASS">PASS</span>' : '<span class="pill FAIL">FAIL</span>'}</td><td class="num">${f(c.r.xc, 1)}, ${f(c.r.yc, 1)}</td><td class="num">${f(c.r.R, 1)}</td><td class="num">${f(c.r.xa, 1)} – ${f(c.r.xb, 1)}</td></tr>`).join('')}</tbody></table></div>`;
+  const steep = S.slope.steep;
+  return `${tiles}<div class="verdict" style="margin:10px 0">${esc(slVerdict())}</div>${tbl}${a.batter && a.batter.bench && a.M.H > 5 ? notes([a.batter.benchNote]) : ''}${notes(a.warnings)}
+    ${steep ? `<p class="note info">${steep.n ? `The steepest batter that meets the required factors is 1:${steep.n} (tried 1:1 to 1:5 in steps of 0.25).` : 'No batter between 1:1 and 1:5 meets the required factors: improve the foundation, add berms or reinforce.'}</p>` : ''}`;
+}
+function renderSlStab() {
+  const P = 'slope', V = S.slope, bhs = S.bh.list.map((b, k) => [k, b.id]);
+  return `<div class="sheet"><h2>Slope</h2><p class="sub">Circular slip analysis by the method of slices (Bishop simplified, checked by Fellenius), with an automatic search for the critical circle. Typical batters and benches from the Ghana Road Design Guide (2023) Table 6.9 and cl. 6.7.1.</p>
+      <div class="fields">${field('Title', `${P}.title`, { wide: true })}${sel(`${P}.kind`, { fill: 'Embankment (fill)', cut: 'Cutting' }, V.kind, 'Slope type')}${V.kind === 'cut' ? sel(`${P}.mat`, GSL.MATERIALS, V.mat, 'Cut material') : ''}
+        ${field('Height H', `${P}.H`, { num: 1, unit: 'm' })}${field('Side slope 1 :', `${P}.n`, { num: 1, ph: '2 (V:H 1:2)' })}${V.kind === 'fill' ? field('Top width', `${P}.topWidth`, { num: 1, unit: 'm', ph: 'for settlement' }) : ''}${field('Search depth below toe', `${P}.depth`, { num: 1, unit: 'm', ph: `${V.H || 'H'}` })}</div>
+      <div class="fields">${sel(`${P}.criteria`, { fos: 'Global factor of safety', ec7: 'Eurocode 7, DA1 Combination 2 (factored strengths, F ≥ 1.0)' }, V.criteria, 'Criteria', true)}${V.criteria === 'ec7' ? '' : `${field('Required F, short term', `${P}.Fshort`, { num: 1, ph: '1.3' })}${field('Required F, long term', `${P}.Flong`, { num: 1, ph: '1.5' })}`}
+        ${field('Water table level', `${P}.zw`, { num: 1, unit: 'm', ph: 'blank = dry' })}${field('Surcharge on the crest', `${P}.q`, { num: 1, unit: 'kPa', ph: '10 (traffic)' })}${field('Set back from the edge', `${P}.qFrom`, { num: 1, unit: 'm' })}${field('Loaded width', `${P}.qWidth`, { num: 1, unit: 'm', ph: 'whole crest' })}${field('Earthquake kh', `${P}.kh`, { num: 1, ph: '0' })}</div></div>
+    <div class="sheet"><h2>Soil layers</h2>${slLayerTable()}<div class="btns"><button class="btn" data-act="sladdlay">Add layer</button>${bhs.length ? `${tselSl('slope.bh', Object.fromEntries(bhs), V.bh)}<button class="btn" data-act="slimport">Import strata from borehole</button>` : ''}</div></div>
+    <div class="sheet"><h2>Result</h2><div id="slRes">${slResults()}</div><div id="slSec" style="max-width:680px">${slSection()}</div><div class="btns"><button class="btn" data-act="slsteep">Find the steepest safe batter</button></div></div>`;
+}
+const tselSl = (key, opts, cur) => `<select data-act="set" data-key="${key}" aria-label="Borehole">${Object.entries(opts).map(([v, n]) => `<option value="${v}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
+
+/* ---------- soft ground page ---------- */
+function slCompTable() {
+  const P = 'slope.comp';
+  return `<div class="tbl-wrap"><table>${thr(['<Layer', 'Top (m)', 'Bottom (m)', 'γ (kN/m³)', 'γsat', 'mv (m²/MN)', 'Cc', 'Cr', 'e0', "σ'p (kPa)", 'cv (m²/yr)', 'Drainage', ''])}<tbody>${S.slope.comp.map((c, j) => `<tr><td style="min-width:180px">${cell(`${P}.${j}.name`, 'tag wide')}</td>${['top', 'bottom', 'gamma', 'gsat', 'mv', 'Cc', 'Cr', 'e0', 'sp', 'cv'].map((k) => `<td>${cell(`${P}.${j}.${k}`)}</td>`).join('')}
+    <td><select data-act="set" data-key="${P}.${j}.drain" aria-label="Drainage"><option value="two" ${c.drain !== 'one' ? 'selected' : ''}>Two-way</option><option value="one" ${c.drain === 'one' ? 'selected' : ''}>One-way</option></select></td><td><button class="rowx" data-act="sldelcomp" data-i="${j}" aria-label="Remove">×</button></td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">Depths below original ground. Settlement from Cc, Cr, e0 and σ′p (oedometer, Lab strength tab) where given, else from mv. Drainage two-way when there is a free-draining layer above and below.</p>`;
+}
+function slSetChart(small) {
+  const s = R.slSet; if (!s || !s.ok || !s.curve.length) return '';
+  const pts = s.curve.map(([t, v]) => [t, -v * 1000]);
+  return lineChart({ label: 'Settlement against time', x: [0, pts[pts.length - 1][0]], y: [-Math.ceil(s.total * 10) * 100, 0], xl: 'Time (years)', yl: 'Settlement (mm)', xd: 1, yd: 0, small: true,
+    series: [{ pts, color: 'var(--s1)', marks: false }],
+    extra: (F) => `<line x1="${F.X(s.t90)}" x2="${F.X(s.t90)}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--accent)" stroke-dasharray="4 3"/><text x="${F.X(s.t90) + 4}" y="${F.m.t + 12}" style="font-size:10px;fill:var(--accent)">90%: ${f(s.t90, 1)} years</text>` });
+}
+function slSoftOut() {
+  const P = S.slope;
+  if (P.kind !== 'fill') return '<p class="sub">Settlement and staged construction apply to embankments: set the slope type to Embankment.</p>';
+  const s = R.slSet, st = R.slStage, out = [];
+  if (s && s.ok) {
+    out.push(`<div class="results">${tile('Fill load', f(s.q, 0), 'kPa', `γ H at the centre`)}${tile('Settlement', f(s.total * 1000, 0), 'mm', 'primary consolidation', true)}${tile('Time to 90%', s.t90 ? f(s.t90, 1) : '—', 'years', 'slowest layer')}${tile('After 1 year', f(s.at(1) * 1000, 0), 'mm', '')}</div>`);
+    out.push(`<div class="tbl-wrap"><table>${thr(['<Layer', 'Depth (m)', "σ'v0 mid (kPa)", 'Δσ mid (kPa)', 'Settlement (mm)', 'Drainage path (m)', 'cv (m²/yr)', 't50 (years)', 't90 (years)'])}<tbody>${s.rows.map((r) => `<tr><td style="text-align:left">${esc(r.name || '')}</td><td class="num">${f(r.top, 1)}–${f(r.bottom, 1)}</td><td class="num">${f(r.s0Mid, 0)}</td><td class="num">${f(r.dsMid, 0)}</td><td class="num">${f(r.s * 1000, 0)}</td><td class="num">${f(r.Hdr, 2)}</td><td class="num">${r.cv ?? '—'}</td><td class="num">${r.t50 !== null ? f(r.t50, 2) : '—'}</td><td class="num">${r.t90 !== null ? f(r.t90, 2) : '—'}</td></tr>`).join('')}</tbody></table></div>
+      <p class="sub">Vertical stress under the centre line by Osterberg (1957) for an embankment ${f(P.topWidth, 1)} m wide at the top with 1:${P.n} sides (half-width b = ${f(s.b, 2)} m, side length a = ${f(s.a, 1)} m). Time by Terzaghi one-dimensional consolidation.</p>${slSetChart()}`);
+    if (s.t90 && s.t90 > 1) out.push(notes([`Consolidation takes ${f(s.t90, 1)} years to reach 90%: to shorten it, install prefabricated vertical drains, or surcharge (preload) the embankment and remove the surcharge once the target settlement is reached. Delay the pavement until the settlement rate is acceptable.`]));
+    out.push(notes(s.warnings));
+  } else out.push(notes((s && s.warnings) || ['Enter the compressible layers below the embankment.']));
+  if (st) out.push(`<h4>Fill height on the soft clay (undrained bearing)</h4><p>Safe height H = 5.14 cu / (γ F) = 5.14 × ${f(st.cu, 0)} / (${f(nn((S.slope.layers.find((L) => nn(L.top) > 0) || {}).gamma) ?? 20, 1)} × ${f(st.F, 2)}) = <b>${f(st.Hsafe, 2)} m</b> against the design height ${f(nn(P.H), 1)} m.</p>
+    ${st.stages.length > 1 || !st.ok ? `<div class="tbl-wrap"><table>${thr(['Stage', 'Fill to (m)', 'cu at start (kPa)', 'Then wait (years)'])}<tbody>${st.stages.map((x) => `<tr><td class="num">${x.k}</td><td class="num">${f(x.to, 2)}</td><td class="num">${f(x.cu, 0)}</td><td class="num">${x.stalled ? 'cannot rise' : x.wait !== null && x.wait !== undefined ? f(x.wait, 1) : '—'}</td></tr>`).join('')}</tbody></table></div>
+      <p class="sub">Staged construction: after each stage the clay consolidates to ${P.U || 90}% and gains strength Δcu = 0.22 × U × Δσ′ (cu/σ′v ≈ 0.22, normally consolidated clay). Confirm each stage with the slope analysis using the gained strength, and with piezometers and settlement plates on site.</p>` : '<p class="sub">The embankment can be built in one stage on this clay (check the slope stability as well).</p>'}`);
+  return out.join('');
+}
+function renderSlSoft() {
+  const P = 'slope', V = S.slope;
+  return `<div class="sheet"><h2>Compressible layers</h2><div class="fields">${field('Groundwater depth', `${P}.zwDepth`, { num: 1, unit: 'm below ground' })}${field('Degree of consolidation per stage', `${P}.U`, { num: 1, unit: '%', ph: '90' })}${field('Top width', `${P}.topWidth`, { num: 1, unit: 'm' })}</div>
+      ${slCompTable()}<div class="btns"><button class="btn" data-act="sladdcomp">Add layer</button>${S.bh.list.length ? `${tselSl('slope.bh', Object.fromEntries(S.bh.list.map((b, k) => [k, b.id])), V.bh)}<button class="btn" data-act="slimportc">Import clay layers from borehole</button>` : ''}</div></div>
+    <div class="sheet"><h2>Settlement and staged construction</h2><div id="slSoft">${slSoftOut()}</div></div>`;
+}
+
+function renderSlope() {
+  const sub = S.slope.sub || 'stab';
+  const nav = `<div class="chips" role="tablist" aria-label="Slopes">${SL_SUBS.map(([k, n]) => `<button class="chip" data-act="slsub" data-k="${k}" aria-pressed="${k === sub}">${n}</button>`).join('')}</div>`;
+  return `<section class="panel">${nav}${sub === 'soft' ? renderSlSoft() : renderSlStab()}</section>`;
+}
+function refreshSlope() {
+  const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+  if ((S.slope.sub || 'stab') === 'stab') { set('slRes', slResults()); set('slSec', slSection()); } else set('slSoft', slSoftOut());
+}
+function slImport(clayOnly) {
+  const k = Math.min(+S.slope.bh || 0, S.bh.list.length - 1), A = R.bhA[k], b = S.bh.list[k], V = S.slope;
+  if (!A || !A.strata.length) { toast('That borehole has no strata yet.'); return; }
+  const H = nn(V.H) ?? 0, base = V.kind === 'cut' ? H : 0, wl = nn(b.waterStanding) ?? nn(b.waterStruck);
+  if (clayOnly) {
+    const cl = A.strata.filter((L) => L.kind === 'cohesive');
+    if (!cl.length) { toast('No cohesive strata in that borehole.'); return; }
+    V.comp = cl.map((L) => slComp({ name: (L.desc || GF.SOILS[L.soil].label).replace(/\.$/, ''), top: String(L.top), bottom: String(L.bottom), gamma: L.design.gamma ? String(+L.design.gamma.toFixed(1)) : '', gsat: L.design.gsat ? String(+L.design.gsat.toFixed(1)) : '', mv: L.design.mv ? String(+L.design.mv.toFixed(3)) : '', cv: L.design.cv ? String(+L.design.cv.toFixed(2)) : '' }));
+    if (wl !== null) V.zwDepth = String(wl);
+    toast(`Imported ${cl.length} cohesive strata from ${b.id}: add Cc, e0 and σ′p from the oedometer where available.`); return;
+  }
+  const keep = V.kind === 'fill' ? V.layers.filter((L) => nn(L.top) !== null && nn(L.top) > 0) : [];
+  // topsoil is stripped before filling (GHA Section 5); below an embankment the strata start at the stripped level
+  const strip = V.kind === 'fill' ? A.strata.filter((L) => L.soil === 'topsoil').reduce((m, L) => Math.max(m, L.bottom), 0) : 0;
+  const use = A.strata.filter((L) => !(V.kind === 'fill' && L.soil === 'topsoil'));
+  V.layers = [...keep, ...use.map((L) => { const d = L.design, coh = L.kind === 'cohesive';
+    return slLayer({ name: (L.desc || GF.SOILS[L.soil].label).replace(/\.$/, ''), top: String(+(base - Math.max(0, L.top - strip)).toFixed(2)), gamma: d.gamma ? String(+d.gamma.toFixed(1)) : '', gsat: d.gsat ? String(+d.gsat.toFixed(1)) : '', undrained: coh && d.cu !== null, cu: d.cu !== null && d.cu !== undefined ? String(+d.cu.toFixed(0)) : '', c: d.c !== null && d.c !== undefined ? String(+d.c.toFixed(0)) : '0', phi: d.phi !== null && d.phi !== undefined ? String(+d.phi.toFixed(1)) : '' }); })];
+  if (wl !== null) V.zw = String(+(base - (wl - strip)).toFixed(2));
+  toast(`${strip ? `Topsoil (${strip} m) taken as stripped. ` : ''}Imported ${use.length} strata from ${b.id} with their design parameters${wl !== null ? ' and water level' : ''}. Check c′ and φ′ for the clays.`);
+}
+function slopeClick(a, btn, i) {
+  const V = S.slope;
+  switch (a) {
+    case 'slsub': V.sub = btn.dataset.k; return true;
+    case 'sladdlay': V.layers.push(slLayer()); return true;
+    case 'sldellay': V.layers.splice(i, 1); return true;
+    case 'sladdcomp': V.comp.push(slComp()); return true;
+    case 'sldelcomp': V.comp.splice(i, 1); return true;
+    case 'slimport': slImport(false); return true;
+    case 'slimportc': slImport(true); return true;
+    case 'slsteep': { const r = GSL.steepest(V); V.steep = { n: r ? r.n : null }; toast(r ? `Steepest safe batter 1:${r.n}.` : 'No batter from 1:1 to 1:5 meets the required factors.'); return true; }
+    default: return false;
+  }
+}
+
+/* ---------- report ---------- */
+function slopeMethods(meth) {
+  if (!R.slopeHas) return;
+  meth.add(`Slope stability: circular slips by the method of slices, Bishop simplified with Fellenius as a check, automatic search; ${R.slope.ec7 ? 'BS EN 1997-1 Design Approach 1 Combination 2' : 'global factors of safety'}; batters to the Ghana Road Design Guide (2023) Table 6.9${R.slSet && R.slSet.ok ? '; settlement by one-dimensional consolidation under the Osterberg (1957) embankment stress' : ''}`);
+}
+function slopeReport(add) {
+  if (!R.slopeHas) return;
+  add('Slopes and embankments', `<p>${esc(slVerdict())}</p>${slLayerTable().replace(/<input[^>]*type="checkbox"[^>]*checked[^>]*>/g, 'yes').replace(/<input[^>]*type="checkbox"[^>]*>/g, '').replace(/<input[^>]*value="([^"]*)"[^>]*>/g, '$1').replace(/<button[^>]*>[^<]*<\/button>/g, '')}${slResults()}${slSection(true)}${S.slope.kind === 'fill' && (R.slSet || R.slStage) ? `<h4>Embankment on soft ground</h4>${slSoftOut()}` : ''}`);
+}
+function slopeConclusions(con, recs) {
+  if (!R.slopeHas) return;
+  con.push(slVerdict());
+  const a = R.slope, s = R.slSet, st = R.slStage;
+  if (!a.pass) recs.push(`Redesign the ${a.kind === 'cut' ? 'cutting' : 'embankment'} slope: ${S.slope.steep && S.slope.steep.n ? `a batter of 1:${S.slope.steep.n} meets the required factors` : 'flatten the batter, add a toe berm or improve the foundation'}.`);
+  if (a.batter && a.M.H > 5) recs.push('Provide benches at least 2 m wide on the batter (Road Design Guide cl. 6.7.1), with the crest and bench drains needed to keep water off the face; establish vegetation on the slope quickly to control erosion.');
+  if (s && s.ok && s.total > 0.05) recs.push(`Allow for about ${f(s.total * 1000, 0)} mm of settlement under the embankment${s.t90 ? `, 90% complete in about ${f(s.t90, 1)} years` : ''}: monitor with settlement plates and place the pavement once the settlement rate is acceptable${s.t90 && s.t90 > 1 ? '; consider vertical drains or a surcharge to shorten the time' : ''}.`);
+  if (st && !st.ok) recs.push('The soft clay cannot carry the full embankment height even with staged construction: consider ground improvement, a lighter fill, or a structure.');
+  else if (st && st.stages.length > 1) recs.push(`Build the embankment in ${st.stages.length} stages (first stage to ${f(st.stages[0].to, 1)} m), with piezometers to control the rate of filling.`);
+}
+function slopeText(H, L) {
+  if (!R.slopeHas) return;
+  H('Slopes and embankments'); L.push(slVerdict());
+  if (R.slSet && R.slSet.ok) L.push(`Settlement ${f(R.slSet.total * 1000, 0)} mm${R.slSet.t90 ? `, t90 ${f(R.slSet.t90, 1)} years` : ''}.`);
+}
+
+
+const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
 function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
@@ -6971,6 +7386,8 @@ function refresh() {
     refreshRehab();
   } else if (t === 'gravel') {
     refreshGravel();
+  } else if (t === 'slope') {
+    refreshSlope();
   } else if (t === 'dcp') {
     const i = S.ui.dcpPoint, a = R.dcp[i];
     S.dcp.points[i].readings.forEach((r, k) => { const c = $('#dz' + k); if (c) { const d = a.rows.find((x) => String(x.blows) === String(+r.blows)); c.textContent = d ? f(d.pen, 0) : '—'; } });
@@ -7103,7 +7520,7 @@ document.addEventListener('click', (e) => {
       S = { project: { name: '', client: '', sampleId: '', location: '', depth: '', description: '', testedBy: '', checkedBy: '', date: '' },
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
         cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), sd: blankSd(), ui: { tab: 'project', specimen: 0 }, isExample: false,
-        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), mix: blankMix(), rehab: blankRehab(), gravel: blankGravel(), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
+        fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), mix: blankMix(), rehab: blankRehab(), gravel: blankGravel(), slope: blankSlope(), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
       S.register = []; S.report = blankReport();
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       toast('New project started. Your specifications were kept.'); break;
@@ -7135,7 +7552,7 @@ document.addEventListener('click', (e) => {
     case 'delicl': S.stab.list[S.ui.stabi].iclPts.splice(i, 1); break;
     case 'printcert': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
     case 'printreport': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
-    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i) && !mixClick(a, btn, i) && !rehabClick(a, btn, i) && !gravelClick(a, btn, i)) return;
+    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i) && !mixClick(a, btn, i) && !rehabClick(a, btn, i) && !gravelClick(a, btn, i) && !slopeClick(a, btn, i)) return;
   }
   render();
 });
