@@ -6,7 +6,7 @@ const CC_SUBS = [['mix', 'Mix design'], ['cubes', 'Cube tests and conformity']];
 function ccSpec(x) { return Object.assign({ age: '28', mass: '', load: '', l: '', w: '', h: '' }, x || {}); }
 function ccSample(x, n) { return Object.assign({ id: n ? `CC-${String(n).padStart(2, '0')}` : '', date: '', element: '', volume: '', slump: '', trial: false, specimens: ['7', '7', '28', '28', '28', '28'].map((age) => ccSpec({ age })) }, x || {}); }
 function blankConc() {
-  return { sub: 'mix', cls: 'C25/30', exposure: 'A', margin: 'gha', sd: '', k: '1.64', M: '', cement: 'opc', coarse: 'crushed', fine: 'uncrushed', size: '20', slump: '75', wc: '', W: '', rd: '2.65', rdc: '3.15', air: '1', fines: '',
+  return { sub: 'mix', cls: 'C25/30', exposure: 'A', margin: 'gha', sd: '', k: '1.64', M: '', cement: 'opc', coarse: 'crushed', fine: 'uncrushed', size: '20', slump: '75', wc: '', W: '', rd: '', rdc: '3.15', air: '1', fines: '', p600: '', densityBy: 'fig5', nResults: '',
     vol: '0.05', fineMc: '', fineAbs: '', coarseMc: '', coarseAbs: '', basis: 'cube', shape: 'cube', a: '150', element: '', target: '75', lotVol: '', samples: [ccSample({}, 1)] };
 }
 function normaliseConc(o) {
@@ -35,16 +35,26 @@ const ccDefSize = () => (S.conc.shape === 'cyl' ? `${S.conc.a || 150} mm × ${2 
 /* ---------- mix design page ---------- */
 function ccMixOut() {
   const d = R.ccMix; if (!d.ok) return notes(d.warnings);
-  const tiles = `<div class="results">${tile('Target mean', f(d.target, 0), 'N/mm²', `fck ${d.fck} + ${f(d.margin, 1)} (${esc(d.marginFrom)})`)}${tile('Free w/c', f(d.wc, 2), '', `max. ${d.wcMax} (exposure ${d.exp})`, true)}${tile('Free water', f(d.W, 0), 'kg/m³', `slump ${GC.SLUMP_BANDS['s' + (d.band + 1)].split(' (')[0]}`)}${tile('Cement', f(d.Cm, 0), 'kg/m³', `min. ${d.C.cmin}`, true)}${tile('Wet density', f(d.D, 0), 'kg/m³', 'absolute volume')}</div>`;
-  const rows = [['Cement', d.Cm], ['Free water', d.W], [`Fine aggregate (${f(d.p, 0)}%)`, d.fine], ...d.split.map((x) => [`Coarse aggregate ${x.d === 10 ? '5–10' : x.d === 20 ? '10–20' : '20–40'} mm`, x.mass])];
+  const tiles = `<div class="results">${tile('Target mean', f(d.target, 0), 'N/mm²', `fck ${d.fck} + ${f(d.margin, 1)} (${esc(d.marginFrom)})`)}${tile('Free w/c', f(d.wc, 2), '', `${esc(d.wcFrom)}; max. ${d.wcMax}`, true)}${tile('Free water', f(d.W, 0), 'kg/m³', `slump ${GC.SLUMP_BANDS['s' + (d.band + 1)].split(' (')[0]}`)}${tile('Cement', f(d.Cm, 0), 'kg/m³', `min. ${d.cmin}`, true)}${tile('Wet density', f(d.D, 0), 'kg/m³', esc(d.densityFrom))}</div>`;
+  const rows = [['Cement', d.Cm], ['Free water', d.W], [`Fine aggregate (${f(d.p, 0)}%, ${esc(d.pFrom)})`, d.fine], ...d.split.map((x) => [`Coarse aggregate ${x.d === 10 ? '5–10' : x.d === 20 ? '10–20' : '20–40'} mm`, x.mass])];
   const B = R.ccBatch;
   const tbl = `<div class="tbl-wrap"><table>${thr(['<Constituent', 'Per m³ (kg, SSD)', `Trial batch ${B ? f(B.V, 3) : ''} m³ (kg, as weighed)`])}<tbody>${rows.map(([n, m], k) => `<tr><td style="text-align:left">${n}</td><td class="num">${f(m, 0)}</td><td class="num">${B ? f(k === 0 ? B.cement : k === 1 ? B.water : k === 2 ? B.fine : B.coarse[k - 3].mass, 2) : '—'}</td></tr>`).join('')}
     <tr><td style="text-align:left"><b>Total</b></td><td class="num"><b>${f(d.D, 0)}</b></td><td class="num"><b>${B ? f(B.cement + B.water + B.fine + B.coarse.reduce((s, x) => s + x.mass, 0), 2) : '—'}</b></td></tr></tbody></table></div>`;
   const chk = `<div class="tbl-wrap"><table>${thr(['<Requirement (GHA Table 18.3)', 'Value', 'Limit', ''])}<tbody>
     <tr><td style="text-align:left">Free water/cement ratio</td><td class="num">${f(d.wc, 2)}</td><td class="num">≤ ${d.wcMax}</td><td>${d.wc <= d.wcMax + 1e-9 ? '<span class="pill PASS">PASS</span>' : '<span class="pill FAIL">FAIL</span>'}</td></tr>
-    <tr><td style="text-align:left">Cement content</td><td class="num">${f(d.Cm, 0)} kg/m³</td><td class="num">≥ ${d.C.cmin}</td><td>${d.Cm >= d.C.cmin - 1e-9 ? '<span class="pill PASS">PASS</span>' : '<span class="pill FAIL">FAIL</span>'}</td></tr>
+    <tr><td style="text-align:left">Cement content</td><td class="num">${f(d.Cm, 0)} kg/m³</td><td class="num">≥ ${d.cmin}</td><td>${d.Cm >= d.cmin - 1e-9 ? '<span class="pill PASS">PASS</span>' : '<span class="pill FAIL">FAIL</span>'}</td></tr>
     <tr><td style="text-align:left">Estimated 7-day strength</td><td class="num">${f(d.target * d.f7est, 0)} N/mm²</td><td class="num">${f(100 * d.f7est, 0)}% of 28-day (DoE Table 2)</td><td></td></tr></tbody></table></div>`;
-  return `${tiles}${tbl}<p class="sub">DoE method: free water from Table 3 (${d.fa === d.ca ? `${d.ca} aggregate` : `uncrushed fine, crushed coarse: 2/3 W(fine) + 1/3 W(coarse)`}), ${d.size} mm maximum size; cement = W / (w/c); aggregate = (1000 − W − C/${S.conc.rdc || 3.15} − ${f(d.air * 10, 0)} L air) × ${f(d.rdA, 2)} (relative density SSD); coarse split ${d.size === 40 ? '1 : 1.5 : 3' : d.size === 20 ? '1 : 2' : 'single size'}. Batch masses corrected for the aggregate moisture and absorption entered.</p>${chk}${notes(d.warnings)}`;
+  return `${tiles}${tbl}<p class="sub">DoE method: free water from Table 3 (${d.fa === d.ca ? `${d.ca} aggregate` : `uncrushed fine, crushed coarse: 2/3 W(fine) + 1/3 W(coarse)`}), ${d.size} mm maximum size; free w/c for the target mean ${d.target} N/mm² from Figure 4 through the Table 2 value ${d.f05} N/mm² at 0.5 (${d.cem === 'rhpc' ? 'class 52.5' : 'class 42.5'}, ${d.ca} coarse aggregate); cement = W / (w/c) to the nearest 5 kg; wet density ${d.densityFrom === 'absolute volume' ? `by absolute volume (1000 − W − C/${S.conc.rdc || 3.15} − ${f(d.air * 10, 0)} L air) × ${f(d.rdA, 2)}` : `from Figure 5 for relative density ${f(d.rdA, 2)} (SSD)`}; total aggregate = D − C − W (C4); fine aggregate ${f(d.p, 0)}% (${esc(d.pFrom)}); coarse split ${d.size === 40 ? '1 : 1.5 : 3' : d.size === 20 ? '1 : 2' : 'single size'}. Batch masses corrected for the aggregate moisture and absorption entered.</p>${chk}${notes(d.warnings)}`;
+}
+/* DoE Figure 4: the printed curves, the curve through the Table 2 point and the design point */
+function ccFig4(small) {
+  const d = R.ccMix; if (!d.ok) return '';
+  const xs = []; for (let w = 0.3; w <= 0.9001; w += 0.01) xs.push(+w.toFixed(2));
+  const printed = Object.keys(GC.F4_CURVES).map((n) => ({ pts: xs.map((w) => [w, GC.onCurve(+n, w)]).filter((p) => p[1] <= 90), color: 'var(--grid)', marks: false }));
+  const mine = xs.map((w) => [w, GC.strengthAt(w, d.f05)]).filter((p) => p[1] <= 90);
+  return lineChart({ label: 'DoE Figure 4: compressive strength against free-water/cement ratio', x: [0.3, 0.9], y: [0, 90], xl: 'Free-water/cement ratio', yl: 'Compressive strength (N/mm²)', xd: 1, yd: 0, small: true,
+    series: [...printed, { name: `Curve through ${d.f05} N/mm² at 0.5 (Table 2)`, pts: mine, color: 'var(--s1)', marks: false }, { name: 'Design', pts: [[d.wcEst, d.target]], color: 'var(--accent)', line: false, tips: [`Target mean ${d.target} N/mm² at w/c <b>${f(d.wcEst, 3)}</b>`] }],
+    extra: (F) => `<line x1="${F.X(d.wcEst)}" x2="${F.X(d.wcEst)}" y1="${F.Y(d.target)}" y2="${F.m.t + F.ph}" stroke="var(--accent)" stroke-dasharray="4 3"/><line x1="${F.m.l}" x2="${F.X(d.wcEst)}" y1="${F.Y(d.target)}" y2="${F.Y(d.target)}" stroke="var(--accent)" stroke-dasharray="4 3"/>` });
 }
 function ccTrialOut() {
   const t = R.ccTrial; if (!t) return '<p class="sub">Tick "trial mix" on the samples from the three trial batches (Cube tests page) to check them against cl. 18.5.3.</p>';
@@ -53,13 +63,14 @@ function ccTrialOut() {
 function renderCcMix() {
   const K = S.conc, P = 'conc';
   return `<div class="sheet"><h2>Concrete</h2><p class="sub">Designed concrete to the GHA Standard Specification (2007) Section 18 (BS EN 206), proportioned by the DoE method (BRE, Design of normal concrete mixes). The design is a starting point for the trial mixes of cl. 18.5.3.</p>
-      <div class="fields">${sel(`${P}.cls`, Object.fromEntries(Object.keys(GC.CLASSES).map((k) => [k, `${k} (cube ${GC.CLASSES[k].cube} N/mm²)`])), K.cls, 'Class (Table 18.3)')}${sel(`${P}.exposure`, { A: 'Moderate or intermediate (A)', B: 'Severe (B)' }, K.exposure, 'Exposure', true)}${sel(`${P}.margin`, { gha: 'GHA: fcm = fck + 12', ks: 'k × standard deviation', entered: 'Entered' }, K.margin, 'Margin')}
-        ${K.margin === 'ks' ? `${field('Standard deviation', `${P}.sd`, { num: 1, unit: 'N/mm²' })}${field('k', `${P}.k`, { num: 1, ph: '1.64' })}` : K.margin === 'entered' ? field('Margin', `${P}.M`, { num: 1, unit: 'N/mm²' }) : ''}</div></div>
+      <div class="fields">${sel(`${P}.cls`, Object.fromEntries(Object.keys(GC.CLASSES).map((k) => [k, `${k} (cube ${GC.CLASSES[k].cube} N/mm²)`])), K.cls, 'Class (Table 18.3)')}${sel(`${P}.exposure`, { A: 'Moderate or intermediate (A)', B: 'Severe (B)' }, K.exposure, 'Exposure', true)}${sel(`${P}.margin`, { gha: 'GHA: fcm = fck + 12', fig3: 'k × s, s from DoE Figure 3', ks: 'k × standard deviation (entered)', entered: 'Entered' }, K.margin, 'Margin')}
+        ${K.margin === 'ks' || K.margin === 'fig3' ? `${field('Standard deviation', `${P}.sd`, { num: 1, unit: 'N/mm²', ph: K.margin === 'fig3' ? 'blank: Figure 3 line A' : '' })}${K.margin === 'fig3' ? field('Number of results', `${P}.nResults`, { num: 1, ph: '20 or more uses s (≥ line B)' }) : ''}${field('k', `${P}.k`, { num: 1, ph: '1.64 (5% defectives)' })}` : K.margin === 'entered' ? field('Margin', `${P}.M`, { num: 1, unit: 'N/mm²' }) : ''}</div></div>
     <div class="sheet"><h2>Materials and workability</h2><div class="fields">${sel(`${P}.cement`, { opc: 'Portland cement CEM I 42.5 (OPC)', rhpc: 'Rapid-hardening (CEM I 52.5)' }, K.cement, 'Cement', true)}${sel(`${P}.coarse`, { crushed: 'Crushed', uncrushed: 'Uncrushed (gravel)' }, K.coarse, 'Coarse aggregate')}${sel(`${P}.fine`, { uncrushed: 'Uncrushed (natural sand)', crushed: 'Crushed' }, K.fine, 'Fine aggregate')}
-        ${sel(`${P}.size`, { 10: '10 mm', 20: '20 mm', 40: '40 mm' }, K.size, 'Maximum size')}${field('Target slump', `${P}.slump`, { num: 1, unit: 'mm', ph: '75 (cl. 18.5.5)' })}${field('Free w/c (design)', `${P}.wc`, { num: 1, ph: R.ccMix.ok ? `${f(R.ccMix.wcEst, 2)} estimated` : '' })}${field('Free water (override)', `${P}.W`, { num: 1, unit: 'kg/m³' })}
-        ${field('Aggregate relative density (SSD)', `${P}.rd`, { num: 1, ph: '2.65' })}${field('Cement relative density', `${P}.rdc`, { num: 1, ph: '3.15' })}${field('Air', `${P}.air`, { num: 1, unit: '%', ph: '1' })}${field('Fine aggregate proportion', `${P}.fines`, { num: 1, unit: '%', ph: 'DoE Figure 6' })}</div></div>
+        ${sel(`${P}.size`, { 10: '10 mm', 20: '20 mm', 40: '40 mm' }, K.size, 'Maximum size')}${field('Target slump', `${P}.slump`, { num: 1, unit: 'mm', ph: '75 (cl. 18.5.5)' })}${field('Free w/c (override)', `${P}.wc`, { num: 1, ph: R.ccMix.ok ? `${f(R.ccMix.wcEst, 2)} from Figure 4` : '' })}${field('Free water (override)', `${P}.W`, { num: 1, unit: 'kg/m³' })}
+        ${field('Aggregate relative density (SSD)', `${P}.rd`, { num: 1, ph: K.coarse === 'uncrushed' ? '2.6 (uncrushed)' : '2.7 (crushed)' })}${field('Sand passing 600 µm', `${P}.p600`, { num: 1, unit: '%', ph: 'for Figure 6' })}${field('Fine aggregate (override)', `${P}.fines`, { num: 1, unit: '%', ph: R.ccMix.ok ? `${R.ccMix.p} (${R.ccMix.pFrom.split(',')[0]})` : '' })}
+        ${sel(`${P}.densityBy`, { fig5: 'DoE Figure 5', absvol: 'Absolute volume' }, K.densityBy || 'fig5', 'Wet density')}${K.densityBy === 'absvol' ? `${field('Cement relative density', `${P}.rdc`, { num: 1, ph: '3.15' })}${field('Air', `${P}.air`, { num: 1, unit: '%', ph: '1' })}` : ''}</div></div>
     <div class="sheet"><h2>Mix proportions</h2><div class="fields">${field('Trial batch volume', `${P}.vol`, { num: 1, unit: 'm³' })}${field('Sand moisture', `${P}.fineMc`, { num: 1, unit: '%' })}${field('Sand absorption', `${P}.fineAbs`, { num: 1, unit: '%' })}${field('Coarse moisture', `${P}.coarseMc`, { num: 1, unit: '%' })}${field('Coarse absorption', `${P}.coarseAbs`, { num: 1, unit: '%' })}</div>
-      <div id="ccMix">${ccMixOut()}</div><div id="ccTrial">${ccTrialOut()}</div></div>
+      <div id="ccMix">${ccMixOut()}</div><div id="ccFig4" style="max-width:560px">${ccFig4()}</div><div id="ccTrial">${ccTrialOut()}</div></div>
     <div class="sheet"><h2>Non-structural concrete (Table 18.4)</h2><div class="tbl-wrap"><table>${thr(['<Class', 'Mix by volume', 'Cement (kg)', 'Aggregate (m³)', 'Max. water (L)', 'Max. w/c', '28-day strength (MPa)'])}<tbody>${Object.entries(GC.NS).map(([k, x]) => `<tr><td style="text-align:left">${k}</td><td class="num">${x.mix}</td><td class="num">${x.cement}</td><td class="num">${x.agg}</td><td class="num">${x.water}</td><td class="num">${x.wc}</td><td class="num">${x.f}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 
@@ -116,7 +127,7 @@ function renderConc() {
 }
 function refreshConc() {
   const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
-  if ((S.conc.sub || 'mix') === 'mix') { set('ccMix', ccMixOut()); set('ccTrial', ccTrialOut()); return; }
+  if ((S.conc.sub || 'mix') === 'mix') { set('ccMix', ccMixOut()); set('ccFig4', ccFig4()); set('ccTrial', ccTrialOut()); return; }
   const def = { shape: S.conc.shape, a: S.conc.a };
   S.conc.samples.forEach((s, j) => { s.specimens.forEach((x, k) => { const q = GC.specimen(x, def); set(`ccf${j}_${k}`, q.ok ? f(q.f, 1) : '—'); set(`ccd${j}_${k}`, q.density ? f(q.density, 0) : '—'); }); set('ccs' + j, ccSampleLine(R.ccSamples[j])); });
   set('ccConf', ccConfOut());
