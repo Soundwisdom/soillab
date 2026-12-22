@@ -5,6 +5,9 @@
                (eqs 13.3–13.5); weighted runoff coefficient (eq. 13.6, Tables 13.4–13.6); time of concentration by
                Kirpich, Tc = 0.0195 L^0.77 / S^0.385 minutes (eq. 13.15); rainfall intensity from the Appendix C station
                tables, I(Tc, Tr) = I(0.4 h, Tr) / (Tc + 0.6)^0.96 (Tc in hours).
+     Side drains: Manning at normal depth, flow built up along the drain from the Appendix C intensity at the inlet plus travel time;
+               side ditch frequency Table 13.2; unlined velocity limits Table 13.52; GSSRB 2007 Table 8.4 turn-outs, cl. 8.21 scour checks;
+               standard U-drain and rectangular storm drain sections 0.6 × 0.6 m to 3.0 × 2.0 m (the owner's current practice).
      Culverts: outlet control H = (1 + ke + 19.6 n² L / R^1.33) V²/2g, HW = H + ho − L So, ho = TW when TW > D, else the
                greater of TW and (dc + D)/2 (eqs 13.96–13.99), entrance losses Table 13.49; inlet control by the FHWA
                HDS-5 (2012) inlet control equations that underlie the nomographs the Guide uses (unsubmerged form 1 and
@@ -235,7 +238,103 @@
 
   /* headwater against discharge for one size (performance curve) */
 function curve(inp, Qmax) { const cells = Math.max(1, Math.round(num(inp.cells) ?? 1)), out = []; for (let k = 1; k <= 30; k++) { const Q = (Qmax * k) / 30, b = barrel({ ...inp, Q: Q / cells }); if (b) out.push({ Q, HW: b.HW, HWi: b.HWi, HWo: b.HWo }); } return out; }
-  const api = { curve, RETURN, STATIONS, intensity, CLASSES, FREQ, frequency, C_PRESETS, kirpich, flood, INLETS, circ, critical, normal, barrel, endTreatment, VLIMITS, minSize, culvert, PIPES, BOXES, sizeUp, example };
+  /* ---------- side drains ----------
+     Manning's equation at normal depth for trapezoidal, V and rectangular (U-drain) sections. The flow builds up along the drain:
+     Q = C I W L / 3.6e6 (W = width draining to it, m; L = length to the outlet, m) plus any inflow, with the intensity at the inlet time
+     plus the travel time along the drain, from the Appendix C table for the station. Side ditch return period from Table 13.2. */
+  const LININGS = {
+    ...Object.fromEntries(Object.entries(VLIMITS).map(([k, v]) => [k, { label: `Unlined: ${v[0].toLowerCase()} (Table 13.52)`, n: k === 'grass' ? 0.035 : 0.025, vmax: v[1], vmaxSilt: v[2] }])),
+    stone: { label: 'Plain stone pitching (GSSRB cl. 8.15.1)', n: 0.030, vmax: 2.5 },
+    grouted: { label: 'Grouted stone pitching (GSSRB cl. 8.15.2)', n: 0.025, vmax: 4.0 },
+    concrete: { label: 'Concrete lined or U-drain (GSSRB cl. 8.11)', n: 0.015, vmax: 6.0 },
+  };
+  const DRAIN_SHAPES = { rect: 'Rectangular (U-drain or storm drain)', trap: 'Trapezoidal', vee: 'V-shaped' };
+  /* standard rectangular sections, width × depth (m): U-drains from 0.6 m deep, rectangular storm drains up to 3.0 × 2.0 m */
+  const RECT_SIZES = [[0.6, 0.6], [0.6, 0.9], [0.9, 0.9], [0.9, 1.2], [1.2, 1.2], [1.5, 1.2], [1.5, 1.5], [1.8, 1.5], [2.0, 1.5], [2.0, 2.0], [2.5, 2.0], [3.0, 2.0]];
+  /* GSSRB Table 8.4: spacing of turn-outs by gradient (%) */
+  const turnoutSpacing = (pct) => (pct === null || pct === undefined ? null : pct <= 2 ? 200 : pct <= 4 ? 150 : 100);
+  const openSection = (b, z1, z2) => (y) => ({ A: b * y + 0.5 * (z1 + z2) * y * y, P: b + y * (Math.sqrt(1 + z1 * z1) + Math.sqrt(1 + z2 * z2)), T: b + (z1 + z2) * y });
+  const manning = (s, n, S) => (s.A > 0 && s.P > 0 && n > 0 && S > 0 ? (s.A * (s.A / s.P) ** (2 / 3) * Math.sqrt(S)) / n : 0);
+  function chNormal(sec, Q, n, S, ymax) {
+    if (!(Q > 0) || !(n > 0) || !(S > 0) || manning(sec(ymax), n, S) < Q) return null;
+    let lo = 0, hi = ymax; for (let k = 0; k < 80; k++) { const m = (lo + hi) / 2; if (manning(sec(m), n, S) < Q) lo = m; else hi = m; }
+    return (lo + hi) / 2;
+  }
+  function drainGeom(d) {
+    const shape = DRAIN_SHAPES[d.shape] ? d.shape : 'rect', b = shape === 'vee' ? 0 : num(d.b) ?? 0;
+    const z1 = shape === 'rect' ? 0 : num(d.z1) ?? 0, z2 = shape === 'rect' ? 0 : num(d.z2) ?? 0;
+    return { shape, b, z1, z2, sec: openSection(b, z1, z2) };
+  }
+  /* flow collected along length L; rain(tMin) gives the intensity in mm/h */
+  function drainFlow(d, L, rain, n, S, sec, ymax) {
+    const C = num(d.C), W = num(d.width), t0 = num(d.inletTime) ?? 10, Qx = num(d.Qin) ?? 0, Iin = num(d.I);
+    let t = t0, I = null, Q = Qx, y = null, V = null;
+    for (let k = 0; k < 40; k++) {
+      I = Iin ?? (rain ? rain(t) : null);
+      Q = (C !== null && W !== null && I !== null ? (C * I * W * L) / 3.6e6 : 0) + Qx;
+      y = chNormal(sec, Q, n, S, ymax); if (y === null) break;
+      V = Q / sec(y).A;
+      const t2 = t0 + L / V / 60; if (Math.abs(t2 - t) < 1e-7) break; t = t2;
+    }
+    return { Q, I, t, y, V };
+  }
+  /* sideDrain(d, ctx): ctx = { station, cls } from the drainage tab */
+  function sideDrain(d, ctx) {
+    d = d || {}; ctx = ctx || {}; const w = [];
+    const fr = frequency('ditches', ctx.cls), Tr = num(d.Tr) ?? (fr ? fr.design : 10);
+    const rain = ctx.station && STATIONS[ctx.station] ? (t) => intensity(ctx.station, Tr, Math.max(5, t) / 60) : null;
+    const lin = LININGS[d.lining] || LININGS.concrete, silt = d.silt === true || d.silt === 'true';
+    const n = num(d.n) ?? lin.n, vmax = num(d.vmax) ?? (silt && lin.vmaxSilt ? lin.vmaxSilt : lin.vmax), vmin = num(d.vmin) ?? 0.6;
+    const D = num(d.depth), fb = num(d.freeboard) ?? 0.15, L = num(d.length), slopePct = num(d.slope), S = slopePct === null ? null : slopePct / 100;
+    const minDepth = num(d.minDepth) ?? 0.6;
+    const { shape, b, z1, z2, sec } = drainGeom(d);
+    const out = { ok: false, Tr, TrFrom: num(d.Tr) !== null ? 'entered' : 'Table 13.2', n, vmax, vmin, D, fb, L, S, slopePct, shape, b, z1, z2, lining: lin, minDepth, warnings: w };
+    if (!(S > 0)) { w.push('Enter the drain gradient.'); return out; }
+    if (!(D > 0)) { w.push('Enter the drain depth.'); return out; }
+    if (shape !== 'vee' && !(b > 0)) { w.push('Enter the bottom width.'); return out; }
+    if (shape !== 'rect' && !(z1 > 0 || z2 > 0)) { w.push('Enter the side slopes.'); return out; }
+    const Qd = num(d.Q);
+    if (Qd === null && !(L > 0)) { w.push('Enter the drain length to the outlet, or the design flow.'); return out; }
+    if (Qd === null && !rain && num(d.I) === null) { w.push('Choose the rainfall station above, or enter the intensity.'); return out; }
+    const flowFor = (sec2, h) => { if (Qd !== null) { const y = chNormal(sec2, Qd, n, S, h * 4); return { Q: Qd, I: null, t: null, y, V: y === null ? null : Qd / sec2(y).A }; } return drainFlow(d, L, rain, n, S, sec2, h * 4); };
+    const fl = flowFor(sec, D);
+    Object.assign(out, fl, { ok: true });
+    out.capacity = manning(sec(Math.max(D - fb, 1e-4)), n, S);
+    if (fl.y !== null && fl.Q > 0) {
+      const s = sec(fl.y); out.top = s.T; out.Fr = fl.V / Math.sqrt(G * s.A / s.T);
+      out.depthReq = fl.y + fb; out.depthOk = out.depthReq <= D + 1e-9; out.vOk = fl.V <= vmax + 1e-9; out.vMinOk = fl.V >= vmin - 1e-9;
+      if (!out.depthOk) w.push(`Flow depth ${fl.y.toFixed(3)} m plus ${fb} m freeboard exceeds the ${D} m depth: enlarge the drain or discharge it sooner.`);
+      if (!out.vOk) w.push(`Velocity ${fl.V.toFixed(2)} m/s exceeds ${vmax} m/s for ${lin.label}: line the drain or place scour checks (GSSRB cl. 8.21).`);
+      if (!out.vMinOk) w.push(`Velocity ${fl.V.toFixed(2)} m/s is below ${vmin} m/s: silt will settle. Steepen the drain where possible.`);
+      if (out.Fr > 0.8 && out.Fr < 1.2) w.push(`Froude number ${out.Fr.toFixed(2)} is close to 1: the water surface will be unstable, so allow extra freeboard.`);
+    } else if (fl.Q > 0) { out.depthOk = false; w.push('The drain cannot carry this flow.'); }
+    out.pass = !!(out.depthOk && out.vOk);
+    /* steepest gradient keeping the velocity within vmax; scour check spacing = check height / (S − S stable) */
+    if (fl.Q > 0 && fl.V > vmax) {
+      const vAt = (s2) => { const y = chNormal(sec, fl.Q, n, s2, D * 4); return y === null ? Infinity : fl.Q / sec(y).A; };
+      let lo = 1e-6, hi = S; for (let k = 0; k < 60; k++) { const m = (lo + hi) / 2; if (vAt(m) > vmax) hi = m; else lo = m; }
+      out.sStable = lo; out.checkHeight = num(d.checkHeight) ?? 0.2; out.checkSpacing = out.checkHeight / (S - lo);
+    }
+    /* longest drain the section carries inside the freeboard */
+    if (Qd === null && num(d.C) !== null && num(d.width) !== null) {
+      const qAt = (len) => drainFlow(d, len, rain, n, S, sec, D * 4).Q;
+      if (qAt(5000) <= out.capacity) out.maxLength = 5000; else if (qAt(1) > out.capacity) out.maxLength = 0;
+      else { let lo = 1, hi = 5000; for (let k = 0; k < 50; k++) { const m = (lo + hi) / 2; if (qAt(m) > out.capacity) hi = m; else lo = m; } out.maxLength = lo; }
+      if (L && out.maxLength < L) w.push(`The drain fills at about ${Math.floor(out.maxLength)} m: discharge it by then through a turn-out or a culvert.`);
+    }
+    out.turnout = turnoutSpacing(slopePct);
+    if (S < 0.005) w.push('Gradient flatter than 0.5%: silting is likely. GSSRB cl. 8.20 sets 1 in 100 as the minimum for intercepting ditches.');
+    if (shape !== 'rect' && Math.min(z1 || Infinity, z2 || Infinity) < 2) w.push('A side slope is steeper than 1:2: GSSRB cl. 3.3.8 needs the Engineer\'s ruling.');
+    if (shape === 'rect') {
+      if (D < minDepth - 1e-9) w.push(`Depth ${D} m is below the ${minDepth} m minimum usually adopted for U-drains.`);
+      out.sizes = RECT_SIZES.filter(([, h]) => h >= minDepth - 1e-9).map(([bw, h]) => { const s2 = openSection(bw, 0, 0), r = flowFor(s2, h);
+        return { b: bw, depth: h, Q: r.Q, y: r.y, V: r.V, ok: r.y !== null && r.y + fb <= h + 1e-9 && r.V <= vmax + 1e-9 }; });
+      out.best = out.sizes.find((x) => x.ok) || null;
+    }
+    return out;
+  }
+
+  const api = { curve, RETURN, STATIONS, intensity, CLASSES, FREQ, frequency, C_PRESETS, kirpich, flood, INLETS, circ, critical, normal, barrel, endTreatment, VLIMITS, minSize, culvert, PIPES, BOXES, sizeUp, example, LININGS, DRAIN_SHAPES, RECT_SIZES, turnoutSpacing, openSection, manning, chNormal, drainFlow, sideDrain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GeoDrain = api;
 })(typeof window !== 'undefined' ? window : globalThis);
