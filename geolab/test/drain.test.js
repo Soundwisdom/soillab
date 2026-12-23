@@ -54,4 +54,10 @@ assert.deepStrictEqual([1, 2.5, 4, 5, 7].map(D.endTreatment).map((t) => t.split(
   assert.ok(u.sizes.slice(0, u.sizes.indexOf(u.best)).every((x) => !x.ok), 'no smaller section passes');
 }
 
+// Appendix C station positions and the nearest station
+{ assert.strictEqual(Object.keys(D.STATION_LL).length, Object.keys(D.STATIONS).length, 'a position for every station');
+  for (const [k, [la, lo]] of Object.entries(D.STATION_LL)) assert.ok(la > 4.5 && la < 11.3 && lo > -3.4 && lo < 1.3, `${k} inside Ghana`);
+  near(D.STATION_LL.Abetifi[0], 6 + 40 / 60 + 16.57 / 3600, 1e-4, 'Abetifi latitude (C-1)'); near(D.STATION_LL.Abetifi[1], -(44 / 60 + 46.15 / 3600), 1e-4, 'Abetifi longitude, west');
+  const n = D.nearestStations(6.6990, -1.6007, 3); assert.strictEqual(n[0].name, 'Kumasi'); assert.ok(n[0].km < 10 && n[1].km >= n[0].km);
+  assert.strictEqual(D.nearestStations(5.60, -0.19, 1)[0].name, 'Accra'); assert.deepStrictEqual(D.nearestStations('', '', 1), []); }
 console.log('DRAIN TESTS PASSED');

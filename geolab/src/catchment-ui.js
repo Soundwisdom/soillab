@@ -12,7 +12,7 @@ const CT_BASE = {
   none: { label: 'No background', max: 18, credit: '' },
 };
 function ctSite(n, x) {
-  return Object.assign({ id: `C-${String(n).padStart(2, '0')}`, name: '', lat: '', lon: '', type: 'farm', C: '', kind: 'minor', Tr: '', length: '', So: '', AHW: '', res: null, view: '1' }, x || {});
+  return Object.assign({ id: `C-${String(n).padStart(2, '0')}`, name: '', lat: '', lon: '', station: '', type: 'farm', C: '', kind: 'minor', Tr: '', length: '', So: '', AHW: '', res: null, view: '1' }, x || {});
 }
 function normaliseCatch(d, isExample) {
   if (!Array.isArray(d.sites)) d.sites = isExample ? [ctSite(1, { name: 'km 2+350, stream crossing', lat: '6.6990', lon: '-1.6007', type: 'residential', kind: 'major' }), ctSite(2, { name: 'km 3+900, side valley', lat: '6.6956', lon: '-1.6204' })] : [];
@@ -21,8 +21,24 @@ function normaliseCatch(d, isExample) {
 }
 function computeCatch() {
   const D = S.drain, ctx = { station: D.station, cls: D.cls, culvert: D.culvert };
-  R.ct = D.sites.map((s) => (s.res && s.res.ok ? GCA.design(s, s.res, ctx, GD) : null));
+  R.ctSt = D.sites.map(ctStation);
+  R.ct = D.sites.map((s, k) => (s.res && s.res.ok ? GCA.design({ ...s, station: R.ctSt[k].name }, s.res, ctx, GD) : null));
   R.ctHas = D.sites.some((s) => s.res && s.res.ok);
+}
+
+/* the rainfall station for a site: the one chosen, or the nearest Appendix C station to its outlet (or its entered position) */
+function ctStation(s) {
+  const at = s.res && s.res.ok ? s.res.outlet : [GCA.parseCoord(s.lat, true), GCA.parseCoord(s.lon, false)];
+  const near = at[0] !== null && at[1] !== null ? GD.nearestStations(at[0], at[1], 3) : [];
+  if (s.station && GD.STATIONS[s.station]) { const d = near.find((x) => x.name === s.station); const ll = GD.STATION_LL[s.station];
+    const km = d ? d.km : ll && at[0] !== null ? GD.nearestStations(at[0], at[1], 71).find((x) => x.name === s.station).km : null; return { name: s.station, auto: false, km, near }; }
+  if (near.length) return { name: near[0].name, auto: true, km: near[0].km, town: near[0].town, near };
+  return { name: S.drain.station, auto: false, km: null, near, project: true };
+}
+function ctStationText(st) {
+  if (!st) return ''; if (st.project) return `${st.name} (the station chosen above; enter the coordinates to use the nearest)`;
+  const others = st.near.filter((x) => x.name !== st.name).slice(0, 2).map((x) => `${x.name} ${f(x.km, 1)} km`).join(', ');
+  return `${st.name}${st.km != null ? `, ${f(st.km, 1)} km away` : ''} (${st.auto ? 'nearest' : 'chosen'}${st.town ? '; position of the town, not given in the Guide' : ''})${others ? `; next: ${others}` : ''}`;
 }
 
 /* ---------- tiles ---------- */
@@ -129,7 +145,7 @@ async function ctDrawMap(items, opts) {
     const { site, res, d } = items[0], fl = d && d.flood && d.flood.ok ? d.flood : null, sz = d && d.sized;
     const rows = [[`${site.id}${site.name ? ` — ${site.name}` : ''}`, true], [`Outlet ${f(res.outlet[0], 5)}°, ${f(res.outlet[1], 5)}°  (ground ${f(res.zOut, 0)} m)`],
       [`Catchment area ${f(res.areaKm2, res.areaKm2 < 1 ? 3 : 2)} km² (${f(res.areaKm2 * 100, 1)} ha)`, true], [`Longest flow path ${ctFmtLen(res.L)}, fall ${f(res.H, 0)} m, slope ${f(res.S * 100, 2)}%`]];
-    if (fl) rows.push([`Tc ${f(fl.tcMin, 0)} min, ${fl.Tr}-year intensity ${f(fl.I, 0)} mm/h, C ${f(fl.Cw, 2)}`], [`Design flood Q${fl.Tr} = ${f(fl.Q, 2)} m³/s`, true]);
+    if (fl) rows.push([`Tc ${f(fl.tcMin, 0)} min, ${fl.Tr}-year intensity ${f(fl.I, 0)} mm/h (${d.station}), C ${f(fl.Cw, 2)}`], [`Design flood Q${fl.Tr} = ${f(fl.Q, 2)} m³/s`, true]);
     if (sz) rows.push([`Culvert: ${sz.cells} × ${sz.B ? `${f(sz.B, 1)} × ${f(sz.D, 1)} m box` : `${f(sz.D * 1000, 0)} mm pipe`}${sz.cells > 1 ? 's' : ''}, HW/D ${f(sz.r.b.hwD, 2)}`, true]);
     else if (fl) rows.push(['No standard culvert up to six barrels: consider a bridge', true]);
     g.font = `${13 * k}px system-ui, sans-serif`; const bwid = Math.max(...rows.map(([t, b]) => { g.font = `${b ? '700 ' : ''}${13 * k}px system-ui, sans-serif`; return g.measureText(t).width; })) + 22 * k, bh2 = rows.length * 19 * k + 14 * k;
@@ -155,7 +171,7 @@ async function ctDrawMap(items, opts) {
   return { url, note, w: W, h: H };
 }
 const ctW = () => Math.min(900, Math.max(320, Math.round(((document.getElementById('main') || document.body).clientWidth - 48) / 20) * 20));
-const ctKey = (items, o) => JSON.stringify([o.basemap, o.view, o.w || 900, o.h || 600, items.map(({ site, res, d }) => [site.id, site.name, res.outlet, res.areaKm2, d && d.flood && d.flood.ok ? +d.flood.Q.toFixed(3) : 0, d && d.sized ? [d.sized.cells, d.sized.D, d.sized.B] : 0])]);
+const ctKey = (items, o) => JSON.stringify([o.basemap, o.view, o.w || 900, o.h || 600, items.map(({ site, res, d }) => [site.id, site.name, res.outlet, res.areaKm2, d && d.flood && d.flood.ok ? +d.flood.Q.toFixed(3) : 0, d && d.station, d && d.sized ? [d.sized.cells, d.sized.D, d.sized.B] : 0])]);
 function ctFig(m, alt) { return `<figure class="ctmap" style="margin:8px 0"><img src="${m.url}" width="${m.w}" height="${m.h}" alt="${esc(alt)}" style="width:100%;max-width:${m.w}px;height:auto;display:block;border:1px solid var(--line)">${m.note ? `<figcaption class="sub">${esc(m.note)}</figcaption>` : ''}</figure>`; }
 function ctMapImg(items, o, alt) {
   const key = ctKey(items, o), m = CT_MAPS.get(key);
@@ -178,12 +194,12 @@ async function ctFillMaps() {
 /* ---------- sheet ---------- */
 function ctSchedule(forReport) {
   const rows = S.drain.sites.map((s, k) => ({ s, r: s.res, d: R.ct[k] })).filter(({ r }) => r && r.ok); if (!rows.length) return '';
-  return `<div class="tbl-wrap"><table>${thr(['<Site', '<Location', 'Latitude, longitude', 'Area (km²)', 'Flow path (m)', 'Slope (%)', 'Tc (min)', 'Tr (years)', 'I (mm/h)', 'Q (m³/s)', '<Proposed culvert', 'HW/D', 'Outlet V (m/s)'])}<tbody>
+  return `<div class="tbl-wrap"><table>${thr(['<Site', '<Location', 'Latitude, longitude', '<Rainfall station', 'Area (km²)', 'Flow path (m)', 'Slope (%)', 'Tc (min)', 'Tr (years)', 'I (mm/h)', 'Q (m³/s)', '<Proposed culvert', 'HW/D', 'Outlet V (m/s)'])}<tbody>
     ${rows.map(({ s, r, d }) => { const fl = d && d.flood && d.flood.ok ? d.flood : null, z = d && d.sized;
-      return `<tr><td style="text-align:left">${esc(s.id)}</td><td style="text-align:left;white-space:normal;min-width:120px">${esc(s.name)}</td><td class="num">${f(r.outlet[0], 5)}, ${f(r.outlet[1], 5)}</td><td class="num">${f(r.areaKm2, 3)}</td><td class="num">${f(r.L, 0)}</td><td class="num">${f(r.S * 100, 2)}</td>
+      return `<tr><td style="text-align:left">${esc(s.id)}</td><td style="text-align:left;white-space:normal;min-width:120px">${esc(s.name)}</td><td class="num">${f(r.outlet[0], 5)}, ${f(r.outlet[1], 5)}</td><td style="text-align:left">${esc(R.ctSt[S.drain.sites.indexOf(s)].name)}${R.ctSt[S.drain.sites.indexOf(s)].km != null ? ` (${f(R.ctSt[S.drain.sites.indexOf(s)].km, 0)} km)` : ''}</td><td class="num">${f(r.areaKm2, 3)}</td><td class="num">${f(r.L, 0)}</td><td class="num">${f(r.S * 100, 2)}</td>
         <td class="num">${fl ? f(fl.tcMin, 0) : '—'}</td><td class="num">${fl ? fl.Tr : '—'}</td><td class="num">${fl ? f(fl.I, 0) : '—'}</td><td class="num"><b>${fl ? f(fl.Q, 2) : '—'}</b></td>
         <td style="text-align:left;white-space:normal">${z ? `${z.cells} × ${z.B ? `${f(z.B, 1)} × ${f(z.D, 1)} m box` : `${f(z.D * 1000, 0)} mm pipe`}${z.cells > 1 ? 's' : ''}` : fl ? 'bridge or larger box' : '—'}</td><td class="num">${z ? f(z.r.b.hwD, 2) : '—'}</td><td class="num">${z ? f(z.r.b.Vo, 2) : '—'}</td></tr>`; }).join('')}</tbody></table></div>
-    ${forReport ? '' : '<p class="sub">Each flood uses the rainfall station, road class and Table 13.2 return period above, the land use chosen for the site, Kirpich with the traced flow path, and the culvert type, length and slope of the Culvert sheet unless entered for the site.</p>'}`;
+    ${forReport ? '' : '<p class="sub">Each flood uses the nearest Appendix C rainfall station to the site (or the one chosen for it), the road class and Table 13.2 return period above, the land use chosen for the site, Kirpich with the traced flow path, and the culvert type, length and slope of the Culvert sheet unless entered for the site.</p>'}`;
 }
 function ctOut() {
   const D = S.drain, L = D.sites; if (!L.length) return '<p class="sub">Add culvert sites, or paste a list of coordinates.</p>';
@@ -195,9 +211,10 @@ function ctOut() {
     const fl = d && d.flood && d.flood.ok ? d.flood : null, z = d && d.sized;
     body = `${(() => { const w = ctW(); return ctMapImg([{ site: s, res: r, d }], { basemap: D.siteOpts.basemap, view: s.view, w, h: w < 600 ? Math.round(w * 1.2) : Math.round((w * 2) / 3) }, `Catchment of ${s.id}`); })()}
       <div class="results">${tile('Catchment area', f(r.areaKm2, r.areaKm2 < 1 ? 3 : 2), 'km²', `${f(r.areaKm2 * 100, 1)} ha; ${r.cells} cells of ${f(r.cell, 0)} m`, true)}${tile('Longest flow path', f(r.L, 0), 'm', `fall ${f(r.H, 1)} m`)}${tile('Slope H/L', f(r.S * 100, 2), '%', `10–85 slope ${f(r.S1085 * 100, 2)}%`)}
+        ${(() => { const st = R.ctSt[i]; return tile('Rainfall station', esc(st.name), '', esc(st.km != null ? `${f(st.km, 1)} km, ${st.auto ? 'nearest' : 'chosen'}` : 'from the sheet below')); })()}
         ${fl ? `${tile('Time of concentration', f(fl.tcMin, 0), 'min', 'Kirpich (eq. 13.15)')}${tile('Design flood', f(fl.Q, 2), 'm³/s', `${fl.Tr}-year, ${f(fl.I, 0)} mm/h, C ${f(fl.Cw, 2)}`, true)}` : ''}
         ${z ? tile('Proposed culvert', `${z.cells} × ${z.B ? `${f(z.B, 1)}×${f(z.D, 1)}` : f(z.D * 1000, 0)}`, z.B ? 'm box' : 'mm pipe', `HW/D ${f(z.r.b.hwD, 2)}, V ${f(z.r.b.Vo, 2)} m/s`, true) : fl ? tile('Proposed culvert', 'none', '', 'no standard size up to six barrels: bridge') : ''}</div>
-      ${notes(r.warnings)}<div class="btns"><button class="btn" data-act="ctuse">Use this catchment in the flood estimate below</button><button class="btn" data-act="ctzoom" data-i="-1">Zoom in</button><button class="btn" data-act="ctzoom" data-i="1">Zoom out</button><button class="btn" data-act="ctpng">Download map (PNG)</button></div>
+      <p class="sub">Rainfall: ${esc(ctStationText(R.ctSt[i]))}.</p>${notes([...r.warnings, ...(R.ctSt[i].km > 40 ? [`The nearest Appendix C station is ${f(R.ctSt[i].km, 0)} km away: rainfall can differ a lot over that distance, so check with the Ghana Meteorological Agency for a closer record, or compare the stations around the site.`] : [])])}<div class="btns"><button class="btn" data-act="ctuse">Use this catchment in the flood estimate below</button><button class="btn" data-act="ctzoom" data-i="-1">Zoom in</button><button class="btn" data-act="ctzoom" data-i="1">Zoom out</button><button class="btn" data-act="ctpng">Download map (PNG)</button></div>
       <p class="sub">Traced ${esc(r.when || '')} from SRTM elevation data (about 30 m) at zoom ${r.z}. Check the boundary against a survey or a 1:50 000 map, especially in flat ground, built-up areas and where roads, embankments or drains divert water.</p>`;
   }
   return body;
@@ -210,7 +227,7 @@ function ctSheet() {
   return `<div class="sheet"><h2>Culvert sites and catchments</h2><p class="sub">Enter the coordinates of each culvert or bridge site. GeoLab traces the catchment that drains to it from the SRTM elevation model, measures the area, flow path and slope, works out the design flood and proposes a culvert, and draws the catchment on a satellite image, a street map or shaded relief. Tracing and maps need an internet connection; the results are saved with the project.</p>
     ${chips}
     ${s ? `<div class="fields">${field('Site no.', `${P}.id`)}${field('Name or chainage', `${P}.name`, { wide: true })}${field('Latitude', `${P}.lat`, { ph: '6.6885 or 6°41\'19"N' })}${field('Longitude', `${P}.lon`, { ph: '-1.6244 or 1°37\'28"W' })}
-      ${sel(`${P}.type`, types, s.type, 'Land use (runoff coefficient)', true)}${field('C (override)', `${P}.C`, { num: 1 })}${sel(`${P}.kind`, Object.fromEntries(Object.entries(GD.FREQ).map(([k, v]) => [k, v[0]])), s.kind, 'Structure type', true)}${field('Return period', `${P}.Tr`, { num: 1, unit: 'years', ph: 'Table 13.2' })}
+      ${(() => { const st = R.ctSt[i]; return sel(`${P}.station`, { '': st && st.near.length ? `Nearest: ${st.near[0].name} (${f(st.near[0].km, 1)} km)` : 'Nearest station (enter the coordinates)', ...Object.fromEntries(Object.keys(GD.STATIONS).map((k) => [k, k])) }, s.station, 'Rainfall station (Appendix C)', true); })()}${sel(`${P}.type`, types, s.type, 'Land use (runoff coefficient)', true)}${field('C (override)', `${P}.C`, { num: 1 })}${sel(`${P}.kind`, Object.fromEntries(Object.entries(GD.FREQ).map(([k, v]) => [k, v[0]])), s.kind, 'Structure type', true)}${field('Return period', `${P}.Tr`, { num: 1, unit: 'years', ph: 'Table 13.2' })}
       ${field('Culvert length', `${P}.length`, { num: 1, unit: 'm', ph: D.culvert.L || '12' })}${field('Culvert slope', `${P}.So`, { num: 1, unit: '%', ph: D.culvert.So || '1.0' })}${field('Allowable headwater', `${P}.AHW`, { num: 1, unit: 'm' })}</div>
       <div class="btns"><button class="btn primary" data-act="ctrun">Trace catchment</button><button class="btn" data-act="ctall">Trace all sites</button><button class="btn" data-act="ctgps">Use my location</button></div>` : ''}
     <p class="note info" id="ctStatus" style="display:none"></p>
@@ -236,8 +253,8 @@ function catchClick(a, btn, i) {
       navigator.geolocation.getCurrentPosition((p) => { const s = L[cur()]; s.lat = p.coords.latitude.toFixed(6); s.lon = p.coords.longitude.toFixed(6); s.res = null; save(); render(); toast(`Location set (±${Math.round(p.coords.accuracy)} m).`); }, () => toast('Could not get the location.'), { enableHighAccuracy: true, timeout: 20000 }); return false;
     case 'ctzoom': { const s = L[cur()]; s.view = String(Math.min(8, Math.max(0.5, (+s.view || 1) * (i > 0 ? 1.6 : 1 / 1.6)))); return true; }
     case 'ctuse': { const s = L[cur()], r = s.res; if (!r || !r.ok) return false; const u = D.unit, A = u === 'km2' ? r.areaKm2 : u === 'm2' ? r.areaKm2 * 1e6 : r.areaKm2 * 100;
-      D.areas = [drArea({ name: `${s.id} catchment`, A: String(+A.toFixed(4)), C: s.C, type: s.type })]; D.L = String(Math.round(r.L)); D.S = String(+(r.S * 100).toFixed(3)); D.title = D.title || `Culvert ${s.id}${s.name ? `, ${s.name}` : ''}`; D.kind = s.kind; if (s.Tr) D.Tr = s.Tr;
-      toast(`${s.id}: area, flow path and slope copied to the flood estimate.`); return true; }
+      D.areas = [drArea({ name: `${s.id} catchment`, A: String(+A.toFixed(4)), C: s.C, type: s.type })]; D.L = String(Math.round(r.L)); D.S = String(+(r.S * 100).toFixed(3)); D.title = D.title || `Culvert ${s.id}${s.name ? `, ${s.name}` : ''}`; D.kind = s.kind; if (s.Tr) D.Tr = s.Tr; D.station = R.ctSt[cur()].name;
+      toast(`${s.id}: area, flow path, slope and rainfall station (${R.ctSt[cur()].name}) copied to the flood estimate.`); return true; }
     case 'ctpng': { const s = L[cur()]; if (!s.res || !s.res.ok) return false; toast('Drawing the map…');
       ctDrawMap([{ site: s, res: s.res, d: R.ct[cur()] }], { basemap: D.siteOpts.basemap, view: s.view, w: 900, h: 600 }).then((m) => { if (!m || !m.url) { toast('The map could not be drawn.'); return; } const el = document.createElement('a'); el.href = m.url; el.download = `${s.id} catchment.png`; document.body.appendChild(el); el.click(); el.remove(); }); return false; }
     default: return false;

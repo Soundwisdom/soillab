@@ -102,6 +102,36 @@
     return I04 / (t + 0.6) ** 0.96;
   }
 
+  /* ---------- station positions from the Appendix C table headings (latitude, longitude in degrees; west negative).
+     Asamankese and Enchi have no position in the Guide and Kpeve's printed latitude repeats its longitude: for those three
+     the town position is used (flag 1). ---------- */
+  const STATION_LL = {
+    'Abetifi': [6.67127, -0.74615], 'Accra': [5.60372, -0.18696], 'Ada Foah': [5.77968, 0.61799], 'Adidome': [6.07297, 0.51161],
+    'Agona Nkwanta': [4.90000, -1.76667], 'Akatsi': [6.12825, 0.79846], 'Akim Oda': [5.92956, -0.97251], 'Akosombo': [6.26680, 0.04432],
+    'Akuse': [6.10175, 0.12767], 'Apam': [5.29413, -0.73902], 'Asamankese': [5.8667, -0.6667, 1], 'Asankragua': [5.81434, -2.43570],
+    'Asante Bekwai': [6.45322, -1.58385], 'Asante Mampong': [7.05314, -1.40000], 'Asesewa': [6.39973, -0.14248], 'Assin Fosu': [5.70224, -1.28429],
+    'Asutsuare': [6.09254, 0.19531], 'Atebubu': [7.75412, -0.98446], 'Axim': [4.86651, -2.24089], 'Babile': [10.51982, -2.83527],
+    'Bechem': [7.08578, -2.02977], 'Benso': [5.15735, -1.89405], 'Berekum': [7.45768, -2.58421], 'Bimbila': [8.85281, 0.06066],
+    'Bole': [9.03216, -2.48515], 'Damango': [9.09127, -1.82696], 'Duayaw Nkwanta': [7.17964, -2.10085], 'Dunkwa on Offin': [5.96981, -1.78310],
+    'Enchi': [5.8167, -2.8167, 1], 'Gambaga': [10.53212, -0.43845], 'Half Assini': [5.05091, -2.88016], 'Ho': [6.61010, 0.47843],
+    'Kete Krachi': [7.80144, -0.05133], 'Kibi': [6.16833, -0.54942], 'Kintampo': [8.05926, -1.72955], 'Koforidua': [6.07844, -0.27139],
+    'Konongo': [6.62494, -1.20732], 'Kpando': [6.99063, 0.29488], 'Kpeve': [6.6833, 0.3337, 1], 'Kumasi': [6.66660, -1.61627], 'Kusi': [6.04712, -0.86155],
+    'Kwadaso': [6.69047, -1.64935], 'Kwame Danso': [7.73299, -0.67968], 'Manga Bawku': [11.01733, -0.26435], 'Nadawli': [10.36689, -2.66361],
+    'Navrongo': [10.89402, -1.09215], 'Nkoranza': [7.55931, -1.71009], 'Nkroful': [4.96609, -2.32339], 'Nsawam': [5.81945, -0.35130],
+    'Obuasi': [6.20121, -1.69125], 'Pomadze': [5.34390, -0.65122], 'Prang': [7.99377, -0.88420], 'Salaga': [8.55253, -0.51869],
+    'Saltpond': [5.20231, -1.05143], 'Sandema': [10.73534, -1.28429], 'Sefwi Bekwai': [6.19803, -2.32463], 'Sunyani': [7.33494, -2.31230],
+    'Takoradi': [4.90158, -1.78310], 'Tamale': [9.40342, -0.84242], 'Takwa': [5.30183, -1.99305], 'Techiman': [7.59071, -1.93436],
+    'Tema': [5.73482, 0.03022], 'Tumu': [10.87830, -1.98326], 'Twifo Praso': [5.60699, -1.54508], 'Wa': [10.05994, -2.50986],
+    'Walewale': [10.35163, -0.79846], 'Wassa Akropong': [5.78309, -2.08834], 'Wenchi': [7.74196, -2.10085], 'Yendi': [9.44504, -0.00933],
+    'Zabzugu': [9.29502, 0.37008], 'Zuarungu': [10.79614, -0.80798],
+  };
+  const haversine = (a, b) => { const r = Math.PI / 180, dl = (b[0] - a[0]) * r, dn = (b[1] - a[1]) * r, h = Math.sin(dl / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dn / 2) ** 2; return 12742 * Math.asin(Math.sqrt(h)); };
+  /* the n nearest stations to (lat, lon), with distance in km */
+  function nearestStations(lat, lon, n = 3) {
+    if (lat === '' || lon === '' || lat == null || lon == null || !Number.isFinite(+lat) || !Number.isFinite(+lon)) return [];
+    return Object.entries(STATION_LL).map(([name, [la, lo, town]]) => ({ name, km: haversine([+lat, +lon], [la, lo]), town: !!town })).sort((a, b) => a.km - b.km).slice(0, n);
+  }
+
   /* ---------- Table 13.2 design and check storm frequencies (years) by design class ---------- */
   const CLASSES = ['A', 'B', 'C', 'D', 'E'];
   const FREQ = {
@@ -334,7 +364,7 @@ function curve(inp, Qmax) { const cells = Math.max(1, Math.round(num(inp.cells) 
     return out;
   }
 
-  const api = { curve, RETURN, STATIONS, intensity, CLASSES, FREQ, frequency, C_PRESETS, kirpich, flood, INLETS, circ, critical, normal, barrel, endTreatment, VLIMITS, minSize, culvert, PIPES, BOXES, sizeUp, example, LININGS, DRAIN_SHAPES, RECT_SIZES, turnoutSpacing, openSection, manning, chNormal, drainFlow, sideDrain };
+  const api = { curve, RETURN, STATIONS, STATION_LL, nearestStations, intensity, CLASSES, FREQ, frequency, C_PRESETS, kirpich, flood, INLETS, circ, critical, normal, barrel, endTreatment, VLIMITS, minSize, culvert, PIPES, BOXES, sizeUp, example, LININGS, DRAIN_SHAPES, RECT_SIZES, turnoutSpacing, openSection, manning, chNormal, drainFlow, sideDrain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GeoDrain = api;
 })(typeof window !== 'undefined' ? window : globalThis);
