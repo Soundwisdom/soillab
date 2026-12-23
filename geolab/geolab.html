@@ -4539,6 +4539,193 @@ function curve(inp, Qmax) { const cells = Math.max(1, Math.round(num(inp.cells) 
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GeoBridge = api;
 })(typeof window !== 'undefined' ? window : this);
 </script>
+<script>/* GeoLab catchment delineation from a digital elevation model. No DOM; used by the page and the tests.
+     Elevation: AWS Terrain Tiles (Mapzen "terrarium" PNG encoding, elevation = R·256 + G + B/256 − 32768 m), which in
+               Ghana are SRTM 1 arc-second (about 30 m) data, read on the Web Mercator tile grid (zoom 13 ≈ 19 m cells).
+     Method:   depressions filled by Priority-Flood+ε (Barnes, Lehman and Mulla 2014); D8 flow directions (steepest drop
+               over distance, O'Callaghan and Mark 1984); flow accumulation; the outlet snapped to the largest accumulation
+               within a radius; the catchment is every cell that drains to the outlet; the window of tiles grows until the
+               catchment no longer touches its edge.
+     Results:  area (cells × the cell area at their latitude); the longest flow path (D8 steps of one or √2 cells) and its
+               fall H, the slope S = H/L used by Kirpich (Road Design Guide eq. 13.15); the boundary as a polygon; the stream
+               network as the cells draining more than a threshold area. */
+(function (root) {
+  'use strict';
+  const TS = 256, R_EARTH_RES = 156543.03392804097; // m per pixel at zoom 0 on the equator (256 px tiles)
+  /* Web Mercator: global pixel coordinates at zoom z */
+  const lon2px = (lon, z) => ((lon + 180) / 360) * TS * 2 ** z;
+  const lat2px = (lat, z) => { const s = Math.sin((lat * Math.PI) / 180); return (0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI)) * TS * 2 ** z; };
+  const px2lon = (x, z) => (x / (TS * 2 ** z)) * 360 - 180;
+  const px2lat = (y, z) => { const n = Math.PI - (2 * Math.PI * y) / (TS * 2 ** z); return (180 / Math.PI) * Math.atan(Math.sinh(n)); };
+  const resAt = (lat, z) => (R_EARTH_RES * Math.cos((lat * Math.PI) / 180)) / 2 ** z;
+  const decodeTerrarium = (rgba) => { const n = rgba.length / 4, e = new Float32Array(n); for (let i = 0; i < n; i++) e[i] = rgba[i * 4] * 256 + rgba[i * 4 + 1] + rgba[i * 4 + 2] / 256 - 32768; return e; };
+
+  /* coordinates: decimal degrees, or degrees minutes seconds with N/S/E/W ("6°41'12\"N", "1 37 30 W") */
+  function parseCoord(v, isLat) {
+    if (v === null || v === undefined) return null; const s = String(v).trim(); if (!s) return null;
+    if (/^[-+]?\d+(\.\d+)?$/.test(s)) return +s;
+    const hemi = (s.match(/[NSEW]/i) || [''])[0].toUpperCase(), nums = (s.match(/[-+]?\d+(\.\d+)?/g) || []).map(Number); if (!nums.length) return null;
+    let d = Math.abs(nums[0]) + (nums[1] || 0) / 60 + (nums[2] || 0) / 3600; if (nums[0] < 0 || hemi === 'S' || hemi === 'W') d = -d;
+    if (hemi && ((isLat && /[EW]/.test(hemi)) || (!isLat && /[NS]/.test(hemi)))) return null;
+    return d;
+  }
+  /* paste list: one site a line, "id, latitude, longitude, name or chainage" (comma, tab or semicolon separated) */
+  function parseSites(text) {
+    return String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => l.split(/\s*[,;\t]\s*/)).map((c) => {
+      const latFirst = parseCoord(c[1], true), lonNext = parseCoord(c[2], false);
+      if (latFirst !== null && lonNext !== null) return { id: c[0], lat: String(latFirst), lon: String(lonNext), name: c.slice(3).join(', ') };
+      const a = parseCoord(c[0], true), b = parseCoord(c[1], false); if (a !== null && b !== null) return { id: '', lat: String(a), lon: String(b), name: c.slice(2).join(', ') };
+      return null;
+    }).filter(Boolean);
+  }
+
+  /* ---------- binary min-heap of cell indices keyed by elevation ---------- */
+  function Heap(cap) { this.k = new Float64Array(cap); this.v = new Int32Array(cap); this.n = 0; }
+  Heap.prototype.push = function (key, val) { let i = this.n++; const k = this.k, v = this.v; while (i > 0) { const p = (i - 1) >> 1; if (k[p] <= key) break; k[i] = k[p]; v[i] = v[p]; i = p; } k[i] = key; v[i] = val; };
+  Heap.prototype.pop = function () { const k = this.k, v = this.v, top = v[0], n = --this.n, key = k[n], val = v[n]; let i = 0; for (;;) { let c = 2 * i + 1; if (c >= n) break; if (c + 1 < n && k[c + 1] < k[c]) c++; if (k[c] >= key) break; k[i] = k[c]; v[i] = v[c]; i = c; } k[i] = key; v[i] = val; return top; };
+
+  const DX = [1, 1, 0, -1, -1, -1, 0, 1], DY = [0, 1, 1, 1, 0, -1, -1, -1]; // E, SE, S, SW, W, NW, N, NE
+  /* Priority-Flood+ε: every cell gets a path downhill to the edge */
+  function fill(elev, w, h) {
+    const n = w * h, out = new Float64Array(n), seen = new Uint8Array(n), q = new Heap(n);
+    for (let i = 0; i < n; i++) out[i] = elev[i];
+    for (let x = 0; x < w; x++) { for (const y of [0, h - 1]) { const i = y * w + x; if (!seen[i]) { seen[i] = 1; q.push(out[i], i); } } }
+    for (let y = 1; y < h - 1; y++) { for (const x of [0, w - 1]) { const i = y * w + x; if (!seen[i]) { seen[i] = 1; q.push(out[i], i); } } }
+    while (q.n) {
+      const c = q.pop(), cx = c % w, cy = (c - cx) / w, zc = out[c];
+      for (let k = 0; k < 8; k++) { const x = cx + DX[k], y = cy + DY[k]; if (x < 0 || y < 0 || x >= w || y >= h) continue; const i = y * w + x; if (seen[i]) continue; seen[i] = 1;
+        const lim = zc + 1e-4 * (1 + Math.abs(zc) * 1e-6); if (out[i] < lim) out[i] = lim; q.push(out[i], i); }
+    }
+    return out;
+  }
+  /* D8 flow direction: index 0–7 of the steepest neighbour, 8 for a cell that drains off the edge */
+  function d8(z, w, h) {
+    const n = w * h, dir = new Uint8Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x; if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { dir[i] = 8; continue; }
+      let best = -1, bk = 8; for (let k = 0; k < 8; k++) { const j = (y + DY[k]) * w + x + DX[k], s = (z[i] - z[j]) / (k & 1 ? Math.SQRT2 : 1); if (s > best) { best = s; bk = k; } }
+      dir[i] = best > 0 ? bk : 8;
+    }
+    return dir;
+  }
+  const down = (i, dir, w) => { const k = dir[i]; if (k === 8) return -1; const x = (i % w) + DX[k], y = ((i - (i % w)) / w) + DY[k]; return y * w + x; };
+  /* flow accumulation in cells (each cell counts itself) */
+  function accumulate(dir, w, h) {
+    const n = w * h, acc = new Float32Array(n).fill(1), indeg = new Uint8Array(n);
+    for (let i = 0; i < n; i++) { const j = down(i, dir, w); if (j >= 0) indeg[j]++; }
+    const st = new Int32Array(n); let top = 0; for (let i = 0; i < n; i++) if (!indeg[i]) st[top++] = i;
+    while (top) { const i = st[--top], j = down(i, dir, w); if (j < 0) continue; acc[j] += acc[i]; if (--indeg[j] === 0) st[top++] = j; }
+    return acc;
+  }
+  /* every cell that drains to the outlet; returns the cells in upstream order (outlet first) */
+  function upstream(dir, w, h, outlet) {
+    const mask = new Uint8Array(w * h), order = [outlet]; mask[outlet] = 1;
+    for (let q = 0; q < order.length; q++) { const c = order[q], cx = c % w, cy = (c - cx) / w;
+      for (let k = 0; k < 8; k++) { const x = cx - DX[k], y = cy - DY[k]; if (x < 0 || y < 0 || x >= w || y >= h) continue; const i = y * w + x; if (!mask[i] && dir[i] === k) { mask[i] = 1; order.push(i); } } }
+    return { mask, order };
+  }
+  /* boundary of the mask: cell edges with the catchment on the left, linked into loops; the longest loop */
+  function boundary(mask, w, h) {
+    const W = w + 1, next = new Map(), add = (a, b) => { if (!next.has(a)) next.set(a, []); next.get(a).push(b); };
+    const m = (x, y) => x >= 0 && y >= 0 && x < w && y < h && mask[y * w + x];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { if (!mask[y * w + x]) continue;
+      if (!m(x, y - 1)) add(y * W + x, y * W + x + 1); if (!m(x + 1, y)) add(y * W + x + 1, (y + 1) * W + x + 1);
+      if (!m(x, y + 1)) add((y + 1) * W + x + 1, (y + 1) * W + x); if (!m(x - 1, y)) add((y + 1) * W + x, y * W + x); }
+    let best = [];
+    while (next.size) {
+      const start = next.keys().next().value, loop = [start]; let cur = start, prev = null;
+      for (let guard = 0; guard < 4 * w * h; guard++) {
+        const outs = next.get(cur); if (!outs || !outs.length) break;
+        let pick = 0; if (outs.length > 1 && prev !== null) { // at a pinch point keep turning right so loops do not cross
+          const dx0 = (cur % W) - (prev % W), dy0 = Math.floor(cur / W) - Math.floor(prev / W);
+          let bs = -9; outs.forEach((o, k) => { const dx = (o % W) - (cur % W), dy = Math.floor(o / W) - Math.floor(cur / W), cr = dx0 * dy - dy0 * dx, dt = dx0 * dx + dy0 * dy, sc = cr > 0 ? 2 : dt > 0 ? 1 : 0; if (sc > bs) { bs = sc; pick = k; } });
+        }
+        const nx = outs.splice(pick, 1)[0]; if (!outs.length) next.delete(cur); prev = cur; cur = nx; if (cur === start) break; loop.push(cur);
+      }
+      if (loop.length > best.length) best = loop;
+    }
+    return best.map((v) => [v % W, Math.floor(v / W)]);
+  }
+  /* Douglas–Peucker */
+  function simplify(pts, tol) {
+    if (pts.length < 3) return pts.slice(); const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1; const st = [[0, pts.length - 1]];
+    while (st.length) { const [a, b] = st.pop(); let dm = 0, im = -1; const [x1, y1] = pts[a], [x2, y2] = pts[b], L = Math.hypot(x2 - x1, y2 - y1) || 1e-12;
+      for (let i = a + 1; i < b; i++) { const d = Math.abs((x2 - x1) * (y1 - pts[i][1]) - (x1 - pts[i][0]) * (y2 - y1)) / L; if (d > dm) { dm = d; im = i; } }
+      if (dm > tol && im > 0) { keep[im] = 1; st.push([a, im], [im, b]); } }
+    return pts.filter((_, i) => keep[i]);
+  }
+
+  /* analyse one grid: g = { w, h, z, px0, py0, elev } (px0, py0 the global pixel of cell 0) */
+  function analyse(g, lat, lon, opts) {
+    opts = opts || {}; const { w, h, z } = g, warnings = [];
+    const filled = fill(g.elev, w, h), dir = d8(filled, w, h), acc = accumulate(dir, w, h);
+    const fx = Math.floor(lon2px(lon, z) - g.px0), fy = Math.floor(lat2px(lat, z) - g.py0);
+    if (fx < 1 || fy < 1 || fx >= w - 1 || fy >= h - 1) return { ok: false, warnings: ['The site is outside the elevation window.'] };
+    const res0 = resAt(lat, z), rad = Math.max(0, Math.round((opts.snap ?? 60) / res0));
+    let o = fy * w + fx, best = acc[o];
+    for (let dy = -rad; dy <= rad; dy++) for (let dx = -rad; dx <= rad; dx++) { if (dx * dx + dy * dy > rad * rad) continue; const x = fx + dx, y = fy + dy; if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue; const i = y * w + x; if (acc[i] > best) { best = acc[i]; o = i; } }
+    const { mask, order } = upstream(dir, w, h, o);
+    let edge = false; for (const i of order) { const x = i % w, y = (i - x) / w; if (x === 0 || y === 0 || x === w - 1 || y === h - 1 || x === 1 || y === 1 || x === w - 2 || y === h - 2) { edge = true; break; } }
+    // area, longest flow path
+    const dist = new Float64Array(w * h); let area = 0, far = o; const rowRes = (y) => resAt(px2lat(g.py0 + y + 0.5, z), z);
+    for (const i of order) { const x = i % w, y = (i - x) / w, r = rowRes(y); area += r * r;
+      if (i !== o) { const j = down(i, dir, w), k = dir[i]; dist[i] = dist[j] + r * (k & 1 ? Math.SQRT2 : 1); if (dist[i] > dist[far]) far = i; } }
+    const path = []; for (let i = far, guard = 0; i >= 0 && guard < w * h; guard++) { path.push(i); if (i === o) break; i = down(i, dir, w); }
+    const L = dist[far], zTop = g.elev[far], zOut = g.elev[o], H = Math.max(0, zTop - zOut), S = L > 0 ? H / L : 0;
+    // 10–85 slope along the path, for reference
+    const at = (frac) => { const t = frac * L; let k = path.length - 1; while (k > 0 && dist[path[k]] < t) k--; return g.elev[path[k]]; };
+    const S1085 = L > 0 ? Math.max(0, at(0.85) - at(0.10)) / (0.75 * L) : 0;
+    // streams
+    const thr = Math.max(opts.streamCells ?? 0, Math.round(Math.max(0.02e6, (opts.streamFrac ?? 0.02) * area) / (res0 * res0)), 8);
+    const streamCell = new Uint8Array(w * h); for (const i of order) if (acc[i] >= thr) streamCell[i] = 1;
+    const hasUp = new Uint8Array(w * h); for (const i of order) if (streamCell[i] && i !== o) { const j = down(i, dir, w); if (j >= 0) hasUp[j] = 1; }
+    const used = new Uint8Array(w * h), streams = [];
+    for (const i of order) { if (!streamCell[i] || hasUp[i]) continue; const line = []; let c = i;
+      for (let guard = 0; c >= 0 && guard < w * h; guard++) { line.push(c); if (used[c] || c === o) break; used[c] = 1; c = down(c, dir, w); }
+      if (line.length > 1) streams.push(line); }
+    const toLL = (x, y) => [+px2lat(g.py0 + y, z).toFixed(6), +px2lon(g.px0 + x, z).toFixed(6)];
+    const cellLL = (i) => { const x = i % w; return toLL(x + 0.5, (i - x) / w + 0.5); };
+    const ring = simplify(boundary(mask, w, h), 0.75).map(([x, y]) => toLL(x, y));
+    const sl = (line) => simplify(line.map((i) => { const x = i % w; return [x + 0.5, (i - x) / w + 0.5]; }), 0.6).map(([x, y]) => toLL(x, y));
+    const ox = o % w, oy = (o - ox) / w, snapped = Math.hypot(ox - fx, oy - fy) * res0;
+    if (snapped > 1) warnings.push(`The outlet was moved ${Math.round(snapped)} m to the stream line in the elevation model.`);
+    if (area < 0.02e6) warnings.push('The catchment is smaller than about 2 ha in the elevation model: check the coordinates, or measure it on a survey or drawing.');
+    return { ok: true, edge, warnings, z, cell: res0, outlet: cellLL(o), site: [lat, lon], snapped, areaKm2: area / 1e6, L, H, S, S1085, zTop, zOut, top: cellLL(far),
+      boundary: ring, path: sl(path), streams: streams.map(sl).filter((s) => s.length > 1).slice(0, 400), cells: order.length };
+  }
+
+  /* delineate around (lat, lon); getTile(z, x, y) resolves to a Float32Array of 256 × 256 elevations */
+  async function delineate(lat, lon, opts, getTile) {
+    opts = opts || {}; const z0 = opts.zoom ?? 13, tries = [[z0, 3], [z0, 5], [z0, 7], [z0 - 1, 7], [z0 - 2, 7]];
+    if (!(Math.abs(lat) < 85) || !(Math.abs(lon) <= 180)) return { ok: false, warnings: ['Enter the latitude and longitude in decimal degrees (for example 6.6885 and −1.6244).'] };
+    let last = null;
+    for (const [z, n] of tries) {
+      const tx = Math.floor(lon2px(lon, z) / TS), ty = Math.floor(lat2px(lat, z) / TS), x0 = tx - (n - 1) / 2, y0 = ty - (n - 1) / 2, w = n * TS, h = n * TS, elev = new Float32Array(w * h);
+      const jobs = []; for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) jobs.push(getTile(z, x0 + i, y0 + j).then((t) => { for (let r = 0; r < TS; r++) elev.set(t.subarray(r * TS, r * TS + TS), (j * TS + r) * w + i * TS); }));
+      await Promise.all(jobs);
+      if (opts.onProgress) opts.onProgress(`Analysing ${n} × ${n} tiles at zoom ${z}`);
+      const r = analyse({ w, h, z, px0: x0 * TS, py0: y0 * TS, elev }, lat, lon, opts); if (!r.ok) return r;
+      last = r; if (!r.edge) break;
+    }
+    if (last && last.edge) last.warnings.push('The catchment reaches the edge of the largest window (about 60–150 km across): it is too big for a culvert; treat the crossing as a bridge and get the flow from a river gauge or a regional flood method.');
+    return last;
+  }
+
+  /* flood and culvert for a site, with GeoDrain */
+  function design(site, res, ctx, GD) {
+    if (!res || !res.ok) return null;
+    const flood = GD.flood({ station: site.station || ctx.station, cls: ctx.cls, kind: site.kind || 'minor', Tr: site.Tr || '', unit: 'km2', L: String(Math.round(res.L)), S: String(+(res.S * 100).toFixed(3)), kf: site.kf || '1', tc: '', I: '',
+      areas: [{ name: 'Catchment', A: String(+res.areaKm2.toFixed(4)), C: site.C || '', type: site.type || 'farm' }] });
+    if (!flood.ok) return { flood, culvert: null };
+    const inp = { ...ctx.culvert, L: site.length || ctx.culvert.L || '12', So: site.So || ctx.culvert.So || '1.0', TW: site.TW || '', AHW: site.AHW || '', Q: String(+flood.Q.toFixed(3)), cells: '1', D: '', B: '', cls: ctx.cls };
+    const sized = GD.sizeUp(inp);
+    return { flood, sized, inp };
+  }
+
+  const api = { TS, lon2px, lat2px, px2lon, px2lat, resAt, decodeTerrarium, parseCoord, parseSites, Heap, fill, d8, accumulate, upstream, boundary, simplify, analyse, delineate, design };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GeoCatch = api;
+})(typeof window !== 'undefined' ? window : this);
+</script>
 <script>
 (function () {
 'use strict';
@@ -8575,6 +8762,7 @@ function normaliseDrain(o) {
   o.drain.areas = (o.drain.areas || []).map(drArea);
   o.drain.sides = (Array.isArray(o.drain.sides) && o.drain.sides.length ? o.drain.sides : [drSide(1)]).map((x, k) => drSide(k + 1, x));
   normaliseBridge(o.drain, o.isExample);
+  normaliseCatch(o.drain, o.isExample);
 }
 function computeDrain() {
   const D = S.drain;
@@ -8585,7 +8773,8 @@ function computeDrain() {
   R.drSides = D.sides.map((x) => GD.sideDrain(x, { station: D.station, cls: D.cls }));
   R.drSideHas = R.drSides.some((x) => x.ok && x.Q > 0);
   computeBridge();
-  R.drainHas = R.drFlood.ok || R.drCulv.ok || R.drSideHas || R.brHas;
+  computeCatch();
+  R.drainHas = R.drFlood.ok || R.drCulv.ok || R.drSideHas || R.brHas || R.ctHas;
 }
 const drLabel = () => GD.FREQ[S.drain.kind] ? GD.FREQ[S.drain.kind][0] : '';
 
@@ -8634,7 +8823,7 @@ const DR_CLASSES = [
 function drHelp() {
   const fr = (k, i) => { const v = GD.FREQ[k][1][i]; return v ? `${v[0]} (${v[1]})` : '–'; };
   return `<details class="share"><summary>What this tab does, and what the road design classes mean</summary>
-    <p class="sub" style="margin-top:8px">This tab sizes road drainage in four parts. <b>1. Design flood:</b> choose the rainfall station nearest the site, the road's design class and the structure; the tab picks the return period (how rare a storm to design for) from Table 13.2, works out the time of concentration from the flow path, and estimates the peak flow from the catchment area and runoff coefficients. <b>2. Culvert:</b> checks a pipe or box culvert under inlet and outlet control, so that the headwater stays within HW/D 1.5 and below the allowable level, and checks the outlet velocity for scour protection. <b>3. Bridge waterway:</b> for a river crossing, works out the water level, the backwater the bridge causes, the freeboard to the deck and the scour at piers and abutments, and can propose the shortest opening. <b>4. Side drains:</b> checks the lined or unlined roadside drain for capacity and velocity, and proposes the smallest standard U-drain or storm drain.</p>
+    <p class="sub" style="margin-top:8px">This tab sizes road drainage in five parts. <b>Culvert sites:</b> enter the coordinates of each crossing and the tab traces its catchment from elevation data, works out the flood and proposes a culvert, with a map of the catchment. <b>1. Design flood:</b> choose the rainfall station nearest the site, the road's design class and the structure; the tab picks the return period (how rare a storm to design for) from Table 13.2, works out the time of concentration from the flow path, and estimates the peak flow from the catchment area and runoff coefficients. <b>2. Culvert:</b> checks a pipe or box culvert under inlet and outlet control, so that the headwater stays within HW/D 1.5 and below the allowable level, and checks the outlet velocity for scour protection. <b>3. Bridge waterway:</b> for a river crossing, works out the water level, the backwater the bridge causes, the freeboard to the deck and the scour at piers and abutments, and can propose the shortest opening. <b>4. Side drains:</b> checks the lined or unlined roadside drain for capacity and velocity, and proposes the smallest standard U-drain or storm drain.</p>
     <p class="sub">The <b>road design class</b> (Ghana Road Design Guide 2023, section 2.4) groups roads by function, traffic and design speed. The 1 and 2 suffixes mean rural and urban; drainage uses the letter only. A more important road gets rarer design storms, so its drainage is bigger: a flood that overtops an expressway costs more than one that closes an access road. Classes A and B (and any multilane road) also need culvert pipes of at least 1.2 m diameter; other roads need 0.9 m (clause 13.6.8).</p>
     <div class="tbl-wrap"><table>${thr(['<Class', '<Typical road', 'Design traffic (AADT)', 'Design speed flat / hilly / mountainous (km/h)', 'Minor culvert return period, design (check), years', 'Side ditch, years'])}<tbody>
     ${DR_CLASSES.map((c, i) => `<tr><td style="text-align:left"><b>${c[0]}</b> ${esc(c[1])}<br><span class="sub">${esc(c[2])}</span></td><td style="text-align:left;white-space:normal;min-width:170px">${esc(c[3])}</td><td class="num">${c[4]}</td><td class="num">${c[5]}</td><td class="num">${fr('minor', i)}</td><td class="num">${fr('ditches', i)}</td></tr>`).join('')}</tbody></table></div>
@@ -8642,7 +8831,7 @@ function drHelp() {
 }
 function renderDrain() {
   const D = S.drain, P = 'drain', C = D.culvert, Q = 'drain.culvert', I = GD.INLETS[C.inlet] || GD.INLETS.rcpSquare;
-  return `<section class="panel"><div class="sheet"><h2>Catchment and design flood</h2><p class="sub">Peak flow by the Rational method (Modified Rational above 1 km²) with the rainfall intensity–duration–frequency tables of the Ghana Road Design Guide (2023) Appendix C.</p>
+  return `<section class="panel">${ctSheet()}<div class="sheet"><h2>Catchment and design flood</h2><p class="sub">Peak flow by the Rational method (Modified Rational above 1 km²) with the rainfall intensity–duration–frequency tables of the Ghana Road Design Guide (2023) Appendix C.</p>
       ${drHelp()}
       <div class="fields">${field('Structure', `${P}.title`, { wide: true })}${sel(`${P}.station`, Object.fromEntries(Object.keys(GD.STATIONS).map((k) => [k, k])), D.station, 'Rainfall station (Appendix C)')}${sel(`${P}.cls`, Object.fromEntries(DR_CLASSES.map((c) => [c[0], `${c[0]} – ${c[1]}`])), D.cls, 'Road design class (RDG §2.4)')}${sel(`${P}.kind`, Object.fromEntries(Object.entries(GD.FREQ).map(([k, v]) => [k, v[0]])), D.kind, 'Structure type', true)}
         ${field('Return period', `${P}.Tr`, { num: 1, unit: 'years', ph: (() => { const fr = GD.frequency(D.kind, D.cls); return fr ? `${fr.design} (Table 13.2)` : ''; })() })}${sel(`${P}.unit`, { ha: 'hectares', km2: 'km²', m2: 'm²' }, D.unit, 'Area unit')}</div>
@@ -8657,7 +8846,7 @@ function renderDrain() {
       <div id="drCulv">${drCulvOut()}</div><div id="drCurve" style="max-width:600px">${drCurve()}</div><div class="btns"><button class="btn" data-act="drsize">Find the smallest adequate size</button></div></div>
     ${brSheet()}${drSideSheet()}</section>`;
 }
-function refreshDrain() { const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; }; set('drFlood', drFloodOut()); set('drCulv', drCulvOut()); set('drCurve', drCurve()); set('drSide', drSideOut()); const xw = document.querySelector('#brOut .xwrap'), keep = xw ? xw.scrollLeft : null; set('brOut', brOut()); brCentre(keep); }
+function refreshDrain() { const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; }; set('drFlood', drFloodOut()); set('drCulv', drCulvOut()); set('drCurve', drCurve()); set('drSide', drSideOut()); const xw = document.querySelector('#brOut .xwrap'), keep = xw ? xw.scrollLeft : null; set('brOut', brOut()); brCentre(keep); ctFillMaps(); }
 function drainClick(a, btn, i) {
   const D = S.drain;
   switch (a) {
@@ -8671,24 +8860,26 @@ function drainClick(a, btn, i) {
       if (!r) { D.sized = { text: 'No standard size up to six barrels meets HW/D 1.5 and the allowable headwater: consider a bridge or a larger box.' }; return true; }
       if (r.B) { D.culvert.B = String(r.B); } D.culvert.D = String(r.D); D.culvert.cells = String(r.cells);
       D.sized = { text: `Smallest adequate size: ${r.cells} × ${r.B ? `${r.B} m × ${r.D} m box` : `${r.D * 1000} mm pipe`}${r.cells > 1 ? 's' : ''} (HW ${f(r.r.b.HW, 2)} m, HW/D ${f(r.r.b.hwD, 2)}). The culvert fields have been set to it.` }; return true; }
-    default: return bridgeClick(a, btn, i);
+    default: return bridgeClick(a, btn, i) || catchClick(a, btn, i);
   }
 }
-function drainMethods(meth) { bridgeMethods(meth); if (R.drSideHas) meth.add('Side drains: Manning at normal depth with the flow collected along the drain, Table 13.52 velocity limits, GHA Specification 2007 Table 8.4 turn-outs and cl. 8.21 scour checks'); if (R.drFlood.ok || R.drCulv.ok) meth.add('Drainage: Rational and Modified Rational methods with the Appendix C rainfall tables and Table 13.2 design frequencies, culvert hydraulics by inlet control (FHWA HDS-5) and outlet control, Ghana Road Design Guide (2023) Chapter 13'); }
+function drainMethods(meth) { bridgeMethods(meth); catchMethods(meth); if (R.drSideHas) meth.add('Side drains: Manning at normal depth with the flow collected along the drain, Table 13.52 velocity limits, GHA Specification 2007 Table 8.4 turn-outs and cl. 8.21 scour checks'); if (R.drFlood.ok || R.drCulv.ok) meth.add('Drainage: Rational and Modified Rational methods with the Appendix C rainfall tables and Table 13.2 design frequencies, culvert hydraulics by inlet control (FHWA HDS-5) and outlet control, Ghana Road Design Guide (2023) Chapter 13'); }
 function drainReport(add) {
   if (!R.drainHas) return;
   add('Drainage and culverts', `${R.drFlood.ok ? `<h4>Design flood</h4>${drAreaTable().replace(/<select[^>]*>[\s\S]*?<option value="[^"]*" selected>([^<]*)<\/option>[\s\S]*?<\/select>/g, '$1').replace(/<input[^>]*value="([^"]*)"[^>]*>/g, '$1').replace(/<button[^>]*>[^<]*<\/button>/g, '')}${drFloodOut()}` : ''}${R.drCulv.ok ? `<h4>Culvert</h4>${drCulvOut()}${drCurve(true)}` : ''}${drSideReport()}${bridgeReport()}`);
+  if (R.ctHas) add('Culvert sites and catchments', catchReport());
 }
 function drainConclusions(con, recs) {
   if (R.drSideHas) recs.push(...drSideRecs());
   bridgeConclusions(con, recs);
+  catchConclusions(con, recs);
   if (!R.drCulv.ok) return; con.push(drVerdict());
   const c = R.drCulv;
   if (!c.pass) recs.push(`Enlarge the culvert at ${S.drain.title || 'the crossing'}${S.drain.sized && S.drain.sized.text ? ` (${S.drain.sized.text.split(':')[1].split('(')[0].trim()})` : ''} so that HW/D is at most 1.5 and the headwater is below the allowable level.`);
   if (c.b.Vo > 1.8) recs.push(`Provide outlet protection at ${S.drain.title || 'the culvert'}: ${c.end} (Road Design Guide Table 13.51).`);
 }
 function drainText(H, L) { if (!R.drainHas) return; H('Drainage and culverts'); if (R.drFlood.ok) L.push(`Design flood ${f(R.drFlood.Q, 3)} m3/s (${R.drFlood.Tr}-year, ${S.drain.station}).`); if (R.drCulv.ok) L.push(drVerdict());
-  R.drSides.forEach((r, k) => { const d = S.drain.sides[k]; if (r.ok && r.Q > 0) L.push(`Side drain ${d.id} ${d.location}: ${GD.DRAIN_SHAPES[r.shape]}, ${r.D} m deep, ${r.slopePct}%: Q ${f(r.Q, 3)} m3/s, depth ${f(r.y, 3)} m, V ${f(r.V, 2)} m/s ${r.pass ? 'PASS' : 'FAIL'}`); }); bridgeText(L); }
+  R.drSides.forEach((r, k) => { const d = S.drain.sides[k]; if (r.ok && r.Q > 0) L.push(`Side drain ${d.id} ${d.location}: ${GD.DRAIN_SHAPES[r.shape]}, ${r.D} m deep, ${r.slopePct}%: Q ${f(r.Q, 3)} m3/s, depth ${f(r.y, 3)} m, V ${f(r.V, 2)} m/s ${r.pass ? 'PASS' : 'FAIL'}`); }); bridgeText(L); catchText(L); }
 
 /* ---------- side drains ---------- */
 function drSide(n, x) {
@@ -8967,6 +9158,266 @@ function bridgeConclusions(con, recs) {
 }
 function bridgeText(L) { if (R.brHas) L.push(brVerdict()); }
 
+/* ---------- Drainage tab: culvert sites, catchments from the elevation model, and maps ----------
+   Inlined into the page script by build.js (at the CATCHUI marker in app.html), after drain-ui.js.
+   Delineation is in catchment.js (window.GeoCatch). Elevation tiles: AWS Terrain Tiles (SRTM). Basemaps: Esri World
+   Imagery, OpenStreetMap, or shaded relief made from the elevation tiles. Maps are drawn on a canvas at twice their
+   display size (three times on high-density screens) so lines and text stay sharp on screen, in print and in Word. */
+const GCA = window.GeoCatch;
+const CT_DEM = (z, x, y) => `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`;
+const CT_BASE = {
+  esri: { label: 'Satellite (Esri World Imagery)', url: (z, x, y) => `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`, max: 18, credit: 'Imagery: Esri, Maxar, Earthstar Geographics and the GIS user community' },
+  osm: { label: 'Street map (OpenStreetMap)', url: (z, x, y) => `https://tile.openstreetmap.org/${z}/${x}/${y}.png`, max: 18, credit: '© OpenStreetMap contributors' },
+  relief: { label: 'Shaded relief (from the elevation model)', max: 15, credit: '' },
+  none: { label: 'No background', max: 18, credit: '' },
+};
+function ctSite(n, x) {
+  return Object.assign({ id: `C-${String(n).padStart(2, '0')}`, name: '', lat: '', lon: '', type: 'farm', C: '', kind: 'minor', Tr: '', length: '', So: '', AHW: '', res: null, view: '1' }, x || {});
+}
+function normaliseCatch(d, isExample) {
+  if (!Array.isArray(d.sites)) d.sites = isExample ? [ctSite(1, { name: 'km 2+350, stream crossing', lat: '6.6990', lon: '-1.6007' }), ctSite(2, { name: 'km 3+900, side valley', lat: '6.6956', lon: '-1.6204' })] : [];
+  d.sites = d.sites.map((x, k) => ctSite(k + 1, x));
+  d.siteOpts = Object.assign({ basemap: 'esri', snap: '60', zoom: '13', paste: '' }, d.siteOpts || {});
+}
+function computeCatch() {
+  const D = S.drain, ctx = { station: D.station, cls: D.cls, culvert: D.culvert };
+  R.ct = D.sites.map((s) => (s.res && s.res.ok ? GCA.design(s, s.res, ctx, GD) : null));
+  R.ctHas = D.sites.some((s) => s.res && s.res.ok);
+}
+
+/* ---------- tiles ---------- */
+const CT_TILES = new Map(), CT_IMG = new Map(), CT_MAPS = new Map();
+async function ctDemTile(z, x, y) {
+  const k = `${z}/${x}/${y}`; if (CT_TILES.has(k)) return CT_TILES.get(k);
+  const p = (async () => {
+    const r = await fetch(CT_DEM(z, x, y)); if (!r.ok) throw new Error(`elevation tile ${k}: HTTP ${r.status}`);
+    const bm = await createImageBitmap(await r.blob()), c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bm, 0, 0);
+    return GCA.decodeTerrarium(g.getImageData(0, 0, 256, 256).data);
+  })();
+  CT_TILES.set(k, p); p.catch(() => CT_TILES.delete(k)); return p;
+}
+function ctImg(url) {
+  if (CT_IMG.has(url)) return CT_IMG.get(url);
+  const p = new Promise((res, rej) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = () => rej(new Error('tile')); im.src = url; });
+  CT_IMG.set(url, p); p.catch(() => CT_IMG.delete(url)); return p;
+}
+async function ctReliefTile(z, x, y) {
+  const k = `relief/${z}/${x}/${y}`; if (CT_IMG.has(k)) return CT_IMG.get(k);
+  const p = (async () => {
+    const e = await ctDemTile(z, x, y), c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'), im = g.createImageData(256, 256);
+    const res = GCA.resAt(GCA.px2lat((y + 0.5) * 256, z), z); let lo = Infinity, hi = -Infinity; for (const v of e) { if (v < lo) lo = v; if (v > hi) hi = v; }
+    for (let j = 0; j < 256; j++) for (let i = 0; i < 256; i++) {
+      const a = (ii, jj) => e[Math.min(255, Math.max(0, jj)) * 256 + Math.min(255, Math.max(0, ii))];
+      const dzdx = (a(i + 1, j) - a(i - 1, j)) / (2 * res), dzdy = (a(i, j + 1) - a(i, j - 1)) / (2 * res);
+      const sh = Math.max(0, Math.min(1, (1 + (-dzdx + dzdy) * 1.6) / Math.sqrt(1 + 3 * (dzdx * dzdx + dzdy * dzdy)) * 0.75)), t = (e[j * 256 + i] - 0) / 400;
+      const o = (j * 256 + i) * 4; im.data[o] = 120 + 110 * sh + 20 * Math.min(1, t); im.data[o + 1] = 135 + 100 * sh; im.data[o + 2] = 105 + 80 * sh; im.data[o + 3] = 255;
+    }
+    g.putImageData(im, 0, 0); return c;
+  })();
+  CT_IMG.set(k, p); p.catch(() => CT_IMG.delete(k)); return p;
+}
+
+/* ---------- delineation ---------- */
+async function ctRun(list) {
+  const D = S.drain, o = D.siteOpts; let done = 0, fail = 0;
+  for (const i of list) {
+    const s = D.sites[i], lat = GCA.parseCoord(s.lat, true), lon = GCA.parseCoord(s.lon, false);
+    if (lat === null || lon === null) { s.res = { ok: false, warnings: ['Enter the latitude and longitude (decimal degrees, or degrees, minutes and seconds with N/S/E/W).'] }; fail++; continue; }
+    ctStatus(`Tracing the catchment of ${s.id}…`);
+    try {
+      const r = await GCA.delineate(lat, lon, { snap: nn(o.snap) ?? 60, zoom: Math.min(14, Math.max(11, nn(o.zoom) ?? 13)), onProgress: (m) => ctStatus(`${s.id}: ${m}…`) }, ctDemTile);
+      if (r.ok && (lat < 4.4 || lat > 11.3 || lon < -3.4 || lon > 1.3)) r.warnings.push('The site is outside Ghana: check the coordinates (latitude north first, longitudes west are negative).');
+      s.res = r; s.res.when = new Date().toISOString().slice(0, 10); done++;
+    } catch (err) { s.res = { ok: false, warnings: [`The elevation tiles could not be read (${err.message}). Tracing a catchment needs an internet connection.`] }; fail++; }
+  }
+  ctStatus(''); save(); render(); toast(fail ? `${done} catchment${done === 1 ? '' : 's'} traced, ${fail} not.` : `${done} catchment${done === 1 ? '' : 's'} traced.`);
+}
+function ctStatus(t) { const el = document.getElementById('ctStatus'); if (el) { el.textContent = t; el.style.display = t ? '' : 'none'; } }
+
+/* ---------- map drawing ---------- */
+/* Chaikin corner cutting, for drawing only: takes the staircase off cell-edge outlines */
+function ctSmooth(pts, closed, n = 2) { let p = pts; for (let it = 0; it < n; it++) { const q = closed ? [] : [p[0]], m = p.length; for (let i = 0; i < (closed ? m : m - 1); i++) { const a = p[i], b = p[(i + 1) % m]; q.push([0.75 * a[0] + 0.25 * b[0], 0.75 * a[1] + 0.25 * b[1]], [0.25 * a[0] + 0.75 * b[0], 0.25 * a[1] + 0.75 * b[1]]); } if (!closed) q.push(p[m - 1]); p = q; } return p; }
+function ctNiceScale(m) { const p = 10 ** Math.floor(Math.log10(m)), r = m / p; return (r >= 5 ? 5 : r >= 2 ? 2 : 1) * p; }
+function ctFmtLen(m) { return m >= 1000 ? `${f(m / 1000, m >= 10000 ? 0 : 1)} km` : `${Math.round(m)} m`; }
+/* sites: [{ site, res, d (design) }]; returns a PNG data URL */
+async function ctDrawMap(items, opts) {
+  opts = opts || {}; const W = opts.w || 900, H = opts.h || 600, k = Math.min(3, Math.max(2, Math.round(window.devicePixelRatio || 2))), cw = W * k, ch = H * k;
+  const base = CT_BASE[opts.basemap] || CT_BASE.esri;
+  const pts = items.flatMap(({ res }) => [...res.boundary, res.outlet]); if (!pts.length) return null;
+  const xs = pts.map((p) => GCA.lon2px(p[1], 0)), ys = pts.map((p) => GCA.lat2px(p[0], 0));
+  const pad = 0.14 * (+opts.view || 1), bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys);
+  const bw = Math.max(bx1 - bx0, 1e-7), bh = Math.max(by1 - by0, 1e-7), s0 = Math.min(cw / (bw * (1 + 2 * pad)), ch / (bh * (1 + 2 * pad))) / (+opts.view || 1);
+  const cx = (bx0 + bx1) / 2, cy = (by0 + by1) / 2, P = (lat, lon) => [(GCA.lon2px(lon, 0) - cx) * s0 + cw / 2, (GCA.lat2px(lat, 0) - cy) * s0 + ch / 2];
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch; const g = c.getContext('2d');
+  g.fillStyle = '#eef0ea'; g.fillRect(0, 0, cw, ch);
+  let note = '', drawn = false;
+  // basemap tiles
+  if (opts.basemap !== 'none') {
+    const zt = Math.max(1, Math.min(base.max, Math.ceil(Math.log2(s0)))), sc = s0 / 2 ** zt, tpx = 256 * sc;
+    const gx0 = (cx - cw / 2 / s0) * 2 ** zt / 256, gy0 = (cy - ch / 2 / s0) * 2 ** zt / 256, gx1 = (cx + cw / 2 / s0) * 2 ** zt / 256, gy1 = (cy + ch / 2 / s0) * 2 ** zt / 256;
+    const jobs = [];
+    for (let ty = Math.floor(gy0); ty <= Math.floor(gy1); ty++) for (let tx = Math.floor(gx0); tx <= Math.floor(gx1); tx++) {
+      const dx = (tx * 256 / 2 ** zt - cx) * s0 + cw / 2, dy = (ty * 256 / 2 ** zt - cy) * s0 + ch / 2;
+      jobs.push((opts.basemap === 'relief' ? ctReliefTile(zt, tx, ty) : ctImg(base.url(zt, tx, ty))).then((im) => ({ im, dx, dy })).catch(() => null));
+    }
+    const got = await Promise.all(jobs); g.imageSmoothingQuality = 'high';
+    got.forEach((t) => { if (t) { drawn = true; g.drawImage(t.im, Math.floor(t.dx), Math.floor(t.dy), Math.ceil(tpx) + 1, Math.ceil(tpx) + 1); } });
+    if (!got.some(Boolean)) note = `The ${base.label.toLowerCase()} background could not be loaded (no connection, or the server refused); choose another background or shaded relief.`; else if (got.some((t) => !t)) note = 'Some background tiles could not be loaded.';
+    try { g.getImageData(0, 0, 1, 1); } catch (_) { note = 'The background could not be used (the tile server refused); shown without it.'; drawn = false; g.clearRect(0, 0, cw, ch); g.fillStyle = '#eef0ea'; g.fillRect(0, 0, cw, ch); }
+  }
+  const sat = opts.basemap === 'esri';
+  const line = (arr, col, wid, halo, dash) => { if (arr.length < 2) return; g.beginPath(); arr.forEach((p, i) => { const [x, y] = P(p[0], p[1]); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.lineJoin = g.lineCap = 'round';
+    if (halo) { g.setLineDash([]); g.strokeStyle = halo; g.lineWidth = wid + 3.5 * k; g.stroke(); } g.setLineDash(dash ? dash.map((v) => v * k) : []); g.strokeStyle = col; g.lineWidth = wid; g.stroke(); g.setLineDash([]); };
+  const text = (t, x, y, o = {}) => { g.font = `${o.b ? '700 ' : ''}${(o.fs || 13) * k}px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`; g.textAlign = o.a || 'left'; g.textBaseline = 'alphabetic';
+    g.lineJoin = 'round'; g.strokeStyle = o.halo || 'rgba(255,255,255,0.95)'; g.lineWidth = 4 * k; g.strokeText(t, x, y); g.fillStyle = o.c || '#111'; g.fillText(t, x, y); };
+  // catchments
+  items.forEach(({ res }) => {
+    const ring = ctSmooth(res.boundary, true);
+    g.beginPath(); ring.forEach((p, i) => { const [x, y] = P(p[0], p[1]); i ? g.lineTo(x, y) : g.moveTo(x, y); }); g.closePath(); g.fillStyle = sat ? 'rgba(255,214,0,0.14)' : 'rgba(255,190,0,0.16)'; g.fill();
+    line([...ring, ring[0]], '#ffd400', 3 * k, 'rgba(0,0,0,0.75)');
+    res.streams.forEach((s) => line(ctSmooth(s, false), '#19b5ff', 1.8 * k, 'rgba(0,30,60,0.6)'));
+    line(ctSmooth(res.path, false), '#ff3b30', 2.4 * k, 'rgba(0,0,0,0.6)', [7, 4]);
+  });
+  items.forEach(({ site, res, d }) => {
+    const [x, y] = P(res.outlet[0], res.outlet[1]);
+    g.beginPath(); g.arc(x, y, 8 * k, 0, 2 * Math.PI); g.fillStyle = '#fff'; g.fill(); g.lineWidth = 2.5 * k; g.strokeStyle = '#111'; g.stroke();
+    g.beginPath(); g.arc(x, y, 3.5 * k, 0, 2 * Math.PI); g.fillStyle = '#d0021b'; g.fill();
+    const lab = `${site.id}${items.length > 1 ? ` · ${f(res.areaKm2, res.areaKm2 < 1 ? 2 : 1)} km²` : ''}`; text(lab, x + 12 * k, y - 10 * k, { b: true, fs: 14 });
+  });
+  // data box for a single site
+  if (items.length === 1 && W >= 600) {
+    const { site, res, d } = items[0], fl = d && d.flood && d.flood.ok ? d.flood : null, sz = d && d.sized;
+    const rows = [[`${site.id}${site.name ? ` — ${site.name}` : ''}`, true], [`Outlet ${f(res.outlet[0], 5)}°, ${f(res.outlet[1], 5)}°  (ground ${f(res.zOut, 0)} m)`],
+      [`Catchment area ${f(res.areaKm2, res.areaKm2 < 1 ? 3 : 2)} km² (${f(res.areaKm2 * 100, 1)} ha)`, true], [`Longest flow path ${ctFmtLen(res.L)}, fall ${f(res.H, 0)} m, slope ${f(res.S * 100, 2)}%`]];
+    if (fl) rows.push([`Tc ${f(fl.tcMin, 0)} min, ${fl.Tr}-year intensity ${f(fl.I, 0)} mm/h, C ${f(fl.Cw, 2)}`], [`Design flood Q${fl.Tr} = ${f(fl.Q, 2)} m³/s`, true]);
+    if (sz) rows.push([`Culvert: ${sz.cells} × ${sz.B ? `${f(sz.B, 1)} × ${f(sz.D, 1)} m box` : `${f(sz.D * 1000, 0)} mm pipe`}${sz.cells > 1 ? 's' : ''}, HW/D ${f(sz.r.b.hwD, 2)}`, true]);
+    else if (fl) rows.push(['No standard culvert up to six barrels: consider a bridge', true]);
+    g.font = `${13 * k}px system-ui, sans-serif`; const bwid = Math.max(...rows.map(([t, b]) => { g.font = `${b ? '700 ' : ''}${13 * k}px system-ui, sans-serif`; return g.measureText(t).width; })) + 22 * k, bh2 = rows.length * 19 * k + 14 * k;
+    g.fillStyle = 'rgba(255,255,255,0.92)'; g.strokeStyle = '#333'; g.lineWidth = 1 * k; g.fillRect(10 * k, 10 * k, bwid, bh2); g.strokeRect(10 * k, 10 * k, bwid, bh2);
+    rows.forEach(([t, b], i) => { g.font = `${b ? '700 ' : ''}${13 * k}px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`; g.textAlign = 'left'; g.fillStyle = '#111'; g.fillText(t, 21 * k, 10 * k + 22 * k + i * 19 * k); });
+  }
+  // north arrow
+  { const x = cw - 30 * k, y = 20 * k; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 9 * k, y + 26 * k); g.lineTo(x, y + 20 * k); g.lineTo(x - 9 * k, y + 26 * k); g.closePath(); g.fillStyle = '#111'; g.strokeStyle = '#fff'; g.lineWidth = 2 * k; g.stroke(); g.fill(); text('N', x, y + 44 * k, { a: 'center', b: true, fs: 14 }); }
+  // scale bar
+  { const lat0 = GCA.px2lat(cy, 0), mPerPx = GCA.resAt(lat0, 0) / s0, len = ctNiceScale(mPerPx * cw * 0.22), L = len / mPerPx, x = 14 * k, y = ch - (W < 600 ? 66 : 30) * k;
+    g.fillStyle = 'rgba(255,255,255,0.9)'; g.fillRect(x - 6 * k, y - 22 * k, L + 12 * k + 40 * k, 34 * k);
+    g.fillStyle = '#111'; g.fillRect(x, y, L / 2, 6 * k); g.fillStyle = '#fff'; g.fillRect(x + L / 2, y, L / 2, 6 * k); g.strokeStyle = '#111'; g.lineWidth = 1.2 * k; g.strokeRect(x, y, L, 6 * k);
+    text('0', x, y - 5 * k, { a: 'center', fs: 11.5 }); text(ctFmtLen(len), x + L, y - 5 * k, { a: 'center', fs: 11.5 }); }
+  // legend and credits
+  { const lg = [['#ffd400', 'Catchment boundary'], ['#19b5ff', 'Streams (elevation model)'], ['#ff3b30', 'Longest flow path'], ['#d0021b', 'Culvert outlet']], x = W < 600 ? 10 * k + (Math.max(...lg.map(([, t]) => { g.font = `${12 * k}px system-ui, sans-serif`; return g.measureText(t).width; })) + 40 * k) : cw - 10 * k;
+    g.font = `${12 * k}px system-ui, sans-serif`; const lw = Math.max(...lg.map(([, t]) => g.measureText(t).width)) + 40 * k, top = W < 600 || items.length > 1 && W < 600 ? 10 * k : ch - (lg.length * 18 + 34) * k;
+    g.fillStyle = 'rgba(255,255,255,0.9)'; g.fillRect(x - lw, top, lw, lg.length * 18 * k + 10 * k);
+    lg.forEach(([col, t], i) => { const yy = top + 16 * k + i * 18 * k; g.strokeStyle = col; g.lineWidth = 4 * k; g.beginPath(); g.moveTo(x - lw + 8 * k, yy - 4 * k); g.lineTo(x - lw + 28 * k, yy - 4 * k); g.stroke(); g.fillStyle = '#111'; g.textAlign = 'left'; g.fillText(t, x - lw + 34 * k, yy); });
+    const cred = [drawn ? base.credit : '', `${opts.basemap === 'relief' && drawn ? 'Relief and elevation' : 'Elevation'}: SRTM via AWS Terrain Tiles; catchment traced in GeoLab`].filter(Boolean).join(' · ');
+    g.font = `${10.5 * k}px system-ui, sans-serif`; const parts = g.measureText(cred).width > cw - 20 * k ? cred.split(/ · |; /) : [cred];
+    parts.reverse().forEach((t, i) => text(t, cw - 10 * k, ch - (8 + i * 14) * k, { a: 'right', fs: 10.5 })); }
+  let url = null; try { url = c.toDataURL('image/png'); } catch (_) { url = null; }
+  return { url, note, w: W, h: H };
+}
+const ctW = () => Math.min(900, Math.max(320, Math.round(((document.getElementById('main') || document.body).clientWidth - 48) / 20) * 20));
+const ctKey = (items, o) => JSON.stringify([o.basemap, o.view, o.w || 900, o.h || 600, items.map(({ site, res, d }) => [site.id, site.name, res.outlet, res.areaKm2, d && d.flood && d.flood.ok ? +d.flood.Q.toFixed(3) : 0, d && d.sized ? [d.sized.cells, d.sized.D, d.sized.B] : 0])]);
+function ctFig(m, alt) { return `<figure class="ctmap" style="margin:8px 0"><img src="${m.url}" width="${m.w}" height="${m.h}" alt="${esc(alt)}" style="width:100%;max-width:${m.w}px;height:auto;display:block;border:1px solid var(--line)">${m.note ? `<figcaption class="sub">${esc(m.note)}</figcaption>` : ''}</figure>`; }
+function ctMapImg(items, o, alt) {
+  const key = ctKey(items, o), m = CT_MAPS.get(key);
+  if (m && m.url) return ctFig(m, alt);
+  return `<figure class="ctmap" data-ctkey="${esc(key)}" data-alt="${esc(alt)}" style="margin:8px 0"><div class="sub" style="aspect-ratio:${(o.w || 900)}/${(o.h || 600)};max-width:${o.w || 900}px;display:grid;place-items:center;border:1px dashed var(--line)">Drawing the map…</div></figure>`;
+}
+const CT_PENDING = new Map();
+function ctItems(which) { return S.drain.sites.map((site, k) => ({ site, res: site.res, d: R.ct[k], k })).filter((x) => x.res && x.res.ok && (which === 'all' || x.k === which)); }
+async function ctFillMaps() {
+  const figs = [...document.querySelectorAll('figure.ctmap[data-ctkey]')]; if (!figs.length) return;
+  const o = S.drain.siteOpts;
+  for (const fig of figs) {
+    const key = fig.getAttribute('data-ctkey'); let job = CT_PENDING.get(key);
+    if (!job) { const spec = JSON.parse(key), view = spec[1], ids = spec[4].map((x) => x[0]); const items = ctItems('all').filter((x) => ids.includes(x.site.id));
+      job = ctDrawMap(items, { basemap: spec[0], view, w: spec[2], h: spec[3] }).then((m) => { CT_MAPS.set(key, m || { url: null, note: 'No map.' }); return m; }).finally(() => CT_PENDING.delete(key)); CT_PENDING.set(key, job); }
+    job.then((m) => { document.querySelectorAll('figure.ctmap[data-ctkey]').forEach((el) => { if (el.getAttribute('data-ctkey') !== key) return; el.outerHTML = m && m.url ? ctFig(m, el.getAttribute('data-alt') || 'Catchment map') : `<p class="note">${esc((m && m.note) || 'The map could not be drawn.')}</p>`; }); });
+  }
+}
+
+/* ---------- sheet ---------- */
+function ctSchedule(forReport) {
+  const rows = S.drain.sites.map((s, k) => ({ s, r: s.res, d: R.ct[k] })).filter(({ r }) => r && r.ok); if (!rows.length) return '';
+  return `<div class="tbl-wrap"><table>${thr(['<Site', '<Location', 'Latitude, longitude', 'Area (km²)', 'Flow path (m)', 'Slope (%)', 'Tc (min)', 'Tr (years)', 'I (mm/h)', 'Q (m³/s)', '<Proposed culvert', 'HW/D', 'Outlet V (m/s)'])}<tbody>
+    ${rows.map(({ s, r, d }) => { const fl = d && d.flood && d.flood.ok ? d.flood : null, z = d && d.sized;
+      return `<tr><td style="text-align:left">${esc(s.id)}</td><td style="text-align:left;white-space:normal;min-width:120px">${esc(s.name)}</td><td class="num">${f(r.outlet[0], 5)}, ${f(r.outlet[1], 5)}</td><td class="num">${f(r.areaKm2, 3)}</td><td class="num">${f(r.L, 0)}</td><td class="num">${f(r.S * 100, 2)}</td>
+        <td class="num">${fl ? f(fl.tcMin, 0) : '—'}</td><td class="num">${fl ? fl.Tr : '—'}</td><td class="num">${fl ? f(fl.I, 0) : '—'}</td><td class="num"><b>${fl ? f(fl.Q, 2) : '—'}</b></td>
+        <td style="text-align:left;white-space:normal">${z ? `${z.cells} × ${z.B ? `${f(z.B, 1)} × ${f(z.D, 1)} m box` : `${f(z.D * 1000, 0)} mm pipe`}${z.cells > 1 ? 's' : ''}` : fl ? 'bridge or larger box' : '—'}</td><td class="num">${z ? f(z.r.b.hwD, 2) : '—'}</td><td class="num">${z ? f(z.r.b.Vo, 2) : '—'}</td></tr>`; }).join('')}</tbody></table></div>
+    ${forReport ? '' : '<p class="sub">Each flood uses the rainfall station, road class and Table 13.2 return period above, the land use chosen for the site, Kirpich with the traced flow path, and the culvert type, length and slope of the Culvert sheet unless entered for the site.</p>'}`;
+}
+function ctOut() {
+  const D = S.drain, L = D.sites; if (!L.length) return '<p class="sub">Add culvert sites, or paste a list of coordinates.</p>';
+  const i = curOf(L, 'cts'), s = L[i], r = s.res, d = R.ct[i];
+  let body = '';
+  if (!r) body = '<p class="sub">Press <b>Trace catchment</b> to find the area draining to this site from the elevation model.</p>';
+  else if (!r.ok) body = notes(r.warnings);
+  else {
+    const fl = d && d.flood && d.flood.ok ? d.flood : null, z = d && d.sized;
+    body = `${(() => { const w = ctW(); return ctMapImg([{ site: s, res: r, d }], { basemap: D.siteOpts.basemap, view: s.view, w, h: w < 600 ? Math.round(w * 1.2) : Math.round((w * 2) / 3) }, `Catchment of ${s.id}`); })()}
+      <div class="results">${tile('Catchment area', f(r.areaKm2, r.areaKm2 < 1 ? 3 : 2), 'km²', `${f(r.areaKm2 * 100, 1)} ha; ${r.cells} cells of ${f(r.cell, 0)} m`, true)}${tile('Longest flow path', f(r.L, 0), 'm', `fall ${f(r.H, 1)} m`)}${tile('Slope H/L', f(r.S * 100, 2), '%', `10–85 slope ${f(r.S1085 * 100, 2)}%`)}
+        ${fl ? `${tile('Time of concentration', f(fl.tcMin, 0), 'min', 'Kirpich (eq. 13.15)')}${tile('Design flood', f(fl.Q, 2), 'm³/s', `${fl.Tr}-year, ${f(fl.I, 0)} mm/h, C ${f(fl.Cw, 2)}`, true)}` : ''}
+        ${z ? tile('Proposed culvert', `${z.cells} × ${z.B ? `${f(z.B, 1)}×${f(z.D, 1)}` : f(z.D * 1000, 0)}`, z.B ? 'm box' : 'mm pipe', `HW/D ${f(z.r.b.hwD, 2)}, V ${f(z.r.b.Vo, 2)} m/s`, true) : fl ? tile('Proposed culvert', 'none', '', 'no standard size up to six barrels: bridge') : ''}</div>
+      ${notes(r.warnings)}<div class="btns"><button class="btn" data-act="ctuse">Use this catchment in the flood estimate below</button><button class="btn" data-act="ctzoom" data-i="-1">Zoom in</button><button class="btn" data-act="ctzoom" data-i="1">Zoom out</button><button class="btn" data-act="ctpng">Download map (PNG)</button></div>
+      <p class="sub">Traced ${esc(r.when || '')} from SRTM elevation data (about 30 m) at zoom ${r.z}. Check the boundary against a survey or a 1:50 000 map, especially in flat ground, built-up areas and where roads, embankments or drains divert water.</p>`;
+  }
+  return body;
+}
+function ctSheet() {
+  const D = S.drain, L = D.sites, o = D.siteOpts, i = curOf(L, 'cts'), s = L[i], P = `drain.sites.${i}`;
+  const chips = `<div class="chips" role="group" aria-label="Culvert sites">${L.map((q, k) => `<button class="chip" data-act="ctsel" data-i="${k}" aria-pressed="${k === i}">${esc(q.id)} <span class="num">${q.res && q.res.ok ? `${f(q.res.areaKm2, 2)} km²` : esc(q.name || '—')}</span></button>`).join('')}
+    <button class="btn" data-act="ctadd">Add site</button>${s ? `<button class="btn" data-act="ctdel">Remove ${esc(s.id)}</button>` : ''}</div>`;
+  const types = Object.fromEntries(Object.entries(GD.C_PRESETS).map(([k, v]) => [k, `${v[0]} — C ${v[1]}`]));
+  return `<div class="sheet"><h2>Culvert sites and catchments</h2><p class="sub">Enter the coordinates of each culvert or bridge site. GeoLab traces the catchment that drains to it from the SRTM elevation model, measures the area, flow path and slope, works out the design flood and proposes a culvert, and draws the catchment on a satellite image, a street map or shaded relief. Tracing and maps need an internet connection; the results are saved with the project.</p>
+    ${chips}
+    ${s ? `<div class="fields">${field('Site no.', `${P}.id`)}${field('Name or chainage', `${P}.name`, { wide: true })}${field('Latitude', `${P}.lat`, { ph: '6.6885 or 6°41\'19"N' })}${field('Longitude', `${P}.lon`, { ph: '-1.6244 or 1°37\'28"W' })}
+      ${sel(`${P}.type`, types, s.type, 'Land use (runoff coefficient)', true)}${field('C (override)', `${P}.C`, { num: 1 })}${sel(`${P}.kind`, Object.fromEntries(Object.entries(GD.FREQ).map(([k, v]) => [k, v[0]])), s.kind, 'Structure type', true)}${field('Return period', `${P}.Tr`, { num: 1, unit: 'years', ph: 'Table 13.2' })}
+      ${field('Culvert length', `${P}.length`, { num: 1, unit: 'm', ph: D.culvert.L || '12' })}${field('Culvert slope', `${P}.So`, { num: 1, unit: '%', ph: D.culvert.So || '1.0' })}${field('Allowable headwater', `${P}.AHW`, { num: 1, unit: 'm' })}</div>
+      <div class="btns"><button class="btn primary" data-act="ctrun">Trace catchment</button><button class="btn" data-act="ctall">Trace all sites</button><button class="btn" data-act="ctgps">Use my location</button></div>` : ''}
+    <p class="note info" id="ctStatus" style="display:none"></p>
+    <details class="share"><summary>Paste a list of sites, and options</summary><div style="margin-top:8px">
+      <div class="field wide"><label for="f-drain.siteOpts.paste">One site a line: number, latitude, longitude, name or chainage</label><textarea id="f-drain.siteOpts.paste" data-bind="drain.siteOpts.paste" placeholder="C-03, 6.7021, -1.5893, km 5+200&#10;C-04, 6°42'30&quot;N, 1°35'10&quot;W, km 6+050">${esc(o.paste)}</textarea></div>
+      <div class="btns"><button class="btn" data-act="ctpaste">Add these sites</button></div>
+      <div class="fields">${sel('drain.siteOpts.basemap', Object.fromEntries(Object.entries(CT_BASE).map(([k, v]) => [k, v.label])), o.basemap, 'Map background', true)}${field('Snap the outlet to a stream within', 'drain.siteOpts.snap', { num: 1, unit: 'm' })}${sel('drain.siteOpts.zoom', { 14: 'Fine (10 m cells, small catchments)', 13: 'Normal (19 m cells)', 12: 'Coarse (38 m cells, large catchments)' }, o.zoom, 'Elevation detail')}</div>
+      <p class="sub">The satellite background is Esri World Imagery, used under Esri's terms with the credit shown on the map; the street map is OpenStreetMap. If a background will not load, choose shaded relief, which is made from the same elevation data.</p></div></details>
+    <div id="ctOut">${ctOut()}</div>
+    ${R.ctHas ? `<h3 class="lbl" style="margin:18px 0 6px">All sites</h3>${ctItems('all').length > 1 ? (() => { const w = ctW(); return ctMapImg(ctItems('all'), { basemap: o.basemap, view: '1', w, h: w < 600 ? Math.round(w * 1.2) : Math.round((w * 2) / 3) }, 'All catchments'); })() : ''}${ctSchedule()}` : ''}</div>`;
+}
+function catchClick(a, btn, i) {
+  const D = S.drain, L = D.sites, cur = () => curOf(L, 'cts');
+  switch (a) {
+    case 'ctsel': S.ui.cts = i; return true;
+    case 'ctadd': L.push(ctSite(L.length + 1)); S.ui.cts = L.length - 1; return true;
+    case 'ctdel': L.splice(cur(), 1); S.ui.cts = Math.max(0, (S.ui.cts || 0) - 1); return true;
+    case 'ctrun': ctRun([cur()]); return false;
+    case 'ctall': ctRun(L.map((_, k) => k)); return false;
+    case 'ctpaste': { const add = GCA.parseSites(D.siteOpts.paste); if (!add.length) { toast('No coordinates found. Use: number, latitude, longitude, name.'); return false; }
+      add.forEach((x) => L.push(ctSite(L.length + 1, { ...x, id: x.id || `C-${String(L.length + 1).padStart(2, '0')}` }))); D.siteOpts.paste = ''; S.ui.cts = L.length - 1; toast(`${add.length} site${add.length > 1 ? 's' : ''} added.`); return true; }
+    case 'ctgps': if (!navigator.geolocation) { toast('Location is not available on this device.'); return false; }
+      navigator.geolocation.getCurrentPosition((p) => { const s = L[cur()]; s.lat = p.coords.latitude.toFixed(6); s.lon = p.coords.longitude.toFixed(6); s.res = null; save(); render(); toast(`Location set (±${Math.round(p.coords.accuracy)} m).`); }, () => toast('Could not get the location.'), { enableHighAccuracy: true, timeout: 20000 }); return false;
+    case 'ctzoom': { const s = L[cur()]; s.view = String(Math.min(8, Math.max(0.5, (+s.view || 1) * (i > 0 ? 1.6 : 1 / 1.6)))); return true; }
+    case 'ctuse': { const s = L[cur()], r = s.res; if (!r || !r.ok) return false; const u = D.unit, A = u === 'km2' ? r.areaKm2 : u === 'm2' ? r.areaKm2 * 1e6 : r.areaKm2 * 100;
+      D.areas = [drArea({ name: `${s.id} catchment`, A: String(+A.toFixed(4)), C: s.C, type: s.type })]; D.L = String(Math.round(r.L)); D.S = String(+(r.S * 100).toFixed(3)); D.title = D.title || `Culvert ${s.id}${s.name ? `, ${s.name}` : ''}`; D.kind = s.kind; if (s.Tr) D.Tr = s.Tr;
+      toast(`${s.id}: area, flow path and slope copied to the flood estimate.`); return true; }
+    case 'ctpng': { const s = L[cur()]; if (!s.res || !s.res.ok) return false; toast('Drawing the map…');
+      ctDrawMap([{ site: s, res: s.res, d: R.ct[cur()] }], { basemap: D.siteOpts.basemap, view: s.view, w: 900, h: 600 }).then((m) => { if (!m || !m.url) { toast('The map could not be drawn.'); return; } const el = document.createElement('a'); el.href = m.url; el.download = `${s.id} catchment.png`; document.body.appendChild(el); el.click(); el.remove(); }); return false; }
+    default: return false;
+  }
+}
+function catchReport() {
+  if (!R.ctHas) return ''; const o = S.drain.siteOpts, all = ctItems('all');
+  return `<h4>Culvert sites and catchments</h4>${all.length > 1 ? ctMapImg(all, { basemap: o.basemap, view: '1' }, 'All catchments') : ''}${ctSchedule(true)}
+    ${all.map((x) => `<h4>${esc(x.site.id)}${x.site.name ? ` — ${esc(x.site.name)}` : ''}</h4>${ctMapImg([x], { basemap: o.basemap, view: x.site.view }, `Catchment of ${x.site.id}`)}${notes(x.res.warnings)}`).join('')}
+    <p class="sub">Catchments traced from SRTM 1 arc-second elevation data (AWS Terrain Tiles) by depression filling (Priority-Flood) and D8 flow directions; flow path slope H/L for Kirpich (Road Design Guide eq. 13.15). Boundaries should be confirmed on site or on survey maps.</p>`;
+}
+function catchMethods(meth) { if (R.ctHas) meth.add('Catchments: traced from SRTM elevation data (AWS Terrain Tiles) by Priority-Flood depression filling and D8 flow directions, with the area, longest flow path and slope feeding the Rational method and the culvert sizing'); }
+function catchConclusions(con, recs) {
+  if (!R.ctHas) return;
+  S.drain.sites.forEach((s, k) => { const r = s.res, d = R.ct[k]; if (!r || !r.ok || !d || !d.flood || !d.flood.ok) return; const z = d.sized;
+    con.push(`${s.id}${s.name ? ` (${s.name})` : ''}: catchment ${f(r.areaKm2, 3)} km², design flood ${f(d.flood.Q, 2)} m³/s (${d.flood.Tr}-year)${z ? `; proposed culvert ${z.cells} × ${z.B ? `${f(z.B, 1)} × ${f(z.D, 1)} m box` : `${f(z.D * 1000, 0)} mm pipe`}${z.cells > 1 ? 's' : ''}` : '; no standard culvert is enough, so a bridge is needed'}.`); });
+  recs.push('Confirm the traced catchment boundaries on site or on survey maps before the culvert sizes are finalised.');
+}
+function catchText(L) { S.drain.sites.forEach((s, k) => { const r = s.res, d = R.ct[k]; if (r && r.ok) L.push(`${s.id} ${s.name}: ${f(r.outlet[0], 5)}, ${f(r.outlet[1], 5)}; area ${f(r.areaKm2, 3)} km2, flow path ${f(r.L, 0)} m, slope ${f(r.S * 100, 2)}%${d && d.flood && d.flood.ok ? `, Q ${f(d.flood.Q, 2)} m3/s` : ''}${d && d.sized ? `, culvert ${d.sized.cells} x ${d.sized.B ? `${d.sized.B} x ${d.sized.D} m box` : `${d.sized.D * 1000} mm pipe`}` : ''}`); }); }
+
 /* ---------- Retaining walls and culvert headwalls ----------
    Inlined into the page script by build.js (at the WALLUI marker in app.html). Calculations in wall.js (window.GeoWall).
    The foundation soil can be imported from a borehole; a culvert headwall can be set up from the Drainage tab. */
@@ -9124,7 +9575,7 @@ function pitsReport(add, M) {
 
 
 const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, drain: renderDrain, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, wall: renderWall, pits: renderPits, conc: renderConc, feedback: renderFeedback, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
-function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); if (S.ui.tab === 'drain') brCentre(); save(); }
+function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); if (S.ui.tab === 'drain') brCentre(); if (S.ui.tab === 'drain' || S.ui.tab === 'report') ctFillMaps(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
 function refresh() {

@@ -230,6 +230,7 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
 <script>/*WALL*/</script>
 <script>/*PITS*/</script>
 <script>/*BRIDGE*/</script>
+<script>/*CATCH*/</script>
 <script>
 (function () {
 'use strict';
@@ -1983,11 +1984,12 @@ function refreshRoad() {
 /*FEEDBACKUI*/
 /*DRAINUI*/
 /*BRIDGEUI*/
+/*CATCHUI*/
 /*WALLUI*/
 /*PITSUI*/
 
 const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, drain: renderDrain, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, wall: renderWall, pits: renderPits, conc: renderConc, feedback: renderFeedback, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
-function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); if (S.ui.tab === 'drain') brCentre(); save(); }
+function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); if (S.ui.tab === 'drain') brCentre(); if (S.ui.tab === 'drain' || S.ui.tab === 'report') ctFillMaps(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
 function refresh() {

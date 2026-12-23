@@ -27,6 +27,11 @@ self.addEventListener('fetch', (e) => {
     }));
     return;
   }
+  // elevation tiles for catchment tracing: cache first, so a traced area can be traced again offline
+  if (url.hostname === 's3.amazonaws.com' && url.pathname.startsWith('/elevation-tiles-prod/')) {
+    e.respondWith(caches.open('geolab-elevation').then(async (c) => { const hit = await c.match(req); if (hit) return hit; const res = await fetch(req); if (res.ok) c.put(req, res.clone()); return res; }));
+    return;
+  }
   if (url.origin !== self.location.origin) return;
   // app files: cache first (a new version arrives as a new service worker)
   e.respondWith(caches.match(req, { ignoreSearch: true }).then((hit) => {
