@@ -29,4 +29,29 @@ near(D.critical('box', 2, 2, 4), Math.cbrt(4 / 9.81), 1e-9, 'box dc');
   assert.ok(D.culvert({ ...e.culvert, D: '0.6', Q: '0.3', cls: 'B' }).warnings.some((w) => /minimum 1\.2/.test(w))); }
 assert.deepStrictEqual([1, 2.5, 4, 5, 7].map(D.endTreatment).map((t) => t.split(' ')[0]), ['None', 'CE-1', 'CE-1', 'CE-1', 'Special']);
 
+// Side drains (Manning; flow collected along the drain)
+{
+  const rect = D.openSection(1, 0, 0);
+  near(D.manning(rect(0.5), 0.015, 0.01), 1.3228, 1e-4, 'Manning rectangle'); near(D.chNormal(rect, 1.3228, 0.015, 0.01, 5), 0.5, 1e-4, 'normal depth');
+  near(D.openSection(0.5, 2, 2)(0.3).A, 0.33, 1e-12, 'trapezoid area');
+  // rectangle 0.6 × 0.5 m, 0.1 m freeboard, concrete, 1%: capacity at 0.4 m = 0.24 × 0.1714^(2/3) × 0.1 / 0.015 = 0.4938 m³/s
+  const a = D.sideDrain({ shape: 'rect', b: 0.6, depth: 0.5, minDepth: 0.5, freeboard: 0.1, slope: 1, lining: 'concrete', Q: 0.3 }, {});
+  near(a.capacity, 0.4938, 1e-3, 'U-drain capacity'); assert.ok(a.pass, 'U-drain passes');
+  assert.ok(!D.sideDrain({ shape: 'rect', b: 0.6, depth: 0.5, freeboard: 0.1, slope: 1, lining: 'concrete', Q: 0.6 }, {}).depthOk, 'U-drain overtops');
+  // collected flow: Q = C I W L / 3.6e6 with I at inlet time + travel time from the Appendix C table (Kumasi, Table 13.2 side ditch class D = 5 years)
+  const b = D.sideDrain({ shape: 'trap', b: 0.5, z1: 2, z2: 2, depth: 0.6, slope: 1, lining: 'clay', length: 300, width: 15, C: 0.7 }, { station: 'Kumasi', cls: 'D' });
+  assert.strictEqual(b.Tr, 5); near(b.Q, 0.7 * b.I * 15 * 300 / 3.6e6, 1e-12, 'collected Q'); near(b.t, 10 + 300 / b.V / 60, 1e-4, 'travel time');
+  near(b.I, D.intensity('Kumasi', 5, b.t / 60), 1e-6, 'intensity at t');
+  // earth drain too fast: stable gradient gives vmax; scour checks at h / (S − S stable)
+  const c = D.sideDrain({ shape: 'trap', b: 0.5, z1: 2, z2: 2, depth: 0.6, slope: 4, lining: 'sandy', Q: 0.3 }, {});
+  assert.ok(!c.vOk); const sec = D.openSection(0.5, 2, 2), y = D.chNormal(sec, 0.3, 0.025, c.sStable, 5);
+  near(0.3 / sec(y).A, 0.5, 1e-3, 'stable gradient velocity'); near(c.checkSpacing, 0.2 / (0.04 - c.sStable), 1e-9, 'scour check spacing');
+  assert.deepStrictEqual([1, 2, 3, 5].map(D.turnoutSpacing), [200, 200, 150, 100]);
+  // U-drain minimum depth and standard sections
+  const u = D.sideDrain({ shape: 'rect', b: 0.45, depth: 0.45, freeboard: 0.15, slope: 0.5, lining: 'concrete', Q: 2.5 }, {});
+  assert.ok(u.warnings.some((x) => /0.6 m minimum/.test(x)), 'minimum depth'); assert.ok(u.sizes.every((x) => x.depth >= 0.6));
+  assert.deepStrictEqual([u.best.b, u.best.depth], [1.2, 1.2], 'smallest section for 2.5 m³/s at 0.5%');
+  assert.ok(u.sizes.slice(0, u.sizes.indexOf(u.best)).every((x) => !x.ok), 'no smaller section passes');
+}
+
 console.log('DRAIN TESTS PASSED');

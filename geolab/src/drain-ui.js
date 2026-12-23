@@ -5,13 +5,14 @@ const GD = window.GeoDrain;
 function drArea(x) { return Object.assign({ name: '', A: '', C: '', type: 'farm' }, x || {}); }
 function blankDrain() {
   return { title: '', station: 'Accra', cls: 'D', kind: 'minor', Tr: '', unit: 'ha', L: '', S: '', kf: '1', tc: '', I: '', areas: [drArea()],
-    culvert: { Q: '', cells: '1', inlet: 'rcpSquare', D: '0.9', B: '', L: '12', So: '1.0', n: '', ke: '', TW: '', AHW: '', multilane: false, bed: '', silt: true }, sized: null };
+    culvert: { Q: '', cells: '1', inlet: 'rcpSquare', D: '0.9', B: '', L: '12', So: '1.0', n: '', ke: '', TW: '', AHW: '', multilane: false, bed: '', silt: true }, sized: null, sides: [drSide(1)] };
 }
 function normaliseDrain(o) {
   const b = blankDrain();
-  if (!o.drain) { o.drain = b; if (o.isExample) Object.assign(o.drain, window.GeoDrain.example(), { title: 'Culvert at km 2+350, feeder road near Kumasi (example)' }); }
+  if (!o.drain) { o.drain = b; if (o.isExample) Object.assign(o.drain, window.GeoDrain.example(), { title: 'Culvert at km 2+350, feeder road near Kumasi (example)', sides: drSideExample() }); }
   o.drain = Object.assign(b, o.drain, { culvert: Object.assign(b.culvert, (o.drain || {}).culvert || {}) });
   o.drain.areas = (o.drain.areas || []).map(drArea);
+  o.drain.sides = (Array.isArray(o.drain.sides) && o.drain.sides.length ? o.drain.sides : [drSide(1)]).map((x, k) => drSide(k + 1, x));
 }
 function computeDrain() {
   const D = S.drain;
@@ -19,7 +20,9 @@ function computeDrain() {
   const Q = nn(D.culvert.Q) ?? (R.drFlood.ok ? +R.drFlood.Q.toFixed(3) : null), Qc = nn(D.culvert.Q) === null && R.drFlood.ok ? R.drFlood.Qc : null;
   R.drQFrom = nn(D.culvert.Q) !== null ? 'entered' : R.drFlood.ok ? 'flood estimate' : null;
   R.drCulv = GD.culvert({ ...D.culvert, Q, Qc, cls: D.cls });
-  R.drainHas = R.drFlood.ok || R.drCulv.ok;
+  R.drSides = D.sides.map((x) => GD.sideDrain(x, { station: D.station, cls: D.cls }));
+  R.drSideHas = R.drSides.some((x) => x.ok && x.Q > 0);
+  R.drainHas = R.drFlood.ok || R.drCulv.ok || R.drSideHas;
 }
 const drLabel = () => GD.FREQ[S.drain.kind] ? GD.FREQ[S.drain.kind][0] : '';
 
@@ -70,14 +73,18 @@ function renderDrain() {
         ${field('Manning n', `${Q}.n`, { num: 1, ph: String(I.n) })}${field('Entrance loss ke', `${Q}.ke`, { num: 1, ph: `${I.ke} (Table 13.49)` })}${field('Discharge (override)', `${Q}.Q`, { num: 1, unit: 'm³/s' })}
         ${sel(`${Q}.bed`, { '': 'Outlet channel: not checked', ...Object.fromEntries(Object.entries(GD.VLIMITS).map(([k, v]) => [k, v[0]])) }, C.bed, 'Outlet channel bed (Table 13.52)', true)}</div>
       <div class="fields">${chk(`${Q}.multilane`, 'Multilane road (1.2 m minimum pipe)')}${chk(`${Q}.silt`, 'Water carrying silt')}</div>
-      <div id="drCulv">${drCulvOut()}</div><div id="drCurve" style="max-width:600px">${drCurve()}</div><div class="btns"><button class="btn" data-act="drsize">Find the smallest adequate size</button></div></div></section>`;
+      <div id="drCulv">${drCulvOut()}</div><div id="drCurve" style="max-width:600px">${drCurve()}</div><div class="btns"><button class="btn" data-act="drsize">Find the smallest adequate size</button></div></div>
+    ${drSideSheet()}</section>`;
 }
-function refreshDrain() { const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; }; set('drFlood', drFloodOut()); set('drCulv', drCulvOut()); set('drCurve', drCurve()); }
+function refreshDrain() { const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; }; set('drFlood', drFloodOut()); set('drCulv', drCulvOut()); set('drCurve', drCurve()); set('drSide', drSideOut()); }
 function drainClick(a, btn, i) {
   const D = S.drain;
   switch (a) {
     case 'draddarea': D.areas.push(drArea()); return true;
     case 'drdelarea': D.areas.splice(i, 1); return true;
+    case 'drssel': S.ui.drs = i; return true;
+    case 'drsadd': D.sides.push(drSide(D.sides.length + 1)); S.ui.drs = D.sides.length - 1; return true;
+    case 'drsdel': D.sides.splice(curOf(D.sides, 'drs'), 1); S.ui.drs = Math.max(0, (S.ui.drs || 0) - 1); return true;
     case 'drsize': { const Q = nn(D.culvert.Q) ?? (R.drFlood.ok ? R.drFlood.Q : null); if (!Q) { toast('Work out the design flood first.'); return true; }
       const r = GD.sizeUp({ ...D.culvert, Q, cls: D.cls });
       if (!r) { D.sized = { text: 'No standard size up to six barrels meets HW/D 1.5 and the allowable headwater: consider a bridge or a larger box.' }; return true; }
@@ -86,15 +93,84 @@ function drainClick(a, btn, i) {
     default: return false;
   }
 }
-function drainMethods(meth) { if (R.drainHas) meth.add('Drainage: Rational and Modified Rational methods with the Appendix C rainfall tables and Table 13.2 design frequencies, culvert hydraulics by inlet control (FHWA HDS-5) and outlet control, Ghana Road Design Guide (2023) Chapter 13'); }
+function drainMethods(meth) { if (R.drSideHas) meth.add('Side drains: Manning at normal depth with the flow collected along the drain, Table 13.52 velocity limits, GHA Specification 2007 Table 8.4 turn-outs and cl. 8.21 scour checks'); if (R.drFlood.ok || R.drCulv.ok) meth.add('Drainage: Rational and Modified Rational methods with the Appendix C rainfall tables and Table 13.2 design frequencies, culvert hydraulics by inlet control (FHWA HDS-5) and outlet control, Ghana Road Design Guide (2023) Chapter 13'); }
 function drainReport(add) {
   if (!R.drainHas) return;
-  add('Drainage and culverts', `${R.drFlood.ok ? `<h4>Design flood</h4>${drAreaTable().replace(/<select[^>]*>[\s\S]*?<option value="[^"]*" selected>([^<]*)<\/option>[\s\S]*?<\/select>/g, '$1').replace(/<input[^>]*value="([^"]*)"[^>]*>/g, '$1').replace(/<button[^>]*>[^<]*<\/button>/g, '')}${drFloodOut()}` : ''}${R.drCulv.ok ? `<h4>Culvert</h4>${drCulvOut()}${drCurve(true)}` : ''}`);
+  add('Drainage and culverts', `${R.drFlood.ok ? `<h4>Design flood</h4>${drAreaTable().replace(/<select[^>]*>[\s\S]*?<option value="[^"]*" selected>([^<]*)<\/option>[\s\S]*?<\/select>/g, '$1').replace(/<input[^>]*value="([^"]*)"[^>]*>/g, '$1').replace(/<button[^>]*>[^<]*<\/button>/g, '')}${drFloodOut()}` : ''}${R.drCulv.ok ? `<h4>Culvert</h4>${drCulvOut()}${drCurve(true)}` : ''}${drSideReport()}`);
 }
 function drainConclusions(con, recs) {
+  if (R.drSideHas) recs.push(...drSideRecs());
   if (!R.drCulv.ok) return; con.push(drVerdict());
   const c = R.drCulv;
   if (!c.pass) recs.push(`Enlarge the culvert at ${S.drain.title || 'the crossing'}${S.drain.sized && S.drain.sized.text ? ` (${S.drain.sized.text.split(':')[1].split('(')[0].trim()})` : ''} so that HW/D is at most 1.5 and the headwater is below the allowable level.`);
   if (c.b.Vo > 1.8) recs.push(`Provide outlet protection at ${S.drain.title || 'the culvert'}: ${c.end} (Road Design Guide Table 13.51).`);
 }
-function drainText(H, L) { if (!R.drainHas) return; H('Drainage and culverts'); if (R.drFlood.ok) L.push(`Design flood ${f(R.drFlood.Q, 3)} m3/s (${R.drFlood.Tr}-year, ${S.drain.station}).`); if (R.drCulv.ok) L.push(drVerdict()); }
+function drainText(H, L) { if (!R.drainHas) return; H('Drainage and culverts'); if (R.drFlood.ok) L.push(`Design flood ${f(R.drFlood.Q, 3)} m3/s (${R.drFlood.Tr}-year, ${S.drain.station}).`); if (R.drCulv.ok) L.push(drVerdict());
+  R.drSides.forEach((r, k) => { const d = S.drain.sides[k]; if (r.ok && r.Q > 0) L.push(`Side drain ${d.id} ${d.location}: ${GD.DRAIN_SHAPES[r.shape]}, ${r.D} m deep, ${r.slopePct}%: Q ${f(r.Q, 3)} m3/s, depth ${f(r.y, 3)} m, V ${f(r.V, 2)} m/s ${r.pass ? 'PASS' : 'FAIL'}`); }); }
+
+/* ---------- side drains ---------- */
+function drSide(n, x) {
+  return Object.assign({ id: `SD-${String(n).padStart(2, '0')}`, location: '', shape: 'rect', b: '0.6', z1: '2', z2: '2', depth: '0.6', minDepth: '0.6', freeboard: '0.15', slope: '', lining: 'concrete', n: '', vmax: '', vmin: '0.6', silt: false,
+    Tr: '', length: '', width: '', C: '', inletTime: '10', I: '', Q: '', Qin: '', checkHeight: '0.2' }, x || {});
+}
+function drSideExample() { return [drSide(1, { location: 'Town section km 2+100 to 2+500, RHS', slope: '0.5', length: '400', width: '30', C: '0.85' }),
+  drSide(2, { location: 'Rural section km 3+000 to 3+300, LHS', shape: 'trap', b: '0.5', depth: '0.6', lining: 'clay', slope: '1.0', length: '300', width: '15', C: '0.6' })]; }
+function drPass(ok) { return ok === undefined || ok === null ? '—' : ok ? '<span class="pill PASS">PASS</span>' : '<span class="pill FAIL">FAIL</span>'; }
+function drSideSketch(r) {
+  if (!r.ok || !r.D) return '';
+  const b = r.b || 0, z1 = r.z1 || 0, z2 = r.z2 || 0, D = r.D, Wt = b + (z1 + z2) * D;
+  const sc = Math.min(300 / Math.max(Wt, 0.1), 130 / D), ox = 70, oy = 20, bot = oy + D * sc, W = 520, H = bot + 32, X = (x) => ox + x * sc, Y = (y) => bot - y * sc;
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Side drain cross-section" style="max-width:560px">`;
+  if (r.y) { const y = Math.min(r.y, D); s += `<path d="M${X(z1 * (D - y))} ${Y(y)} L${X(z1 * D)} ${bot} L${X(z1 * D + b)} ${bot} L${X(z1 * D + b + z2 * y)} ${Y(y)} Z" fill="var(--s1)" fill-opacity="0.25" stroke="var(--s1)" stroke-width="1.5"/><text x="${X(Wt) + 40}" y="${Y(y) + 4}">water ${f(y, 3)} m</text>`; }
+  const fy = D - r.fb; if (fy > 0) s += `<line x1="${X(z1 * (D - fy)) - 10}" x2="${X(z1 * D + b + z2 * fy) + 10}" y1="${Y(fy)}" y2="${Y(fy)}" stroke="var(--accent)" stroke-dasharray="5 4"/><text x="${X(Wt) + 40}" y="${Y(fy) + 4}">design level</text>`;
+  s += `<path d="M${X(0) - 30} ${oy} L${X(0)} ${oy} L${X(z1 * D)} ${bot} L${X(z1 * D + b)} ${bot} L${X(Wt)} ${oy} L${X(Wt) + 30} ${oy}" fill="none" stroke="var(--ink)" stroke-width="2"/>`;
+  s += `<text x="${X(Wt / 2)}" y="${bot + 20}" text-anchor="middle">${b ? `${f(b, 2)} m wide` : 'V-drain'}${z1 || z2 ? `, side slopes 1:${f(z1, 1)} and 1:${f(z2, 1)}` : ''}, ${f(D, 2)} m deep, gradient ${f(r.slopePct, 2)}%</text>`;
+  return s + '</svg>';
+}
+function drSideOut() {
+  const i = curOf(S.drain.sides, 'drs'), r = R.drSides[i]; if (!r || !r.ok) return notes(r ? r.warnings : []);
+  const sizes = r.sizes ? `<p>${r.best ? `Smallest standard section that works: <b>${f(r.best.b, 1)} m wide × ${f(r.best.depth, 1)} m deep</b>.` : 'No standard section up to 3.0 × 2.0 m carries this flow: discharge it sooner through more outlets.'}</p>
+    <details class="share"><summary>Standard U-drain and storm drain sections checked</summary><div class="tbl-wrap" style="margin-top:8px"><table>${thr(['<Width × depth (m)', 'Q (m³/s)', 'Flow depth (m)', 'V (m/s)', '<Result'])}<tbody>
+    ${r.sizes.slice(0, r.best ? r.sizes.indexOf(r.best) + 3 : r.sizes.length).map((x) => `<tr><td style="text-align:left">${f(x.b, 1)} × ${f(x.depth, 1)}</td><td class="num">${f(x.Q, 3)}</td><td class="num">${f(x.y, 3)}</td><td class="num">${f(x.V, 2)}</td><td style="text-align:left">${drPass(x.ok)}</td></tr>`).join('')}</tbody></table></div></details>` : '';
+  return `${drSideSketch(r)}<div class="results">${tile('Design flow', f(r.Q, 3), 'm³/s', r.I != null ? `${f(r.I, 0)} mm/h at ${f(r.t, 1)} min, ${r.Tr}-year` : 'entered', true)}${tile('Flow depth', f(r.y, 3), 'm', r.depthReq != null ? `${f(r.depthReq, 3)} m with freeboard` : '')}
+      ${tile('Velocity', f(r.V, 2), 'm/s', `limit ${r.vmax} m/s`, true)}${tile('Froude number', f(r.Fr, 2), '', r.Fr == null ? '' : r.Fr < 1 ? 'subcritical' : 'supercritical')}
+      ${tile('Capacity', f(r.capacity, 3), 'm³/s', 'inside the freeboard')}${r.maxLength != null ? tile('Longest drain', r.maxLength >= 5000 ? '> 5000' : Math.floor(r.maxLength), 'm', 'before it must discharge') : ''}
+      ${(() => { const rdg = window.GeoGravel ? window.GeoGravel.turnoutSpacing(r.slopePct) : null; return tile('Turn-out spacing', rdg !== null ? Math.round(rdg) : r.turnout ?? '—', 'm', rdg !== null ? `Road Design Guide Table 13.34; GSSRB Table 8.4: ${r.turnout} m` : 'GSSRB Table 8.4'); })()}${r.checkSpacing != null ? tile('Scour checks', Math.round(r.checkSpacing * 10) / 10, 'm apart', `${r.checkHeight} m high; stable gradient ${f(r.sStable * 100, 2)}%`) : ''}</div>
+    <p>Depth ${drPass(r.depthOk)} Scour ${drPass(r.vOk)} Silting ${drPass(r.vMinOk)}</p>${sizes}${notes(r.warnings, 'The drain carries the design flow within its freeboard and velocity limits.')}`;
+}
+function drSideSheet() {
+  const L = S.drain.sides, i = curOf(L, 'drs'), d = L[i], P = `drain.sides.${i}`, lin = GD.LININGS[d.lining] || GD.LININGS.concrete, fr = GD.frequency('ditches', S.drain.cls);
+  const chips = `<div class="chips" role="group" aria-label="Side drains">${L.map((q, k) => `<button class="chip" data-act="drssel" data-i="${k}" aria-pressed="${k === i}">${esc(q.id)} <span class="num">${esc(q.location || '—')}</span></button>`).join('')}
+    <button class="btn" data-act="drsadd">Add side drain</button>${L.length > 1 ? `<button class="btn" data-act="drsdel">Remove ${esc(d.id)}</button>` : ''}</div>`;
+  return `<div class="sheet"><h2>Side drains</h2><p class="sub">Manning's equation at normal depth. The flow builds up along the drain from the road and verge width draining to it, with the intensity for the rainfall station above at the inlet time plus the travel time along the drain.</p>${chips}
+    <div class="grid2"><div>
+      <div class="fields">${field('Drain no.', `${P}.id`)}${field('Location / chainages', `${P}.location`, { wide: true })}</div>
+      <h3 class="lbl" style="margin:16px 0 6px">Section and lining</h3>
+      <div class="fields">${sel(`${P}.shape`, GD.DRAIN_SHAPES, d.shape, 'Shape', true)}${d.shape !== 'vee' ? field('Bottom width', `${P}.b`, { num: 1, unit: 'm' }) : ''}
+        ${d.shape !== 'rect' ? `${field('Side slope, road side 1:', `${P}.z1`, { num: 1 })}${field('Side slope, back 1:', `${P}.z2`, { num: 1 })}` : ''}
+        ${field('Depth', `${P}.depth`, { num: 1, unit: 'm' })}${d.shape === 'rect' ? field('Minimum depth', `${P}.minDepth`, { num: 1, unit: 'm' }) : ''}${field('Freeboard', `${P}.freeboard`, { num: 1, unit: 'm' })}${field('Gradient', `${P}.slope`, { num: 1, unit: '%' })}
+        ${sel(`${P}.lining`, Object.fromEntries(Object.entries(GD.LININGS).map(([k, v]) => [k, v.label])), d.lining, 'Lining', true)}
+        ${field("Manning's n", `${P}.n`, { num: 1, ph: String(lin.n) })}${field('Highest velocity', `${P}.vmax`, { num: 1, unit: 'm/s', ph: String(d.silt && lin.vmaxSilt ? lin.vmaxSilt : lin.vmax) })}${field('Self-cleansing velocity', `${P}.vmin`, { num: 1, unit: 'm/s' })}</div>
+      ${lin.vmaxSilt ? `<div class="fields">${chk(`${P}.silt`, 'Water carrying silt (higher Table 13.52 limit)')}</div>` : ''}
+      <h3 class="lbl" style="margin:16px 0 6px">Design flow</h3>
+      <div class="fields">${field('Return period', `${P}.Tr`, { num: 1, unit: 'years', ph: fr ? `${fr.design} (Table 13.2)` : '' })}${field('Length to the outlet', `${P}.length`, { num: 1, unit: 'm' })}${field('Width draining to it', `${P}.width`, { num: 1, unit: 'm', ph: 'carriageway + shoulder + verge' })}
+        ${field('Runoff coefficient C', `${P}.C`, { num: 1, ph: '0.85 paved, 0.5 gravel' })}${field('Inlet time', `${P}.inletTime`, { num: 1, unit: 'min' })}${field('Intensity (override)', `${P}.I`, { num: 1, unit: 'mm/h' })}
+        ${field('Inflow from upstream', `${P}.Qin`, { num: 1, unit: 'm³/s', ph: '0' })}${field('Design flow (override)', `${P}.Q`, { num: 1, unit: 'm³/s' })}${field('Scour check height', `${P}.checkHeight`, { num: 1, unit: 'm' })}</div></div>
+      <div id="drSide">${drSideOut()}</div></div></div>`;
+}
+function drSideReport() {
+  const rows = R.drSides.map((r, k) => ({ r, d: S.drain.sides[k] })).filter(({ r }) => r.ok && r.Q > 0);
+  if (!rows.length) return '';
+  return `<h4>Side drains</h4><div class="tbl-wrap"><table>${thr(['<Drain', '<Location', '<Section', 'Gradient (%)', 'Q (m³/s)', 'Depth (m)', 'V (m/s)', 'Longest (m)', '<Result'])}<tbody>
+    ${rows.map(({ r, d }) => `<tr><td style="text-align:left">${esc(d.id)}</td><td style="text-align:left">${esc(d.location)}</td><td style="text-align:left;white-space:normal">${esc(GD.DRAIN_SHAPES[r.shape])}${r.shape !== 'vee' ? ` ${r.b} m wide` : ''}${r.shape !== 'rect' ? `, 1:${r.z1}/1:${r.z2}` : ''}, ${r.D} m deep, ${esc(r.lining.label)}</td>
+      <td class="num">${r.slopePct}</td><td class="num">${f(r.Q, 3)}</td><td class="num">${f(r.y, 3)}</td><td class="num">${f(r.V, 2)}</td><td class="num">${r.maxLength == null ? '—' : r.maxLength >= 5000 ? '> 5000' : Math.floor(r.maxLength)}</td><td style="text-align:left">${drPass(r.pass)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function drSideRecs() {
+  return R.drSides.map((r, k) => ({ r, d: S.drain.sides[k] })).filter(({ r }) => r.ok && r.Q > 0).flatMap(({ r, d }) => {
+    const name = `Side drain ${d.id}${d.location ? ` (${d.location})` : ''}`, out = [];
+    if (!r.depthOk) out.push(`${name}: the section overtops${r.best ? `; use at least ${f(r.best.b, 1)} m × ${f(r.best.depth, 1)} m` : ''}, or discharge it sooner.`);
+    if (!r.vOk) out.push(`${name}: velocity ${f(r.V, 2)} m/s exceeds ${r.vmax} m/s, so line it or place scour checks${r.checkSpacing ? ` about ${Math.floor(r.checkSpacing)} m apart` : ''}.`);
+    if (r.pass && r.maxLength != null && r.L && r.maxLength < r.L) out.push(`${name}: discharge it through turn-outs or culverts at most ${Math.floor(r.maxLength)} m apart.`);
+    return out;
+  });
+}
