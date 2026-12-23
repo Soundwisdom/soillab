@@ -60,10 +60,28 @@ function drCulvOut() {
     <p class="sub">Inlet control: HDS-5 equations for ${esc(b.inletLabel.toLowerCase())} (Ku Q / A D^0.5 = ${f(b.X, 2)}). Outlet control: H = (1 + ke + 19.6 n² L / R^1.33) V²/2g with ke ${b.ke}, n ${b.n}, L ${f(b.L, 1)} m, R ${f(b.R, 3)} m, V ${f(b.V, 2)} m/s; ho = ${f(b.ho, 2)} m (critical depth ${f(b.dc, 2)} m); HW = H + ho − L So (eqs 13.96–13.99). Allowable HW/D 1.5${c.AHW ? `, allowable headwater ${c.AHW} m` : ''}; outlet treatment Table 13.51.</p>
     ${notes(c.warnings)}${S.drain.sized ? `<p class="note info">${S.drain.sized.text}</p>` : ''}`;
 }
+/* Ghana Road Design Guide (2023) section 2.4 and Table 2.2: road design classes */
+const DR_CLASSES = [
+  ['A', 'Expressway/motorway', 'A1 rural, A2 urban', 'National trunk road; full access control, grade-separated junctions', '> 10,000', '120 / 100 / 80'],
+  ['B', 'Major arterial', 'B1 rural, B2 urban', 'National trunk or major urban road; partial access control', '> 3,000', '100 / 80 / 60'],
+  ['C', 'Minor arterial', 'C1 rural, C2 urban', 'Inter-regional and regional trunk or minor urban arterial; at-grade junctions', '> 1,000', '80 / 60 / 50'],
+  ['D', 'Collector', 'D1 rural, D2 urban', 'Inter-district feeder road or urban collector/distributor; mainly cars', '300–1,000', '60 / 50 / 40'],
+  ['E', 'Local/access', 'E', 'Local feeder or urban access road; access to properties', '< 300', '40'],
+];
+function drHelp() {
+  const fr = (k, i) => { const v = GD.FREQ[k][1][i]; return v ? `${v[0]} (${v[1]})` : '–'; };
+  return `<details class="share"><summary>What this tab does, and what the road design classes mean</summary>
+    <p class="sub" style="margin-top:8px">This tab sizes road drainage in three steps. <b>1. Design flood:</b> choose the rainfall station nearest the site, the road's design class and the structure; the tab picks the return period (how rare a storm to design for) from Table 13.2, works out the time of concentration from the flow path, and estimates the peak flow from the catchment area and runoff coefficients. <b>2. Culvert:</b> checks a pipe or box culvert under inlet and outlet control, so that the headwater stays within HW/D 1.5 and below the allowable level, and checks the outlet velocity for scour protection. <b>3. Side drains:</b> checks the lined or unlined roadside drain for capacity and velocity.</p>
+    <p class="sub">The <b>road design class</b> (Ghana Road Design Guide 2023, section 2.4) groups roads by function, traffic and design speed. The 1 and 2 suffixes mean rural and urban; drainage uses the letter only. A more important road gets rarer design storms, so its drainage is bigger: a flood that overtops an expressway costs more than one that closes an access road. Classes A and B (and any multilane road) also need culvert pipes of at least 1.2 m diameter; other roads need 0.9 m (clause 13.6.8).</p>
+    <div class="tbl-wrap"><table>${thr(['<Class', '<Typical road', 'Design traffic (AADT)', 'Design speed flat / hilly / mountainous (km/h)', 'Minor culvert return period, design (check), years', 'Side ditch, years'])}<tbody>
+    ${DR_CLASSES.map((c, i) => `<tr><td style="text-align:left"><b>${c[0]}</b> ${esc(c[1])}<br><span class="sub">${esc(c[2])}</span></td><td style="text-align:left;white-space:normal;min-width:170px">${esc(c[3])}</td><td class="num">${c[4]}</td><td class="num">${c[5]}</td><td class="num">${fr('minor', i)}</td><td class="num">${fr('ditches', i)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">If you are unsure, use the class shown on the project's design brief or the road agency's classification (GHA trunk roads, DFR feeder roads, DUR urban roads). AADT is the daily traffic expected in the design year (10 years for minor roads, 20 for major roads).</p></details>`;
+}
 function renderDrain() {
   const D = S.drain, P = 'drain', C = D.culvert, Q = 'drain.culvert', I = GD.INLETS[C.inlet] || GD.INLETS.rcpSquare;
   return `<section class="panel"><div class="sheet"><h2>Catchment and design flood</h2><p class="sub">Peak flow by the Rational method (Modified Rational above 1 km²) with the rainfall intensity–duration–frequency tables of the Ghana Road Design Guide (2023) Appendix C.</p>
-      <div class="fields">${field('Structure', `${P}.title`, { wide: true })}${sel(`${P}.station`, Object.fromEntries(Object.keys(GD.STATIONS).map((k) => [k, k])), D.station, 'Rainfall station (Appendix C)')}${sel(`${P}.cls`, { A: 'A1/A2', B: 'B1/B2', C: 'C1/C2', D: 'D1/D2', E: 'E' }, D.cls, 'Road design class')}${sel(`${P}.kind`, Object.fromEntries(Object.entries(GD.FREQ).map(([k, v]) => [k, v[0]])), D.kind, 'Structure type', true)}
+      ${drHelp()}
+      <div class="fields">${field('Structure', `${P}.title`, { wide: true })}${sel(`${P}.station`, Object.fromEntries(Object.keys(GD.STATIONS).map((k) => [k, k])), D.station, 'Rainfall station (Appendix C)')}${sel(`${P}.cls`, Object.fromEntries(DR_CLASSES.map((c) => [c[0], `${c[0]} – ${c[1]}`])), D.cls, 'Road design class (RDG §2.4)')}${sel(`${P}.kind`, Object.fromEntries(Object.entries(GD.FREQ).map(([k, v]) => [k, v[0]])), D.kind, 'Structure type', true)}
         ${field('Return period', `${P}.Tr`, { num: 1, unit: 'years', ph: (() => { const fr = GD.frequency(D.kind, D.cls); return fr ? `${fr.design} (Table 13.2)` : ''; })() })}${sel(`${P}.unit`, { ha: 'hectares', km2: 'km²', m2: 'm²' }, D.unit, 'Area unit')}</div>
       ${drAreaTable()}<div class="btns"><button class="btn" data-act="draddarea">Add sub-area</button></div>
       <div class="fields">${field('Flow path length', `${P}.L`, { num: 1, unit: 'm' })}${field('Average slope', `${P}.S`, { num: 1, unit: '%' })}${field('Kirpich factor', `${P}.kf`, { num: 1, ph: '1 (1.3–1.5 for grassed channels)' })}${field('Tc (override)', `${P}.tc`, { num: 1, unit: 'min' })}${field('Intensity (override)', `${P}.I`, { num: 1, unit: 'mm/h' })}</div>
