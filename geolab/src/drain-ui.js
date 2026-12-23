@@ -5,7 +5,7 @@ const GD = window.GeoDrain;
 function drArea(x) { return Object.assign({ name: '', A: '', C: '', type: 'farm' }, x || {}); }
 function blankDrain() {
   return { title: '', station: 'Accra', cls: 'D', kind: 'minor', Tr: '', unit: 'ha', L: '', S: '', kf: '1', tc: '', I: '', areas: [drArea()],
-    culvert: { Q: '', cells: '1', inlet: 'rcpSquare', D: '0.9', B: '', L: '12', So: '1.0', n: '', ke: '', TW: '', AHW: '', multilane: false, bed: '', silt: true }, sized: null, sides: [drSide(1)] };
+    culvert: { Q: '', cells: '1', inlet: 'rcpSquare', D: '0.9', B: '', L: '12', So: '1.0', n: '', ke: '', TW: '', AHW: '', multilane: false, bed: '', silt: true }, sized: null, sides: [drSide(1)], bridge: blankBridge(), sites: [], siteOpts: { basemap: 'esri', snap: '60', zoom: '13', paste: '' } };
 }
 function normaliseDrain(o) {
   const b = blankDrain();
@@ -16,7 +16,14 @@ function normaliseDrain(o) {
   normaliseBridge(o.drain, o.isExample);
   normaliseCatch(o.drain, o.isExample);
 }
+/* the drainage results depend only on S.drain: recompute them only when it changes (typing elsewhere stays fast on slow phones) */
+var DR_MEMO = null; const DR_KEYS = ['drFlood', 'drQFrom', 'drCulv', 'drSides', 'drSideHas', 'br', 'brHas', 'ct', 'ctHas', 'drainHas'];
 function computeDrain() {
+  const key = JSON.stringify(S.drain);
+  if (DR_MEMO && DR_MEMO.key === key) { DR_KEYS.forEach((k) => { R[k] = DR_MEMO.out[k]; }); return; }
+  computeDrainNow(); DR_MEMO = { key, out: Object.fromEntries(DR_KEYS.map((k) => [k, R[k]])) };
+}
+function computeDrainNow() {
   const D = S.drain;
   R.drFlood = GD.flood(D);
   const Q = nn(D.culvert.Q) ?? (R.drFlood.ok ? +R.drFlood.Q.toFixed(3) : null), Qc = nn(D.culvert.Q) === null && R.drFlood.ok ? R.drFlood.Qc : null;

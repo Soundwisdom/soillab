@@ -193,6 +193,22 @@ td select { padding: 5px 7px; min-width: 150px; }
   #reportDoc .grid2 { grid-template-columns: 1fr 1fr; gap: 14px; } #reportDoc svg.chart { max-height: 300px; }
   .rsec.pb { break-before: page; } .rsec h3, tr, svg { break-inside: avoid; } .tbl-wrap { overflow: visible; }
 }
+#sheetDoc { display: none; }
+@media print {
+  body.print-sheet > *:not(#sheetDoc) { display: none !important; } body.print-sheet #sheetDoc { display: block; position: static !important; } body.print-sheet #sheetDoc, body.print-sheet #sheetDoc * { visibility: visible; } body.print-sheet #reportDoc, body.print-sheet #reportDoc *, body.print-sheet #certDoc, body.print-sheet #certDoc * { visibility: hidden; }
+  #sheetDoc { position: absolute; left: 0; top: 0; width: 100%; color: #000; font: 10pt Arial, Helvetica, sans-serif; }
+  #sheetDoc header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #000; padding-bottom: 3mm; margin-bottom: 3mm; }
+  #sheetDoc header .t { font-size: 15pt; font-weight: 700; } #sheetDoc header .s { font-size: 9pt; }
+  #sheetDoc h3 { font-size: 10.5pt; margin: 4mm 0 1.5mm; }
+  #sheetDoc table { width: 100%; border-collapse: collapse; margin: 0 0 3mm; table-layout: auto; } #sheetDoc table.hd, #sheetDoc table.kv { table-layout: fixed; }
+  #sheetDoc th, #sheetDoc td { border: 0.8pt solid #000; padding: 1mm 1.5mm; height: 7mm; text-align: left; vertical-align: middle; font-size: 9pt; }
+  #sheetDoc th { background: #ececec; font-weight: 600; text-transform: none; letter-spacing: 0; color: #000; } #sheetDoc th, #sheetDoc td { white-space: normal; overflow-wrap: anywhere; } #sheetDoc td.lab { background: #f6f6f6; font-weight: 600; width: 26%; }
+  #sheetDoc table.small th, #sheetDoc table.small td { height: 4.9mm; padding-top: 0.2mm; padding-bottom: 0.2mm; font-size: 8pt; line-height: 1.1; } #sheetDoc table.dcp td { height: 6.2mm; } #sheetDoc table.hd th { width: 18%; } #sheetDoc table.hd td { width: 32%; }
+  #sheetDoc .notesbox { border: 0.8pt solid #000; height: 16mm; padding: 1.5mm; } #sheetDoc .hint { font-size: 8.5pt; margin: 1mm 0 3mm; }
+  #sheetDoc footer { font-size: 7.5pt; margin-top: 2mm; color: #444; }
+  body.print-sheet { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+@page { size: A4; margin: 12mm; }
 #certDoc table { font-size: 12px; } #certDoc svg.chart { max-height: 240px; } @media print { #certDoc svg.chart { max-height: 190px; } } #certDoc { gap: 16px; }
 .signoff { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px; padding-top: 10px; }
 .signoff div { border-top: 1px solid var(--ink); padding-top: 6px; font-size: 12px; color: var(--muted); }
@@ -4957,6 +4973,19 @@ const targetsOf = () => [...new Set(layers().filter((_, k) => inJob(k)).map((c) 
 const hashTab = location.hash.slice(1);
 if (TABS.some((t) => t[0] === hashTab)) S.ui.tab = hashTab;
 
+/* load a project from pasted data or a backup file ({ geolabBackup, specs, data }); custom specifications in the file are added */
+function restoreProject(raw) {
+  const o = raw && raw.geolabBackup ? raw.data : raw; if (!o || !o.compaction || !o.cbr) throw new Error('not GeoLab data');
+  if (raw.geolabBackup && Array.isArray(raw.specs)) raw.specs.forEach((sp) => { if (sp && sp.id && Array.isArray(sp.layers) && !S.lib.specs.some((x) => x.id === sp.id)) S.lib.specs.push({ ...sp, builtin: false }); });
+  o.ui = { tab: 'project', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.dcp = o.dcp || blankDcp(); o.hyd = o.hyd || blankHyd(); o.sd = o.sd || blankSd(); o.register = o.register || []; o.report = Object.assign(blankReport(), o.report || {}); o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; normaliseRoad(o); S = o;
+}
+function backupFile() {
+  const o = clone(S); delete o.ui; delete o.lib;
+  const payload = { geolabBackup: 1, saved: new Date().toISOString(), project: S.project.name || '', specs: S.lib.specs.filter((x) => !x.builtin), data: o };
+  const name = `GeoLab ${(S.project.name || 'project').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)} ${new Date().toISOString().slice(0, 10)}.json`;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(payload)], { type: 'application/json' })), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+  S.job.lastBackup = new Date().toISOString(); save(); return name;
+}
 function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); localStorage.setItem(LIBSTORE, JSON.stringify(S.lib)); } catch (e) { /* storage unavailable */ } }
 function getPath(path) { return path.split('.').reduce((o, k) => (o == null ? o : o[k]), S); }
 function setPath(path, v) {
@@ -5392,6 +5421,12 @@ function renderProject() {
     <div class="sheet"><h2>Save and share data</h2><p class="sub">Your entries are kept in this browser while you work. To move the project to another computer or keep a record, copy the data and paste it back in later. This includes every saved sample.</p>
       <textarea id="copybox" placeholder="Paste sample data here, then choose Load pasted data."></textarea>
       <div class="btns"><button class="btn" data-act="copyjson">Copy project data</button><button class="btn" data-act="loadjson">Load pasted data</button></div>
+    </div>
+    <div class="sheet"><h2>Backup file</h2><p class="sub">Save the whole project, with every sample, test, design, traced catchment and your own specifications, as a file on this device. Keep it on a memory card, e-mail it, or open it on another phone or computer. Back up at the end of each day on site: clearing the browser or reinstalling it deletes the data kept in it.</p>
+      <div class="btns"><button class="btn primary" data-act="backupfile">Download backup file</button><button class="btn" data-act="openbackup">Open a backup file</button><input type="file" id="backupIn" data-act="backupin" accept=".json,application/json" hidden></div>
+      <p class="sub">${S.job.lastBackup ? `Last backup from this device: ${esc(new Date(S.job.lastBackup).toLocaleString())}.` : 'No backup has been made from this device yet.'} Opening a backup replaces the project you have open, so back that up first if you need it.</p>
+    </div>
+    ${sheetsSection().replace(/<\/div>$/, '')}
     </div>
   </section>`;
 }
@@ -7599,7 +7634,13 @@ function normaliseMix(o) {
 
 /* ---------- computation ---------- */
 const mixPiles = () => S.mix.piles.map((p) => ({ ...p, pass: Object.fromEntries(GA.SIEVES.map((s, j) => [s, p.grad[j]]).filter(([, v]) => v !== '' && v != null)) }));
+var MIX_MEMO = null; // the mix results depend only on S.mix
 function computeMix() {
+  const key = JSON.stringify(S.mix);
+  if (MIX_MEMO && MIX_MEMO.key === key) { R.mix = MIX_MEMO.mix; R.mixHas = MIX_MEMO.mixHas; return; }
+  computeMixNow(); MIX_MEMO = { key, mix: R.mix, mixHas: R.mixHas };
+}
+function computeMixNow() {
   const M = S.mix;
   R.mix = GA.design({ ...M, piles: mixPiles() });
   R.mixHas = R.mix.ok && R.mix.opt !== null;
@@ -8753,7 +8794,7 @@ const GD = window.GeoDrain;
 function drArea(x) { return Object.assign({ name: '', A: '', C: '', type: 'farm' }, x || {}); }
 function blankDrain() {
   return { title: '', station: 'Accra', cls: 'D', kind: 'minor', Tr: '', unit: 'ha', L: '', S: '', kf: '1', tc: '', I: '', areas: [drArea()],
-    culvert: { Q: '', cells: '1', inlet: 'rcpSquare', D: '0.9', B: '', L: '12', So: '1.0', n: '', ke: '', TW: '', AHW: '', multilane: false, bed: '', silt: true }, sized: null, sides: [drSide(1)] };
+    culvert: { Q: '', cells: '1', inlet: 'rcpSquare', D: '0.9', B: '', L: '12', So: '1.0', n: '', ke: '', TW: '', AHW: '', multilane: false, bed: '', silt: true }, sized: null, sides: [drSide(1)], bridge: blankBridge(), sites: [], siteOpts: { basemap: 'esri', snap: '60', zoom: '13', paste: '' } };
 }
 function normaliseDrain(o) {
   const b = blankDrain();
@@ -8764,7 +8805,14 @@ function normaliseDrain(o) {
   normaliseBridge(o.drain, o.isExample);
   normaliseCatch(o.drain, o.isExample);
 }
+/* the drainage results depend only on S.drain: recompute them only when it changes (typing elsewhere stays fast on slow phones) */
+var DR_MEMO = null; const DR_KEYS = ['drFlood', 'drQFrom', 'drCulv', 'drSides', 'drSideHas', 'br', 'brHas', 'ct', 'ctHas', 'drainHas'];
 function computeDrain() {
+  const key = JSON.stringify(S.drain);
+  if (DR_MEMO && DR_MEMO.key === key) { DR_KEYS.forEach((k) => { R[k] = DR_MEMO.out[k]; }); return; }
+  computeDrainNow(); DR_MEMO = { key, out: Object.fromEntries(DR_KEYS.map((k) => [k, R[k]])) };
+}
+function computeDrainNow() {
   const D = S.drain;
   R.drFlood = GD.flood(D);
   const Q = nn(D.culvert.Q) ?? (R.drFlood.ok ? +R.drFlood.Q.toFixed(3) : null), Qc = nn(D.culvert.Q) === null && R.drFlood.ok ? R.drFlood.Qc : null;
@@ -9418,6 +9466,192 @@ function catchConclusions(con, recs) {
 }
 function catchText(L) { S.drain.sites.forEach((s, k) => { const r = s.res, d = R.ct[k]; if (r && r.ok) L.push(`${s.id} ${s.name}: ${f(r.outlet[0], 5)}, ${f(r.outlet[1], 5)}; area ${f(r.areaKm2, 3)} km2, flow path ${f(r.L, 0)} m, slope ${f(r.S * 100, 2)}%${d && d.flood && d.flood.ok ? `, Q ${f(d.flood.Q, 2)} m3/s` : ''}${d && d.sized ? `, culvert ${d.sized.cells} x ${d.sized.B ? `${d.sized.B} x ${d.sized.D} m box` : `${d.sized.D * 1000} mm pipe`}` : ''}`); }); }
 
+/* ---------- "How to use this tab": a short guide at the top of every tab ----------
+   Inlined into the page script by build.js (at the GUIDEUI marker in app.html). Each entry: what the tab is for,
+   the steps in order, and tips. Plain words for site and laboratory staff; standards named once. */
+const GUIDE = {
+  project: ['Name the project and the sample you are testing, and keep the project safe.', [
+    'Fill in the project, client, sample ID, location and who tested and checked it. These head the summary sheet and the report.',
+    'Enter the tests for the sample on the next tabs (Grading to CBR).',
+    'Press <b>Save this sample to the project</b>, then <b>Start a new sample</b> for the next one. The report covers every saved sample.',
+    'At the end of each day press <b>Download backup file</b> and keep the file off the phone (memory card, e-mail, computer).'],
+    'Your work is kept in this browser only. Clearing the browser data or reinstalling it deletes it, so back up.'],
+  grading: ['Particle size distribution by wet or dry sieving (BS 1377-2 / ASTM D6913), with an optional hydrometer for the fines.', [
+    'Choose the sieve set, then enter the total dry mass and the mass retained on each sieve.',
+    'Read the percentage passing, the grading curve and the coefficients (D10, D30, D60, Cu, Cc).',
+    'For fine soils tick the hydrometer and enter its readings to extend the curve below 63 µm.'],
+    'The classification at the bottom needs the Atterberg limits from the next tab.'],
+  limits: ['Liquid limit, plastic limit, plasticity index and linear shrinkage (BS 1377-2 / ASTM D4318).', [
+    'Choose the cone penetrometer or the Casagrande cup.',
+    'Enter at least three liquid limit points (penetration or blows with the tin masses), then the plastic limit tins.',
+    'Enter the linear shrinkage mould readings if you ran it. Tick non-plastic if the soil could not be rolled.'],
+    'The flow line is drawn as you type; points far from the line are worth repeating.'],
+  compaction: ['Maximum dry density and optimum moisture content (BS 1377-4 / AASHTO T 180 / GHA).', [
+    'Choose the method (it sets the mould volume) and enter the mould mass.',
+    'For each point enter the mould + wet soil mass and the moisture tin masses.',
+    'Read the MDD and OMC from the fitted curve; check the points sit below the zero-air-voids line.'],
+    'Enter Gs if you know it; the air-voids lines use it.'],
+  cbr: ['California Bearing Ratio of compacted specimens (BS 1377-4 / AASHTO T 193).', [
+    'Choose the method and the load unit (kN, or ring divisions with the ring factor).',
+    'For each specimen enter the mould, the density and moisture data, then the loads at each penetration, top and bottom.',
+    'Read the CBR at 2.5 and 5.0 mm (corrected where the curve starts concave) and the CBR at the specified density.'],
+    'Three specimens at different compactive efforts give the CBR against density chart.'],
+  spec: ['Checks the sample against the specification for the layer it is meant for (GHA 2007 or your own).', [
+    'Pick the specification, then tick the layers on this job.',
+    'Read pass or fail for each property: grading envelope, LL, PI, PM, CBR, swell.',
+    'Enter field density tests under Field compaction check to compare them with the MDD.'],
+    'You can copy a standard specification and edit it for a client on this tab.'],
+  pits: ['Groups saved samples by borrow pit and gives the statistics and best use of each pit.', [
+    'Save each sample on the Sample tab with its pit name in the sample ID or location.',
+    'Check each sample is in the right pit; change the pit for a sample here if needed.',
+    'Read the mean, range and characteristic values for each pit, and the layers the material passes for.'],
+    'The Gravel roads and Report tabs use these pit results.'],
+  dcp: ['Dynamic Cone Penetrometer survey of an existing road (TRL ORN 8 / ORN 31).', [
+    'Set the cone and hammer, the road and the layers, then add a test point for each DCP test.',
+    'Enter the depth reading after each set of blows.',
+    'Read the layer strengths (mm/blow and CBR), the DN chart and the survey along the road.'],
+    'The Pavement design and Rehabilitation tabs can use the DCP results for the existing road.'],
+  road: ['Field density (sand replacement or core cutter), aggregates and stabilisation.', [
+    'Add a field test for each density test and enter its readings; the result compares it with the MDD.',
+    'Use the buttons at the top for aggregate tests (ACV, TFV, LAA, flakiness), lime or cement stabilisation (ICL) and test certificates.'],
+    'Calibrate the sand and cone once per batch of sand; the calibration is kept with the project.'],
+  mix: ['Asphalt concrete mix design by the Marshall method (Asphalt Institute MS-2, GHA specification).', [
+    'Enter the stockpile gradings and the proportions to blend them; check the combined grading in the envelope.',
+    'Enter the Marshall specimens at each bitumen content: masses, stability and flow.',
+    'Read the optimum bitumen content and the checks on stability, flow, VMA, VFB and air voids.'],
+    ''],
+  pave: ['New pavement design for the traffic (TRL ORN 31, AASHTO 1993 check).', [
+    'Enter the traffic counts, growth and design life, or an axle load survey, to get the cumulative standard axles.',
+    'Enter the subgrade CBR (from the samples or the DCP survey).',
+    'Read the ORN 31 structure from the charts and the layer thicknesses.'],
+    ''],
+  rehab: ['Condition and deflection surveys and overlay design for an existing road (TRL ORN 18).', [
+    'Enter the condition survey block by block (cracking, rutting, potholes, edge, drainage).',
+    'Enter the Benkelman beam deflections; the tab corrects them and splits the road into homogeneous sections.',
+    'Read the remaining life, the overlay thickness and the treatment for each section.'],
+    ''],
+  gravel: ['Gravel wearing course: material quality, gravel loss and re-gravelling (GHA 2007 Section 10, TRRL LR 1111).', [
+    'Enter the road, traffic, rainfall and gradient.',
+    'Check the samples and borrow pits against Figure 10.1 and the Class 1 or 2 grading.',
+    'Read the annual gravel loss, the thickness for the re-gravelling interval and the quantities.'],
+    ''],
+  drain: ['Floods, culverts, bridges and side drains (Ghana Road Design Guide 2023, Chapter 13).', [
+    '<b>Culvert sites:</b> enter each crossing\'s latitude and longitude and press <b>Trace all sites</b>; each gets its catchment, flood and a proposed culvert, with a map.',
+    '<b>Design flood:</b> choose the rainfall station nearest the site, the road class and the structure, then enter the catchment areas, flow path and slope (or use a traced catchment).',
+    '<b>Culvert:</b> check a size, or press <b>Find the smallest adequate size</b>.',
+    '<b>Bridge waterway:</b> enter the river cross-section and the bridge, and read the backwater, freeboard and scour; <b>Find the shortest opening</b> proposes a length and soffit level.',
+    '<b>Side drains:</b> enter each drain; rectangular drains get the smallest standard U-drain or storm drain.'],
+    'Open "What this tab does, and what the road design classes mean" for the road classes A to E.'],
+  seal: ['Surface dressing design (GHA / Ministry of Roads Surface Dressing Manual 2005): chippings and binder rates.', [
+    'Choose the treatment and enter the traffic and the existing surface.',
+    'Enter the chipping size, ALD and flakiness, and the voids factor items.',
+    'Read the spray rate and the chipping spread rate for each layer.'],
+    ''],
+  bh: ['Borehole logs and geotechnical parameters (BS 5930).', [
+    'Add a borehole and enter its strata with descriptions and depths.',
+    'Enter the samples and in-situ tests (SPT, with the hammer energy).',
+    'Read the log, the N60 profile and the parameters derived for each stratum.'],
+    'The Foundations, Slopes and Retaining walls tabs can take their soil from a borehole.'],
+  lab: ['Laboratory strength and consolidation tests: oedometer, triaxial, shear box, UCS.', [
+    'Add a test of the right type and enter the specimen details.',
+    'Enter the load stages and readings.',
+    'Read the results (cv, mv, Cc, σ′p; c′ and φ′; cu) and the plots.'],
+    ''],
+  fdn: ['Shallow foundations and single piles (BS EN 1997-1, BS 8004).', [
+    'Choose shallow foundation or pile and enter the size, depth and loads.',
+    'Enter the soil, or import it from a borehole.',
+    'Read the bearing resistance, settlement and allowable pressure, or the pile capacity against depth.'],
+    ''],
+  slope: ['Slope stability of embankments and cuttings, and settlement on soft ground.', [
+    'Enter the slope height and batter, then the soil layers (or import them from a borehole) and the water table.',
+    'Read the factor of safety for the short and long term from the critical slip circle.',
+    'Use the soft ground section for settlement, time and the safe fill height.'],
+    ''],
+  wall: ['Gravity and cantilever retaining walls and culvert headwalls (Rankine / Coulomb, BS 8002 practice).', [
+    'Choose the wall type and enter its dimensions, or press the button for typical proportions.',
+    'Enter the backfill, surcharge and water, and the foundation soil.',
+    'Read sliding, overturning, eccentricity and bearing; the narrowest base that passes can be found.'],
+    'A headwall can be sized for the culvert on the Drainage tab.'],
+  conc: ['Concrete mix design (BRE DoE method) and concrete test results.', [
+    'Enter the characteristic strength, margin, cement and aggregate types and the slump or Vebe.',
+    'Read the water/cement ratio, the water, cement, fine and coarse aggregate contents, and a trial batch.',
+    'Enter cube results to check conformity.'],
+    ''],
+  summary: ['A one-page summary of the laboratory results for the sample that is open.', [
+    'Check every result is there; empty boxes mean a test is not entered.',
+    'Copy the summary as text, or print it.'],
+    'For the full project report use the Report tab.'],
+  report: ['The materials investigation report for the whole project.', [
+    'Fill in the report details (prepared for, by, reference) and any further recommendations.',
+    'Read through the report: it covers every saved sample and every design entered on the other tabs.',
+    'Press <b>Copy report for Word</b> and paste it into Word, or <b>Print or save as PDF</b>.'],
+    'Charts and maps are included as sharp images when copied to Word.'],
+};
+document.addEventListener('toggle', (e) => { if (e.target.classList && e.target.classList.contains('guide')) S.ui.guideOpen = e.target.open; }, true);
+function guideHtml(tab) {
+  const g = GUIDE[tab]; if (!g) return '';
+  const [what, steps, tip] = g;
+  return `<details class="share guide" style="margin:0 0 12px"${S.ui.guideOpen ? ' open' : ''}><summary>How to use this tab</summary><div style="margin-top:8px"><p>${what}</p><ol style="margin:6px 0 6px 20px;padding:0">${steps.map((s) => `<li style="margin:3px 0">${s}</li>`).join('')}</ol>${tip ? `<p class="sub">${tip}</p>` : ''}</div></details>`;
+}
+
+/* ---------- printable blank data sheets for site and laboratory ----------
+   Inlined into the page script by build.js (at the SHEETSUI marker in app.html). Each sheet is plain HTML in #sheetDoc,
+   which is the only thing shown when it is printed (A4 portrait, black on white, large writing spaces). */
+const BS_ = (n) => Array.from({ length: n }, () => '');
+const shCell = (w) => `<td${w ? ` style="width:${w}"` : ''}></td>`;
+function shRows(cols, n, first) { return BS_(n).map((_, i) => `<tr>${first ? `<td class="lab">${first[i] ?? ''}</td>` : ''}${BS_(cols).map(() => '<td></td>').join('')}</tr>`).join(''); }
+function shHead(title, std, fill, extra) {
+  const p = fill ? S.project : {}, v = (k) => esc(p[k] || '');
+  const cells = [['Project', v('name')], ['Client', v('client')], ['Sample ID', v('sampleId')], ['Location / chainage', v('location')], ['Depth (m)', v('depth')], ['Date', ''], ['Tested by', v('testedBy')], ['Checked by', v('checkedBy')], ...(extra || [])];
+  return `<header><div class="t">${esc(title)}</div><div class="s">${esc(std)}</div></header>
+    <table class="hd"><tbody>${cells.reduce((rows, c, i) => { if (i % 2 === 0) rows.push([]); rows[rows.length - 1].push(c); return rows; }, []).map((r) => `<tr>${r.map(([k, val]) => `<th>${k}</th><td>${val}</td>`).join('')}${r.length < 2 ? '<th></th><td></td>' : ''}</tr>`).join('')}</tbody></table>`;
+}
+const shFoot = () => `<div class="notesbox"><b>Remarks</b></div><footer>GeoLab blank data sheet · enter the readings in GeoLab on the matching tab · page printed ${esc(new Date().toLocaleDateString())}</footer>`;
+const SHEETS = {
+  grading: ['Particle size distribution (sieving)', 'BS 1377-2:1990 cl. 9 / ASTM D6913', (fill) => {
+    const sizes = G.SIEVE_SETS.BS.sizes;
+    return `${shHead('Particle size distribution — sieve analysis', 'BS 1377-2:1990 clause 9 (wet sieving) / ASTM D6913', fill)}
+      <table class="g kv"><tbody><tr><th>Total dry mass before washing (g)</th><td></td><th>Dry mass after washing (g)</th><td></td></tr><tr><th>Container no.</th><td></td><th>Method (wet / dry)</th><td></td></tr></tbody></table>
+      <table class="g"><thead><tr><th>Sieve (mm)</th><th>Mass retained (g)</th><th>Cumulative retained (g)</th><th>% retained</th><th>% passing</th></tr></thead><tbody>${shRows(4, sizes.length + 1, [...sizes.map((s) => (s === 0.063 ? '0.063 (63 µm)' : s)), 'Pan'])}</tbody></table>${shFoot()}`; }],
+  limits: ['Atterberg limits and linear shrinkage', 'BS 1377-2:1990 cl. 4, 5, 6 / ASTM D4318', (fill) => `${shHead('Liquid limit, plastic limit and linear shrinkage', 'BS 1377-2:1990 clauses 4.3 (cone), 4.5 (cup), 5, 6.5', fill)}
+      <h3>Liquid limit — cone penetrometer (penetration, mm) or Casagrande cup (blows)</h3>
+      <table class="g"><thead><tr><th></th><th>Test 1</th><th>Test 2</th><th>Test 3</th><th>Test 4</th><th>Test 5</th></tr></thead><tbody>${shRows(5, 8, ['Penetration 1 (mm) / blows', 'Penetration 2 (mm)', 'Mean penetration (mm)', 'Tin no.', 'Tin (g)', 'Tin + wet soil (g)', 'Tin + dry soil (g)', 'Moisture content (%)'])}</tbody></table>
+      <h3>Plastic limit</h3><table class="g"><thead><tr><th></th><th>Tin 1</th><th>Tin 2</th><th>Tin 3</th></tr></thead><tbody>${shRows(3, 5, ['Tin no.', 'Tin (g)', 'Tin + wet soil (g)', 'Tin + dry soil (g)', 'Moisture content (%)'])}</tbody></table>
+      <h3>Linear shrinkage</h3><table class="g kv"><tbody><tr><th>Mould length L0 (mm)</th><td></td><th>Length after drying LD (mm)</th><td></td><th>LS = (1 − LD/L0) × 100 (%)</th><td></td></tr></tbody></table>
+      <table class="g kv"><tbody><tr><th>Preparation (natural / air dried)</th><td></td><th>% passing 425 µm</th><td></td><th>Non-plastic?</th><td></td></tr></tbody></table>${shFoot()}`],
+  compaction: ['Compaction (MDD and OMC)', 'BS 1377-4:1990 cl. 3 / AASHTO T 180', (fill) => `${shHead('Compaction — dry density / moisture content relationship', 'BS 1377-4:1990 clause 3 / AASHTO T 99, T 180 / GHA', fill, [['Method (rammer, layers, blows)', ''], ['Mould mass (g) / volume (cm³)', '']])}
+      <table class="g"><thead><tr><th></th><th>Point 1</th><th>Point 2</th><th>Point 3</th><th>Point 4</th><th>Point 5</th><th>Point 6</th></tr></thead><tbody>${shRows(6, 11, ['Water added (ml)', 'Mould + wet soil (g)', 'Wet soil (g)', 'Bulk density (Mg/m³)', 'Tin no.', 'Tin (g)', 'Tin + wet soil (g)', 'Tin + dry soil (g)', 'Moisture content (%)', 'Dry density (Mg/m³)', 'Notes'])}</tbody></table>
+      <table class="g kv"><tbody><tr><th>Particle density Gs</th><td></td><th>% retained on 20 mm (replaced?)</th><td></td></tr></tbody></table>${shFoot()}`],
+  cbr: ['CBR (laboratory)', 'BS 1377-4:1990 cl. 7 / AASHTO T 193', (fill) => {
+    const pens = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4, 4.25, 4.5, 4.75, 5, 5.5, 6, 6.5, 7, 7.5]; // BS 1377-4 cl. 7.4.3 readings
+    return `${shHead('California Bearing Ratio', 'BS 1377-4:1990 clause 7 / AASHTO T 193 / GHA', fill, [['Load ring no. / factor', ''], ['Soaked? days / swell (mm)', '']])}
+      <table class="g small"><thead><tr><th>Specimen</th><th colspan="2">A</th><th colspan="2">B</th><th colspan="2">C</th></tr></thead><tbody>${shRows(6, 6, ['Blows / layers', 'Mould + wet soil (g)', 'Mould (g)', 'Moisture: tin / wet / dry (g)', 'Moisture content (%)', 'Dry density (Mg/m³)'])}</tbody></table>
+      <table class="g small"><thead><tr><th rowspan="2">Penetration (mm)</th><th colspan="2">Specimen A</th><th colspan="2">Specimen B</th><th colspan="2">Specimen C</th></tr><tr><th>Top</th><th>Bottom</th><th>Top</th><th>Bottom</th><th>Top</th><th>Bottom</th></tr></thead><tbody>${shRows(6, pens.length, pens)}</tbody></table>${shFoot()}`; }],
+  fd: ['Field density (sand replacement)', 'BS 1377-9:1990 cl. 2.2 / AASHTO T 191', (fill) => `${shHead('In-situ density — sand replacement', 'BS 1377-9:1990 clause 2.2 (small pouring cylinder) / 2.3 (large)', fill, [['Layer and specified density', ''], ['Sand batch / bulk density (Mg/m³)', '']])}
+      <table class="g"><thead><tr><th></th><th>Test 1</th><th>Test 2</th><th>Test 3</th><th>Test 4</th></tr></thead><tbody>${shRows(4, 16, ['Test no. / chainage / offset', 'Layer depth (mm)', 'Cylinder + sand before (g)', 'Cylinder + sand after (g)', 'Sand in cone (g)', 'Sand in hole (g)', 'Volume of hole (cm³)', 'Wet soil from hole (g)', 'Bulk density (Mg/m³)', 'Tin no.', 'Tin (g)', 'Tin + wet soil (g)', 'Tin + dry soil (g)', 'Moisture content (%)', 'Dry density (Mg/m³)', 'Relative compaction (% MDD)'])}</tbody></table>${shFoot()}`],
+  dcp: ['DCP test', 'TRL ORN 8 / ASTM D6951', (fill) => `${shHead('Dynamic Cone Penetrometer', 'TRL Overseas Road Note 8 / ASTM D6951 (8 kg hammer, 575 mm drop, 60° cone)', fill, [['Road / lane / wheelpath', ''], ['Weather, surface, notes', '']])}
+      <table class="g dcp"><thead><tr><th colspan="3">Point …… ch. ……… offset ……</th><th colspan="3">Point …… ch. ……… offset ……</th><th colspan="3">Point …… ch. ……… offset ……</th></tr><tr><th>Blows</th><th>Total blows</th><th>Reading (mm)</th><th>Blows</th><th>Total blows</th><th>Reading (mm)</th><th>Blows</th><th>Total blows</th><th>Reading (mm)</th></tr></thead><tbody>${shRows(9, 25)}</tbody></table>
+      <p class="hint">Write the zero reading on the first line. Record a reading after every 1, 2 or 5 blows, more often in soft layers.</p>${shFoot()}`],
+  bh: ['Borehole log', 'BS 5930:2015', (fill) => `${shHead('Borehole / trial pit record', 'BS 5930:2015 descriptions; SPT to BS EN ISO 22476-3', fill, [['Borehole no. / coordinates', ''], ['Ground level / method / diameter', '']])}
+      <table class="g"><thead><tr><th>From (m)</th><th>To (m)</th><th style="width:38%">Description (BS 5930: consistency/density, colour, minor and main soil type, geology)</th><th>Sample no. / type / depth</th><th>SPT blows 6 × 75 mm</th><th>N</th><th>Water</th></tr></thead><tbody>${shRows(7, 20)}</tbody></table>
+      <table class="g kv"><tbody><tr><th>Water struck (m)</th><td></td><th>Water after 20 min (m)</th><td></td><th>Hammer energy ratio</th><td></td></tr></tbody></table>${shFoot()}`],
+  site: ['Culvert site record', 'Ghana Road Design Guide (2023) Chapter 13', (fill) => `${shHead('Culvert and drainage site record', 'For the Drainage tab: coordinates, existing structure and catchment notes', fill, [['Road / section', ''], ['GPS used / accuracy', '']])}
+      <table class="g"><thead><tr><th>Site no.</th><th>Chainage</th><th>Latitude</th><th>Longitude</th><th>Existing structure, size, condition</th><th>Flood marks, debris, scour, land use upstream</th><th>Photos</th></tr></thead><tbody>${shRows(7, 12)}</tbody></table>
+      <p class="hint">Latitude and longitude in decimal degrees (6.68850, −1.62440) or degrees, minutes and seconds with N and W. Stand at the culvert outlet or the stream bed at the road.</p>${shFoot()}`],
+};
+function sheetsSection() {
+  return `<div class="sheet"><h2>Blank data sheets</h2><p class="sub">Print paper forms for the laboratory and site. Fill them by hand, then type the readings in on the matching tab. Each prints on one A4 page.</p>
+    <div class="fields">${chk('ui.sheetFill', 'Fill in the project and sample details from the Sample tab')}</div>
+    <div class="btns">${Object.entries(SHEETS).map(([k, v]) => `<button class="btn" data-act="printsheet" data-k="${k}">${esc(v[0])}</button>`).join('')}</div></div>`;
+}
+function printSheet(k) {
+  const s = SHEETS[k]; if (!s) return; let el = document.getElementById('sheetDoc'); if (!el) { el = document.createElement('div'); el.id = 'sheetDoc'; document.body.appendChild(el); }
+  el.innerHTML = s[2](!!S.ui.sheetFill); document.body.classList.add('print-sheet');
+  const done = () => { document.body.classList.remove('print-sheet'); el.innerHTML = ''; window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  try { window.print(); } catch (_) { done(); toast('Printing is not available here.'); }
+}
+
 /* ---------- Retaining walls and culvert headwalls ----------
    Inlined into the page script by build.js (at the WALLUI marker in app.html). Calculations in wall.js (window.GeoWall).
    The foundation soil can be imported from a borehole; a culvert headwall can be set up from the Drainage tab. */
@@ -9575,7 +9809,7 @@ function pitsReport(add, M) {
 
 
 const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, drain: renderDrain, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, wall: renderWall, pits: renderPits, conc: renderConc, feedback: renderFeedback, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
-function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); if (S.ui.tab === 'drain') brCentre(); if (S.ui.tab === 'drain' || S.ui.tab === 'report') ctFillMaps(); save(); }
+function render() { compute(); renderTabs(); $('#main').innerHTML = guideHtml(S.ui.tab) + RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); if (S.ui.tab === 'drain') brCentre(); if (S.ui.tab === 'drain' || S.ui.tab === 'report') ctFillMaps(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
 function refresh() {
@@ -9659,6 +9893,8 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   const a = e.target.dataset && e.target.dataset.act; if (!a) return;
+  if (a === 'backupin') { const file = e.target.files && e.target.files[0]; if (!file) return;
+    file.text().then((t) => { try { restoreProject(JSON.parse(t)); S.ui.tab = 'project'; save(); render(); toast(`Opened ${file.name}.`); } catch (_) { toast('That file is not a GeoLab backup.'); } }); return; }
   const v = e.target.value;
   if (a === 'cmethod') { S.compaction.method = v; S.compaction.mouldVol = G.COMPACTION_METHODS[v].mouldVol; toast(`Mould volume set to ${G.COMPACTION_METHODS[v].mouldVol} cm³ for this method. Edit it if your mould differs.`); }
   if (a === 'fit') S.compaction.fitOrder = +v;
@@ -9773,9 +10009,12 @@ document.addEventListener('click', (e) => {
       toast('New project started. Your specifications were kept.'); break;
     }
     case 'example': S = freshState(); S.ui.tab = 'project'; toast('Example data reloaded.'); break;
+    case 'backupfile': toast(`Saved ${backupFile()}.`); break;
+    case 'printsheet': printSheet(btn.dataset.k); return;
+    case 'openbackup': { const el = $('#backupIn'); if (el) el.click(); return; }
     case 'copyjson': { const o = clone(S); delete o.ui; delete o.lib; copy(JSON.stringify(o), 'Sample data copied. Paste it into a text file to keep it.'); return; }
     case 'loadjson': {
-      try { const o = JSON.parse($('#copybox').value); if (!o.compaction || !o.cbr) throw 0; o.ui = { tab: 'compaction', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.dcp = o.dcp || blankDcp(); o.hyd = o.hyd || blankHyd(); o.sd = o.sd || blankSd(); o.register = o.register || []; o.report = Object.assign(blankReport(), o.report || {}); o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; normaliseRoad(o); S = o; toast('Sample data loaded.'); }
+      try { restoreProject(JSON.parse($('#copybox').value)); toast('Project data loaded.'); }
       catch (_) { toast('That text is not GeoLab sample data. Copy it again from "Copy sample data".'); return; }
       break;
     }

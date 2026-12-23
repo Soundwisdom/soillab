@@ -193,6 +193,22 @@ td select { padding: 5px 7px; min-width: 150px; }
   #reportDoc .grid2 { grid-template-columns: 1fr 1fr; gap: 14px; } #reportDoc svg.chart { max-height: 300px; }
   .rsec.pb { break-before: page; } .rsec h3, tr, svg { break-inside: avoid; } .tbl-wrap { overflow: visible; }
 }
+#sheetDoc { display: none; }
+@media print {
+  body.print-sheet > *:not(#sheetDoc) { display: none !important; } body.print-sheet #sheetDoc { display: block; position: static !important; } body.print-sheet #sheetDoc, body.print-sheet #sheetDoc * { visibility: visible; } body.print-sheet #reportDoc, body.print-sheet #reportDoc *, body.print-sheet #certDoc, body.print-sheet #certDoc * { visibility: hidden; }
+  #sheetDoc { position: absolute; left: 0; top: 0; width: 100%; color: #000; font: 10pt Arial, Helvetica, sans-serif; }
+  #sheetDoc header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #000; padding-bottom: 3mm; margin-bottom: 3mm; }
+  #sheetDoc header .t { font-size: 15pt; font-weight: 700; } #sheetDoc header .s { font-size: 9pt; }
+  #sheetDoc h3 { font-size: 10.5pt; margin: 4mm 0 1.5mm; }
+  #sheetDoc table { width: 100%; border-collapse: collapse; margin: 0 0 3mm; table-layout: auto; } #sheetDoc table.hd, #sheetDoc table.kv { table-layout: fixed; }
+  #sheetDoc th, #sheetDoc td { border: 0.8pt solid #000; padding: 1mm 1.5mm; height: 7mm; text-align: left; vertical-align: middle; font-size: 9pt; }
+  #sheetDoc th { background: #ececec; font-weight: 600; text-transform: none; letter-spacing: 0; color: #000; } #sheetDoc th, #sheetDoc td { white-space: normal; overflow-wrap: anywhere; } #sheetDoc td.lab { background: #f6f6f6; font-weight: 600; width: 26%; }
+  #sheetDoc table.small th, #sheetDoc table.small td { height: 4.9mm; padding-top: 0.2mm; padding-bottom: 0.2mm; font-size: 8pt; line-height: 1.1; } #sheetDoc table.dcp td { height: 6.2mm; } #sheetDoc table.hd th { width: 18%; } #sheetDoc table.hd td { width: 32%; }
+  #sheetDoc .notesbox { border: 0.8pt solid #000; height: 16mm; padding: 1.5mm; } #sheetDoc .hint { font-size: 8.5pt; margin: 1mm 0 3mm; }
+  #sheetDoc footer { font-size: 7.5pt; margin-top: 2mm; color: #444; }
+  body.print-sheet { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+@page { size: A4; margin: 12mm; }
 #certDoc table { font-size: 12px; } #certDoc svg.chart { max-height: 240px; } @media print { #certDoc svg.chart { max-height: 190px; } } #certDoc { gap: 16px; }
 .signoff { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px; padding-top: 10px; }
 .signoff div { border-top: 1px solid var(--ink); padding-top: 6px; font-size: 12px; color: var(--muted); }
@@ -462,6 +478,19 @@ const targetsOf = () => [...new Set(layers().filter((_, k) => inJob(k)).map((c) 
 const hashTab = location.hash.slice(1);
 if (TABS.some((t) => t[0] === hashTab)) S.ui.tab = hashTab;
 
+/* load a project from pasted data or a backup file ({ geolabBackup, specs, data }); custom specifications in the file are added */
+function restoreProject(raw) {
+  const o = raw && raw.geolabBackup ? raw.data : raw; if (!o || !o.compaction || !o.cbr) throw new Error('not GeoLab data');
+  if (raw.geolabBackup && Array.isArray(raw.specs)) raw.specs.forEach((sp) => { if (sp && sp.id && Array.isArray(sp.layers) && !S.lib.specs.some((x) => x.id === sp.id)) S.lib.specs.push({ ...sp, builtin: false }); });
+  o.ui = { tab: 'project', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.dcp = o.dcp || blankDcp(); o.hyd = o.hyd || blankHyd(); o.sd = o.sd || blankSd(); o.register = o.register || []; o.report = Object.assign(blankReport(), o.report || {}); o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; normaliseRoad(o); S = o;
+}
+function backupFile() {
+  const o = clone(S); delete o.ui; delete o.lib;
+  const payload = { geolabBackup: 1, saved: new Date().toISOString(), project: S.project.name || '', specs: S.lib.specs.filter((x) => !x.builtin), data: o };
+  const name = `GeoLab ${(S.project.name || 'project').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)} ${new Date().toISOString().slice(0, 10)}.json`;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(payload)], { type: 'application/json' })), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
+  S.job.lastBackup = new Date().toISOString(); save(); return name;
+}
 function save() { try { localStorage.setItem(STORE, JSON.stringify(S)); localStorage.setItem(LIBSTORE, JSON.stringify(S.lib)); } catch (e) { /* storage unavailable */ } }
 function getPath(path) { return path.split('.').reduce((o, k) => (o == null ? o : o[k]), S); }
 function setPath(path, v) {
@@ -897,6 +926,12 @@ function renderProject() {
     <div class="sheet"><h2>Save and share data</h2><p class="sub">Your entries are kept in this browser while you work. To move the project to another computer or keep a record, copy the data and paste it back in later. This includes every saved sample.</p>
       <textarea id="copybox" placeholder="Paste sample data here, then choose Load pasted data."></textarea>
       <div class="btns"><button class="btn" data-act="copyjson">Copy project data</button><button class="btn" data-act="loadjson">Load pasted data</button></div>
+    </div>
+    <div class="sheet"><h2>Backup file</h2><p class="sub">Save the whole project, with every sample, test, design, traced catchment and your own specifications, as a file on this device. Keep it on a memory card, e-mail it, or open it on another phone or computer. Back up at the end of each day on site: clearing the browser or reinstalling it deletes the data kept in it.</p>
+      <div class="btns"><button class="btn primary" data-act="backupfile">Download backup file</button><button class="btn" data-act="openbackup">Open a backup file</button><input type="file" id="backupIn" data-act="backupin" accept=".json,application/json" hidden></div>
+      <p class="sub">${S.job.lastBackup ? `Last backup from this device: ${esc(new Date(S.job.lastBackup).toLocaleString())}.` : 'No backup has been made from this device yet.'} Opening a backup replaces the project you have open, so back that up first if you need it.</p>
+    </div>
+    ${sheetsSection().replace(/<\/div>$/, '')}
     </div>
   </section>`;
 }
@@ -1985,11 +2020,13 @@ function refreshRoad() {
 /*DRAINUI*/
 /*BRIDGEUI*/
 /*CATCHUI*/
+/*GUIDEUI*/
+/*SHEETSUI*/
 /*WALLUI*/
 /*PITSUI*/
 
 const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, drain: renderDrain, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, wall: renderWall, pits: renderPits, conc: renderConc, feedback: renderFeedback, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
-function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); if (S.ui.tab === 'drain') brCentre(); if (S.ui.tab === 'drain' || S.ui.tab === 'report') ctFillMaps(); save(); }
+function render() { compute(); renderTabs(); $('#main').innerHTML = guideHtml(S.ui.tab) + RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); if (S.ui.tab === 'drain') brCentre(); if (S.ui.tab === 'drain' || S.ui.tab === 'report') ctFillMaps(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
 function refresh() {
@@ -2073,6 +2110,8 @@ document.addEventListener('input', (e) => {
 });
 document.addEventListener('change', (e) => {
   const a = e.target.dataset && e.target.dataset.act; if (!a) return;
+  if (a === 'backupin') { const file = e.target.files && e.target.files[0]; if (!file) return;
+    file.text().then((t) => { try { restoreProject(JSON.parse(t)); S.ui.tab = 'project'; save(); render(); toast(`Opened ${file.name}.`); } catch (_) { toast('That file is not a GeoLab backup.'); } }); return; }
   const v = e.target.value;
   if (a === 'cmethod') { S.compaction.method = v; S.compaction.mouldVol = G.COMPACTION_METHODS[v].mouldVol; toast(`Mould volume set to ${G.COMPACTION_METHODS[v].mouldVol} cm³ for this method. Edit it if your mould differs.`); }
   if (a === 'fit') S.compaction.fitOrder = +v;
@@ -2187,9 +2226,12 @@ document.addEventListener('click', (e) => {
       toast('New project started. Your specifications were kept.'); break;
     }
     case 'example': S = freshState(); S.ui.tab = 'project'; toast('Example data reloaded.'); break;
+    case 'backupfile': toast(`Saved ${backupFile()}.`); break;
+    case 'printsheet': printSheet(btn.dataset.k); return;
+    case 'openbackup': { const el = $('#backupIn'); if (el) el.click(); return; }
     case 'copyjson': { const o = clone(S); delete o.ui; delete o.lib; copy(JSON.stringify(o), 'Sample data copied. Paste it into a text file to keep it.'); return; }
     case 'loadjson': {
-      try { const o = JSON.parse($('#copybox').value); if (!o.compaction || !o.cbr) throw 0; o.ui = { tab: 'compaction', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.dcp = o.dcp || blankDcp(); o.hyd = o.hyd || blankHyd(); o.sd = o.sd || blankSd(); o.register = o.register || []; o.report = Object.assign(blankReport(), o.report || {}); o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; normaliseRoad(o); S = o; toast('Sample data loaded.'); }
+      try { restoreProject(JSON.parse($('#copybox').value)); toast('Project data loaded.'); }
       catch (_) { toast('That text is not GeoLab sample data. Copy it again from "Copy sample data".'); return; }
       break;
     }
