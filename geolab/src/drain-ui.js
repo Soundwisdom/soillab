@@ -13,6 +13,7 @@ function normaliseDrain(o) {
   o.drain = Object.assign(b, o.drain, { culvert: Object.assign(b.culvert, (o.drain || {}).culvert || {}) });
   o.drain.areas = (o.drain.areas || []).map(drArea);
   o.drain.sides = (Array.isArray(o.drain.sides) && o.drain.sides.length ? o.drain.sides : [drSide(1)]).map((x, k) => drSide(k + 1, x));
+  normaliseBridge(o.drain, o.isExample);
 }
 function computeDrain() {
   const D = S.drain;
@@ -22,7 +23,8 @@ function computeDrain() {
   R.drCulv = GD.culvert({ ...D.culvert, Q, Qc, cls: D.cls });
   R.drSides = D.sides.map((x) => GD.sideDrain(x, { station: D.station, cls: D.cls }));
   R.drSideHas = R.drSides.some((x) => x.ok && x.Q > 0);
-  R.drainHas = R.drFlood.ok || R.drCulv.ok || R.drSideHas;
+  computeBridge();
+  R.drainHas = R.drFlood.ok || R.drCulv.ok || R.drSideHas || R.brHas;
 }
 const drLabel = () => GD.FREQ[S.drain.kind] ? GD.FREQ[S.drain.kind][0] : '';
 
@@ -71,7 +73,7 @@ const DR_CLASSES = [
 function drHelp() {
   const fr = (k, i) => { const v = GD.FREQ[k][1][i]; return v ? `${v[0]} (${v[1]})` : '–'; };
   return `<details class="share"><summary>What this tab does, and what the road design classes mean</summary>
-    <p class="sub" style="margin-top:8px">This tab sizes road drainage in three steps. <b>1. Design flood:</b> choose the rainfall station nearest the site, the road's design class and the structure; the tab picks the return period (how rare a storm to design for) from Table 13.2, works out the time of concentration from the flow path, and estimates the peak flow from the catchment area and runoff coefficients. <b>2. Culvert:</b> checks a pipe or box culvert under inlet and outlet control, so that the headwater stays within HW/D 1.5 and below the allowable level, and checks the outlet velocity for scour protection. <b>3. Side drains:</b> checks the lined or unlined roadside drain for capacity and velocity.</p>
+    <p class="sub" style="margin-top:8px">This tab sizes road drainage in four parts. <b>1. Design flood:</b> choose the rainfall station nearest the site, the road's design class and the structure; the tab picks the return period (how rare a storm to design for) from Table 13.2, works out the time of concentration from the flow path, and estimates the peak flow from the catchment area and runoff coefficients. <b>2. Culvert:</b> checks a pipe or box culvert under inlet and outlet control, so that the headwater stays within HW/D 1.5 and below the allowable level, and checks the outlet velocity for scour protection. <b>3. Bridge waterway:</b> for a river crossing, works out the water level, the backwater the bridge causes, the freeboard to the deck and the scour at piers and abutments, and can propose the shortest opening. <b>4. Side drains:</b> checks the lined or unlined roadside drain for capacity and velocity, and proposes the smallest standard U-drain or storm drain.</p>
     <p class="sub">The <b>road design class</b> (Ghana Road Design Guide 2023, section 2.4) groups roads by function, traffic and design speed. The 1 and 2 suffixes mean rural and urban; drainage uses the letter only. A more important road gets rarer design storms, so its drainage is bigger: a flood that overtops an expressway costs more than one that closes an access road. Classes A and B (and any multilane road) also need culvert pipes of at least 1.2 m diameter; other roads need 0.9 m (clause 13.6.8).</p>
     <div class="tbl-wrap"><table>${thr(['<Class', '<Typical road', 'Design traffic (AADT)', 'Design speed flat / hilly / mountainous (km/h)', 'Minor culvert return period, design (check), years', 'Side ditch, years'])}<tbody>
     ${DR_CLASSES.map((c, i) => `<tr><td style="text-align:left"><b>${c[0]}</b> ${esc(c[1])}<br><span class="sub">${esc(c[2])}</span></td><td style="text-align:left;white-space:normal;min-width:170px">${esc(c[3])}</td><td class="num">${c[4]}</td><td class="num">${c[5]}</td><td class="num">${fr('minor', i)}</td><td class="num">${fr('ditches', i)}</td></tr>`).join('')}</tbody></table></div>
@@ -92,9 +94,9 @@ function renderDrain() {
         ${sel(`${Q}.bed`, { '': 'Outlet channel: not checked', ...Object.fromEntries(Object.entries(GD.VLIMITS).map(([k, v]) => [k, v[0]])) }, C.bed, 'Outlet channel bed (Table 13.52)', true)}</div>
       <div class="fields">${chk(`${Q}.multilane`, 'Multilane road (1.2 m minimum pipe)')}${chk(`${Q}.silt`, 'Water carrying silt')}</div>
       <div id="drCulv">${drCulvOut()}</div><div id="drCurve" style="max-width:600px">${drCurve()}</div><div class="btns"><button class="btn" data-act="drsize">Find the smallest adequate size</button></div></div>
-    ${drSideSheet()}</section>`;
+    ${brSheet()}${drSideSheet()}</section>`;
 }
-function refreshDrain() { const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; }; set('drFlood', drFloodOut()); set('drCulv', drCulvOut()); set('drCurve', drCurve()); set('drSide', drSideOut()); }
+function refreshDrain() { const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; }; set('drFlood', drFloodOut()); set('drCulv', drCulvOut()); set('drCurve', drCurve()); set('drSide', drSideOut()); const xw = document.querySelector('#brOut .xwrap'), keep = xw ? xw.scrollLeft : null; set('brOut', brOut()); brCentre(keep); }
 function drainClick(a, btn, i) {
   const D = S.drain;
   switch (a) {
@@ -108,23 +110,24 @@ function drainClick(a, btn, i) {
       if (!r) { D.sized = { text: 'No standard size up to six barrels meets HW/D 1.5 and the allowable headwater: consider a bridge or a larger box.' }; return true; }
       if (r.B) { D.culvert.B = String(r.B); } D.culvert.D = String(r.D); D.culvert.cells = String(r.cells);
       D.sized = { text: `Smallest adequate size: ${r.cells} × ${r.B ? `${r.B} m × ${r.D} m box` : `${r.D * 1000} mm pipe`}${r.cells > 1 ? 's' : ''} (HW ${f(r.r.b.HW, 2)} m, HW/D ${f(r.r.b.hwD, 2)}). The culvert fields have been set to it.` }; return true; }
-    default: return false;
+    default: return bridgeClick(a, btn, i);
   }
 }
-function drainMethods(meth) { if (R.drSideHas) meth.add('Side drains: Manning at normal depth with the flow collected along the drain, Table 13.52 velocity limits, GHA Specification 2007 Table 8.4 turn-outs and cl. 8.21 scour checks'); if (R.drFlood.ok || R.drCulv.ok) meth.add('Drainage: Rational and Modified Rational methods with the Appendix C rainfall tables and Table 13.2 design frequencies, culvert hydraulics by inlet control (FHWA HDS-5) and outlet control, Ghana Road Design Guide (2023) Chapter 13'); }
+function drainMethods(meth) { bridgeMethods(meth); if (R.drSideHas) meth.add('Side drains: Manning at normal depth with the flow collected along the drain, Table 13.52 velocity limits, GHA Specification 2007 Table 8.4 turn-outs and cl. 8.21 scour checks'); if (R.drFlood.ok || R.drCulv.ok) meth.add('Drainage: Rational and Modified Rational methods with the Appendix C rainfall tables and Table 13.2 design frequencies, culvert hydraulics by inlet control (FHWA HDS-5) and outlet control, Ghana Road Design Guide (2023) Chapter 13'); }
 function drainReport(add) {
   if (!R.drainHas) return;
-  add('Drainage and culverts', `${R.drFlood.ok ? `<h4>Design flood</h4>${drAreaTable().replace(/<select[^>]*>[\s\S]*?<option value="[^"]*" selected>([^<]*)<\/option>[\s\S]*?<\/select>/g, '$1').replace(/<input[^>]*value="([^"]*)"[^>]*>/g, '$1').replace(/<button[^>]*>[^<]*<\/button>/g, '')}${drFloodOut()}` : ''}${R.drCulv.ok ? `<h4>Culvert</h4>${drCulvOut()}${drCurve(true)}` : ''}${drSideReport()}`);
+  add('Drainage and culverts', `${R.drFlood.ok ? `<h4>Design flood</h4>${drAreaTable().replace(/<select[^>]*>[\s\S]*?<option value="[^"]*" selected>([^<]*)<\/option>[\s\S]*?<\/select>/g, '$1').replace(/<input[^>]*value="([^"]*)"[^>]*>/g, '$1').replace(/<button[^>]*>[^<]*<\/button>/g, '')}${drFloodOut()}` : ''}${R.drCulv.ok ? `<h4>Culvert</h4>${drCulvOut()}${drCurve(true)}` : ''}${drSideReport()}${bridgeReport()}`);
 }
 function drainConclusions(con, recs) {
   if (R.drSideHas) recs.push(...drSideRecs());
+  bridgeConclusions(con, recs);
   if (!R.drCulv.ok) return; con.push(drVerdict());
   const c = R.drCulv;
   if (!c.pass) recs.push(`Enlarge the culvert at ${S.drain.title || 'the crossing'}${S.drain.sized && S.drain.sized.text ? ` (${S.drain.sized.text.split(':')[1].split('(')[0].trim()})` : ''} so that HW/D is at most 1.5 and the headwater is below the allowable level.`);
   if (c.b.Vo > 1.8) recs.push(`Provide outlet protection at ${S.drain.title || 'the culvert'}: ${c.end} (Road Design Guide Table 13.51).`);
 }
 function drainText(H, L) { if (!R.drainHas) return; H('Drainage and culverts'); if (R.drFlood.ok) L.push(`Design flood ${f(R.drFlood.Q, 3)} m3/s (${R.drFlood.Tr}-year, ${S.drain.station}).`); if (R.drCulv.ok) L.push(drVerdict());
-  R.drSides.forEach((r, k) => { const d = S.drain.sides[k]; if (r.ok && r.Q > 0) L.push(`Side drain ${d.id} ${d.location}: ${GD.DRAIN_SHAPES[r.shape]}, ${r.D} m deep, ${r.slopePct}%: Q ${f(r.Q, 3)} m3/s, depth ${f(r.y, 3)} m, V ${f(r.V, 2)} m/s ${r.pass ? 'PASS' : 'FAIL'}`); }); }
+  R.drSides.forEach((r, k) => { const d = S.drain.sides[k]; if (r.ok && r.Q > 0) L.push(`Side drain ${d.id} ${d.location}: ${GD.DRAIN_SHAPES[r.shape]}, ${r.D} m deep, ${r.slopePct}%: Q ${f(r.Q, 3)} m3/s, depth ${f(r.y, 3)} m, V ${f(r.V, 2)} m/s ${r.pass ? 'PASS' : 'FAIL'}`); }); bridgeText(L); }
 
 /* ---------- side drains ---------- */
 function drSide(n, x) {

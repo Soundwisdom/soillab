@@ -229,6 +229,7 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
 <script>/*DRAIN*/</script>
 <script>/*WALL*/</script>
 <script>/*PITS*/</script>
+<script>/*BRIDGE*/</script>
 <script>
 (function () {
 'use strict';
@@ -1323,7 +1324,7 @@ function renderReport() {
   </section>`;
 }
 // copy the report as rich HTML, with charts turned into images, so it pastes into Word with tables and figures
-const SVG_PROPS = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-opacity', 'opacity', 'font-size', 'font-family', 'font-weight', 'letter-spacing', 'text-anchor', 'display'];
+const SVG_PROPS = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-dasharray', 'stroke-opacity', 'stroke-linejoin', 'stroke-linecap', 'paint-order', 'opacity', 'font-size', 'font-family', 'font-weight', 'font-style', 'letter-spacing', 'text-anchor', 'display'];
 function svgToPng(svg) {
   return new Promise((resolve) => {
     const vb = svg.viewBox.baseVal, w = vb.width || 520, h = vb.height || 300;
@@ -1333,7 +1334,7 @@ function svgToPng(svg) {
     cl.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); cl.setAttribute('width', w); cl.setAttribute('height', h);
     const cs = getComputedStyle(svg); cl.setAttribute('style', `font-family:${cs.fontFamily};font-size:${cs.fontSize};background:#fff`);
     const img = new Image();
-    img.onload = () => { const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+    img.onload = () => { const c = document.createElement('canvas'); c.width = w * 3; c.height = h * 3; const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
       try { resolve({ src: c.toDataURL('image/png'), w, h }); } catch (_) { resolve(null); } };
     img.onerror = () => resolve(null);
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(cl));
@@ -1981,11 +1982,12 @@ function refreshRoad() {
 /*CONCUI*/
 /*FEEDBACKUI*/
 /*DRAINUI*/
+/*BRIDGEUI*/
 /*WALLUI*/
 /*PITSUI*/
 
 const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, drain: renderDrain, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, wall: renderWall, pits: renderPits, conc: renderConc, feedback: renderFeedback, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
-function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); save(); }
+function render() { compute(); renderTabs(); $('#main').innerHTML = RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); if (S.ui.tab === 'drain') brCentre(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
 function refresh() {
