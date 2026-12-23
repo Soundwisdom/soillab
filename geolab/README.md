@@ -33,6 +33,8 @@ GeoLab is a prototype. A competent engineer must check all results before they a
 | Report | | Full report for the project: introduction, scope, methods, results for every sample, assessment against the specification, field compaction, DCP survey, asphalt mix design, pavement design, pavement rehabilitation, gravel road design, surface dressing, ground investigation with borehole logs, laboratory strength and consolidation tests, geotechnical parameters, foundation design, slopes and embankments, concrete, drafted conclusions and recommendations, sign-off and an appendix of charts per sample. Copy into Word with tables and charts, copy as text, or print / save as PDF |
 | Send feedback | | Last tab: testers describe a wrong result, error, layout problem or idea, then open a pre-filled issue on the public GitHub repository or copy the text for WhatsApp or email. Optional technical details (page, app version, specification, browser); no project data is sent |
 
+
+Every tab opens with **How to use this tab**, a short guide to what the tab is for and the steps in order. The Sample tab has a **backup file** (download and open the whole project, with its own specifications and traced catchments, as one `.json` file) and **blank data sheets** to print on A4 for sieving, Atterberg limits, compaction, CBR, sand replacement, DCP, borehole logs and culvert site records.
 ### Built-in GHA specifications
 Taken from the *GHA Standard Specification for Road and Bridge Works (2007, v1.1)*. Each layer's note gives the clause or table its values came from.
 
@@ -47,6 +49,8 @@ Stone tests and results after stabilisation are on the Road materials tab. Not c
 ```
 src/core.js     calculation engine (no DOM); used by the page and the tests
 src/sample.js   example dataset (made up, for demonstration)
+src/guide-ui.js the "How to use this tab" guides
+src/sheets-ui.js printable blank data sheets
 src/seal.js     surface dressing design (GHA Surface Dressing Manual 2005)
 src/road.js     road materials: field density, aggregate tests, stabilisation design
 src/found.js    boreholes, SPT, parameters, shallow foundations and piles (no DOM)

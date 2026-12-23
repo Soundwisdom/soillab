@@ -25,7 +25,13 @@ function normaliseMix(o) {
 
 /* ---------- computation ---------- */
 const mixPiles = () => S.mix.piles.map((p) => ({ ...p, pass: Object.fromEntries(GA.SIEVES.map((s, j) => [s, p.grad[j]]).filter(([, v]) => v !== '' && v != null)) }));
+var MIX_MEMO = null; // the mix results depend only on S.mix
 function computeMix() {
+  const key = JSON.stringify(S.mix);
+  if (MIX_MEMO && MIX_MEMO.key === key) { R.mix = MIX_MEMO.mix; R.mixHas = MIX_MEMO.mixHas; return; }
+  computeMixNow(); MIX_MEMO = { key, mix: R.mix, mixHas: R.mixHas };
+}
+function computeMixNow() {
   const M = S.mix;
   R.mix = GA.design({ ...M, piles: mixPiles() });
   R.mixHas = R.mix.ok && R.mix.opt !== null;
