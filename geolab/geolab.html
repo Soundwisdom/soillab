@@ -9175,7 +9175,7 @@ function ctSite(n, x) {
   return Object.assign({ id: `C-${String(n).padStart(2, '0')}`, name: '', lat: '', lon: '', type: 'farm', C: '', kind: 'minor', Tr: '', length: '', So: '', AHW: '', res: null, view: '1' }, x || {});
 }
 function normaliseCatch(d, isExample) {
-  if (!Array.isArray(d.sites)) d.sites = isExample ? [ctSite(1, { name: 'km 2+350, stream crossing', lat: '6.6990', lon: '-1.6007' }), ctSite(2, { name: 'km 3+900, side valley', lat: '6.6956', lon: '-1.6204' })] : [];
+  if (!Array.isArray(d.sites)) d.sites = isExample ? [ctSite(1, { name: 'km 2+350, stream crossing', lat: '6.6990', lon: '-1.6007', type: 'residential', kind: 'major' }), ctSite(2, { name: 'km 3+900, side valley', lat: '6.6956', lon: '-1.6204' })] : [];
   d.sites = d.sites.map((x, k) => ctSite(k + 1, x));
   d.siteOpts = Object.assign({ basemap: 'esri', snap: '60', zoom: '13', paste: '' }, d.siteOpts || {});
 }
