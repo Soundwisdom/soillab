@@ -68,7 +68,7 @@ const GUIDE = {
     'Read the annual gravel loss, the thickness for the re-gravelling interval and the quantities.'],
     ''],
   drain: ['Floods, culverts, bridges and side drains (Ghana Road Design Guide 2023, Chapter 13).', [
-    '<b>Culvert sites:</b> enter each crossing\'s latitude and longitude and press <b>Trace all sites</b>; each gets its catchment, flood and a proposed culvert, with a map.',
+    '<b>Culvert sites:</b> enter each crossing\'s latitude and longitude and press <b>Trace all sites</b>; each gets its catchment, the nearest rainfall station, the flood and a proposed culvert, with a map.',
     '<b>Design flood:</b> choose the rainfall station nearest the site, the road class and the structure, then enter the catchment areas, flow path and slope (or use a traced catchment).',
     '<b>Culvert:</b> check a size, or press <b>Find the smallest adequate size</b>.',
     '<b>Bridge waterway:</b> enter the river cross-section and the bridge, and read the backwater, freeboard and scour; <b>Find the shortest opening</b> proposes a length and soffit level.',
