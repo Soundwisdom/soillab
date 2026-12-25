@@ -72,7 +72,8 @@ const GUIDE = {
     '<b>Design flood:</b> choose the rainfall station nearest the site, the road class and the structure, then enter the catchment areas, flow path and slope (or use a traced catchment). The flood is worked out by every method that applies (Rational, NRCS curve number, a gauge record if you have one) and the one Table 13.3 recommends for the catchment size is used.',
     '<b>Culvert:</b> check a size, or press <b>Find the smallest adequate size</b>.',
     '<b>Bridge waterway:</b> enter the river cross-section and the bridge, and read the backwater, freeboard and scour; <b>Find the shortest opening</b> proposes a length and soffit level.',
-    '<b>Side drains:</b> enter each drain; rectangular drains get the smallest standard U-drain or storm drain.'],
+    '<b>Side drains:</b> enter each drain; rectangular drains get the smallest standard U-drain or storm drain.',
+    '<b>Road long section:</b> check the chainages of the structures, enter or paste the road profile, then print it on A3.'],
     'Open "What this tab does, and what the road design classes mean" for the road classes A to E.'],
   seal: ['Surface dressing design (GHA / Ministry of Roads Surface Dressing Manual 2005): chippings and binder rates.', [
     'Choose the treatment and enter the traffic and the existing surface.',
