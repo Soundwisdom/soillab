@@ -4409,10 +4409,272 @@ function curve(inp, Qmax) { const cells = Math.max(1, Math.round(num(inp.cells) 
   function example() {
     return { kind: 'cantilever', title: 'Retaining wall at the road widening, km 3+100 (example)', Hs: '3.6', tb: '0.4', B: '3.2', toe: '1.0', tt: '0.25', ts: '0.35', gc: '24', method: 'rankine', delta: '',
       gamma: '19', gsat: '20', phi: '32', beta: '0', q: '10', hw: '', Df: '1.0', toeSoil: true, passive: 'half',
-      undrained: false, gF: '19', phiF: '30', cF: '5', cuF: '', dbFactor: '0.67', caFactor: '0.5', qa: '', FSslide: '1.5', FSover: '2.0' };
+      undrained: false, gF: '19', phiF: '30', cF: '5', cuF: '', dbFactor: '0.67', caFactor: '0.5', qa: '', FSslide: '1.5', FSover: '2.0',
+      code: 'ec2', fck: '30', fcu: '37', fyk: '500', cs: '45', cb: '75', ct: '45', psi2: '0' };
   }
 
-  const api = { kaRankine, kpRankine, kaCoulomb, analyse, proportion, narrowest, example };
+  /* ================= Reinforcement of a cantilever wall: BS EN 1992-1-1:2004 + UK National Annex =================
+     Actions:  ultimate limit state STR by BS EN 1997-1 Design Approach 1 (cl. 2.4.7.3.4.2) with the UK National Annex
+               factors: Combination 1, A1 + M1 (γG 1.35, γQ 1.5, φ′ unfactored) and Combination 2, A2 + M2 (γG 1.0, γQ 1.3,
+               tan φ′d = tan φ′k / 1.25) (Tables A.NA.3 and A.NA.4). All permanent actions from the backfill and the wall take
+               the same factor (single source, BS EN 1990 Table A1.2(B) note 3); the surcharge over the heel is taken present and
+               absent and the worse governs. Passive resistance is ignored. Quasi-permanent: γ = 1, ψ2 Q (BS EN 1990 6.5.3).
+     Sections: stem at the top of the base (tension at the back face), toe at the front face of the stem (tension at the
+               bottom), heel at the back face of the stem (tension at the top, from the soil, slab and surcharge less the
+               bearing pressure under the heel). Bearing pressure linear under the factored resultant (triangular if e > B/6).
+     Bending:  cl. 3.1.7 rectangular stress block with αcc = 0.85 (UK NA): K = M/(b d² fck) ≤ K′ = 0.167 (no compression steel),
+               z = d/2 [1 + √(1 − 3.53 K)] ≤ 0.95 d, As = M/(fyd z), fyd = fyk/1.15 (Table 2.1N).
+     Minimum:  cl. 9.2.1.1(1) eq. 9.1N As,min = 0.26 fctm/fyk b d ≥ 0.0013 b d (via 9.3.1.1(1)); cl. 7.3.2 eq. 7.1 crack
+               control minimum As,min σs = kc k fct,eff Act with kc 0.4, k 1.0 (h ≤ 300) to 0.65 (h ≥ 800), σs = fyk.
+     Spacing:  main bars ≤ 3h and ≤ 400 mm, secondary ≤ 3.5h and ≤ 450 mm (cl. 9.3.1.1(3)); secondary ≥ 20% of the main
+               steel (cl. 9.3.1.1(2)); stem horizontal bars ≥ 25% of the vertical steel or 0.001 Ac (cl. 9.6.3(1), UK NA),
+               spacing ≤ 400 mm (9.6.3(2)); stem vertical steel ≥ 0.002 Ac in all (cl. 9.6.2(1), UK NA).
+     Cracking: cl. 7.3.3 Table 7.3N maximum bar spacing for wk = 0.3 mm (UK NA Table NA.4), σs = fyd (Mqp/MEd)(As,req/As,prov).
+     Shear:    cl. 6.2.2 eq. 6.2a/b VRd,c = [CRd,c k (100 ρl fck)^⅓] b d ≥ vmin b d, CRd,c = 0.18/γc, k = 1 + √(200/d) ≤ 2,
+               ρl ≤ 0.02, vmin = 0.035 k^1.5 fck^½; no shear reinforcement (VEd taken at the face, conservatively).
+     Anchorage: cl. 8.4.2 fbd = 2.25 η1 η2 fctd, fctd = αct 0.7 fctm/γc (αct 1.0, UK NA), η1 0.7 for top bars of a base over
+               250 mm; cl. 8.4.3 lb,rqd = (φ/4)(σsd/fbd); laps l0 = α6 lb,rqd, α6 = 1.5 (cl. 8.7.3, all bars lapped at one section).
+     Deflection: cl. 7.4.2 eq. 7.16a/b with K = 0.4 (cantilever, Table 7.4N), × 500/(fyk As,req/As,prov) (eq. 7.17).
+     Curtailment: half of the stem bars may stop where the moment, shifted by al = d (cl. 9.2.1.3(2)), is within the capacity
+               of the other half, plus the anchorage length. Concrete properties fctm = 0.30 fck^⅔ (Table 3.1). */
+  const BARS = [10, 12, 16, 20, 25, 32], barA = (p) => (Math.PI * p * p) / 4;
+  const fctmOf = (fck) => (fck <= 50 ? 0.3 * fck ** (2 / 3) : 2.12 * Math.log(1 + (fck + 8) / 10));
+  const TAB73 = [[160, 300], [200, 250], [240, 200], [280, 150], [320, 100], [360, 50]];
+  function crackSpacing(ss) { // Table 7.3N, wk = 0.3 mm
+    if (ss <= 160) return 300; if (ss > 360) return 0;
+    for (let k = 1; k < TAB73.length; k++) if (ss <= TAB73[k][0]) { const [a, sa] = TAB73[k - 1], [b, sb] = TAB73[k]; return sa + ((ss - a) / (b - a)) * (sb - sa); }
+    return 0;
+  }
+  /* bending of a 1 m wide slab section, cl. 6.1 / 3.1.7 */
+  function flexure(o) {
+    const M = o.M, h = o.h, c = o.c, fck = o.fck, fyk = o.fyk ?? 500, phi = o.phi, d = o.d ?? h - c - phi / 2, b = 1000, fyd = fyk / 1.15, fctm = fctmOf(fck);
+    const K = (Math.max(M, 0) * 1e6) / (b * d * d * fck), Kp = 0.167, over = K > Kp;
+    const z = over ? null : Math.min(0.95 * d, (d / 2) * (1 + Math.sqrt(1 - 3.53 * K)));
+    const AsReq = over ? null : (Math.max(M, 0) * 1e6) / (fyd * z);
+    const AsMin = Math.max((0.26 * fctm * b * d) / fyk, 0.0013 * b * d);
+    const kh = h <= 300 ? 1 : h >= 800 ? 0.65 : 1 - (0.35 * (h - 300)) / 500, AsCrack = (0.4 * kh * fctm * b * (h / 2)) / fyk;
+    return { d, K, Kp, over, z, AsReq, AsMin, AsCrack, fctm, fyd };
+  }
+  /* shear resistance without shear reinforcement, eq. 6.2a/b, per m */
+  function vrdc(d, As, fck) {
+    const k = Math.min(2, 1 + Math.sqrt(200 / d)), rho = Math.min(0.02, As / (1000 * d)), vmin = 0.035 * k ** 1.5 * Math.sqrt(fck);
+    const v = Math.max(0.12 * k * Math.cbrt(100 * rho * fck), vmin);
+    return { k, rho, vmin, v, V: (v * 1000 * d) / 1000 };
+  }
+  const lbRqd = (phi, ssd, fctm, eta1) => (phi / 4) * (ssd / (2.25 * eta1 * 1 * ((0.7 * fctm) / 1.5)));
+  /* the least steel arrangement (spacing in 25 mm steps, 100 mm or more) that carries the section */
+  function chooseMain(o) {
+    const smax = Math.min(3 * o.h, 400), out = [];
+    for (const phi of o.bars || BARS) {
+      const fl = flexure({ ...o, phi }); if (fl.over || fl.d <= 0) continue;
+      const need = Math.max(fl.AsReq, fl.AsMin, o.tension ? fl.AsCrack : 0);
+      for (let s = Math.floor(smax / 25) * 25; s >= 100; s -= 25) {
+        const As = (1000 * barA(phi)) / s; if (As < need - 1e-9) continue;
+        const ss = fl.fyd * (o.Mqp / Math.max(o.M, 1e-9)) * (fl.AsReq / As), sCr = crackSpacing(ss), sh = vrdc(fl.d, As, o.fck);
+        out.push({ phi, s, As, need, fl, ss, sCr, crackOk: s <= sCr + 1e-9, sh, shearOk: o.V <= sh.V + 1e-9 }); break;
+      }
+    }
+    if (!out.length) return null;
+    const good = out.filter((x) => x.crackOk && x.shearOk), pool = good.length ? good : out;
+    // least steel; within 5% of it, the widest spacing (fewer bars to fix)
+    const least = Math.min(...pool.map((x) => x.As)), pick = pool.filter((x) => x.As <= 1.05 * least + 1e-9).sort((a, b) => b.s - a.s || a.As - b.As)[0];
+    return { ...pick, smax, alts: out };
+  }
+  function chooseNominal(Areq, smax, bars) {
+    let best = null;
+    for (const phi of bars || [10, 12, 16]) for (let s = Math.floor(smax / 25) * 25; s >= 100; s -= 25) { const As = (1000 * barA(phi)) / s; if (As >= Areq - 1e-9) { if (!best || As < best.As - 1e-9) best = { phi, s, As }; break; } }
+    return best;
+  }
+
+  /* factored effects of one combination: stem, toe and heel moments and shears per m run */
+  function effects(inp, r, cmb) {
+    const gG = cmb.gE ?? cmb.gG, gW = cmb.gW ?? cmb.gG, gQ = cmb.gQ, qOn = cmb.qHeel;
+    const g = num(inp.gamma) ?? 19, gs = num(inp.gsat) ?? g + 1, phik = num(inp.phi) ?? 30, beta = num(inp.beta) ?? 0, q = num(inp.q) ?? 0, gc = num(inp.gc) ?? 24, hw = num(inp.hw);
+    const phid = (Math.atan(Math.tan(rad(phik)) / cmb.gPhi) * 180) / Math.PI;
+    const deltaK = r.method === 'coulomb' ? (num(inp.delta) ?? (2 / 3) * phik) : beta;
+    const delta = r.method === 'coulomb' ? (Math.atan(Math.tan(rad(deltaK)) / cmb.gPhi) * 180) / Math.PI : beta;
+    const Ka = r.method === 'coulomb' ? kaCoulomb(phid, delta, beta) : kaRankine(phid, beta);
+    if (Ka === null) return null;
+    const ca = Math.cos(rad(delta)), sa = Math.sin(rad(delta));
+    // horizontal pressure at depth z below a surface at height top (above the underside of the base)
+    const pH = (z, top) => { const y = top - z, dry = hw !== null ? Math.min(z, Math.max(0, top - hw)) : z, sv = g * dry + (gs - GW) * Math.max(0, z - dry), u = hw !== null && y < hw ? GW * (hw - y) : 0;
+      return { e: gG * Ka * sv * ca + gQ * Ka * q * ca, ev: gG * Ka * sv * sa + gQ * Ka * q * sa, u: gG * u }; };
+    // stem: cantilever from the top of the base
+    const n = 240, Hs = r.Hs, top = r.tb + r.Hs;
+    const stemM = (z0) => { let M = 0, V = 0; const dz = z0 / n; for (let k = 0; k < n; k++) { const z = (k + 0.5) * dz, p = pH(z, top); M += (p.e + p.u) * dz * (z0 - z); V += (p.e + p.u) * dz; } return { M, V }; };
+    // whole wall: thrust on the virtual back (or the stem back), weights, bearing pressure
+    let PH = 0, MH = 0, PV = 0; const dzv = r.Hv / n;
+    for (let k = 0; k < n; k++) { const z = (k + 0.5) * dzv, p = pH(z, r.Hv); PH += (p.e + p.u) * dzv; MH += (p.e + p.u) * dzv * (r.Hv - z); PV += p.ev * dzv; }
+    const xb = r.method === 'coulomb' ? r.toe + r.ts : r.B;
+    const wParts = r.parts.filter((p) => !/Earth pressure/.test(p.name));
+    let V = wParts.reduce((s, p) => s + gW * p.W, 0) + PV, Mt = wParts.reduce((s, p) => s + gW * p.W * p.x, 0) + PV * xb;
+    const xh = r.toe + r.ts, Qh = qOn && r.method === 'rankine' ? gQ * q * r.heel : 0;
+    V += Qh; Mt += Qh * (xh + r.heel / 2);
+    const xR = (Mt - MH) / V, B = r.B; if (!(xR > 0)) return { bad: true, Ka };
+    if (!(xR < B)) return { bad: true, Ka };
+    // qmax: pressure at the toe, qmin: at the heel (linear; triangular when the resultant is outside the middle third)
+    const e = B / 2 - xR, triT = e > B / 6, triH = e < -B / 6, xH = B - xR;
+    const qmax = triT ? (2 * V) / (3 * xR) : triH ? 0 : (V / B) * (1 + (6 * e) / B), qmin = triH ? (2 * V) / (3 * xH) : triT ? 0 : (V / B) * (1 - (6 * e) / B);
+    const qAt = (x) => (triT ? Math.max(0, qmax * (1 - x / (3 * xR))) : triH ? Math.max(0, qmin * (1 - (B - x) / (3 * xH))) : qmax + ((qmin - qmax) * x) / B);
+    // toe: upward bearing less the slab and the soil over the toe
+    const Df = num(inp.Df) ?? r.tb, front = Math.max(0, Df - r.tb), toeSoil = inp.toeSoil !== false && inp.toeSoil !== 'false';
+    const wToe = gW * (gc * r.tb + (toeSoil ? g * front : 0));
+    let Mtoe = 0, Vtoe = 0; if (r.toe > 0) { const dx = r.toe / n; for (let k = 0; k < n; k++) { const x = (k + 0.5) * dx, net = qAt(x) - wToe; Mtoe += net * dx * (r.toe - x); Vtoe += net * dx; } }
+    // heel: soil, slab, wedge and surcharge down, bearing up; earth pressure vertical component at the heel end (Rankine)
+    let Mheel = 0, Vheel = 0; if (r.heel > 0) { const dx = r.heel / n, tb = Math.tan(rad(beta));
+      for (let k = 0; k < n; k++) { const x = xh + (k + 0.5) * dx, down = gW * (gc * r.tb + (r.method === 'rankine' ? g * (r.Hs + (x - xh) * tb) : 0)) + (qOn && r.method === 'rankine' ? gQ * q : 0), net = down - qAt(x); Mheel += net * dx * (x - xh); Vheel += net * dx; }
+      if (r.method === 'rankine') { Mheel += PV * r.heel; Vheel += PV; } }
+    return { Ka, phid, stem: stemM(Hs), stemAt: stemM, V, PH, xR, e, qmax, qmin, toe: { M: Mtoe, V: Vtoe }, heel: { M: Mheel, V: Vheel } };
+  }
+
+  function design(inp) {
+    inp = inp || {}; const w = [];
+    if (inp.kind === 'gravity') return { ok: false, gravity: true, warnings: ['A mass concrete or masonry gravity wall carries the earth pressure by its weight and is not reinforced. For a reinforced concrete headwall choose the reinforced concrete cantilever type.'] };
+    const r = analyse(inp); if (!r.ok) return { ok: false, warnings: r.warnings };
+    if (!r.pass) return { ok: false, stab: r, warnings: [`The wall does not pass its stability checks (${r.checks.filter((c) => !c.ok).map((c) => c.lbl.toLowerCase().split(' (')[0]).join(', ')}). Make it stable first: the reinforcement is designed for a stable wall.`] };
+    if (inp.code === 'bs8110') return design8110(inp, r);
+    const fck = num(inp.fck) ?? 30, fyk = num(inp.fyk) ?? 500, cs = num(inp.cs) ?? 40, cb = num(inp.cb) ?? 50, ct = num(inp.ct) ?? cs, psi2 = num(inp.psi2) ?? 0;
+    if (!(fck >= 12 && fck <= 90)) return { ok: false, warnings: ['Enter the concrete strength fck (12–90 N/mm²).'] };
+    const CMB = [{ k: 'C1', lbl: 'DA1-C1 (A1 + M1)', gG: 1.35, gQ: 1.5, gPhi: 1.0 }, { k: 'C2', lbl: 'DA1-C2 (A2 + M2)', gG: 1.0, gQ: 1.3, gPhi: 1.25 }];
+    const cases = []; for (const c of CMB) for (const qHeel of [true, false]) { const ef = effects(inp, r, { ...c, qHeel }); if (ef && !ef.bad) cases.push({ ...c, qHeel, ef }); }
+    if (!cases.length) return { ok: false, warnings: ['The factored resultant falls outside the base: widen the base.'] };
+    const qp = [true, false].map((qHeel) => effects(inp, r, { gG: 1, gQ: psi2, gPhi: 1, qHeel })).filter((x) => x && !x.bad);
+    const env = (get) => { let best = null; for (const c of cases) { const v = get(c.ef); if (!best || v.M > best.M) best = { ...v, cmb: c }; } return best; };
+    const envQp = (get) => Math.max(0, ...qp.map((e) => get(e).M));
+    const H = (m) => m * 1000;
+    const loc = [];
+    const stemE = env((e) => e.stem), toeE = env((e) => e.toe), heelE = env((e) => e.heel);
+    const mk = (key, lbl, face, E, Mqp, h, c, etaTop) => {
+      const M = Math.max(0, E.M), V = Math.abs(env((e) => ({ M: Math.abs(e[key].V) })).M);
+      const ch = chooseMain({ M, V, Mqp, h, c, fck, fyk, tension: true });
+      const o = { key, lbl, face, M, V, Mqp, h, c, cmb: E.cmb.lbl, ch };
+      if (!ch) { o.fail = `${lbl}: K exceeds K′ = 0.167 for every bar size: make the section thicker (no compression steel in a wall).`; return o; }
+      o.lb = lbRqd(ch.phi, ch.fl.fyd * Math.min(1, ch.fl.AsReq / ch.As) || 0, ch.fl.fctm, etaTop && h > 250 ? 0.7 : 1);
+      o.lbd = Math.max(o.lb, 0.3 * o.lb, 10 * ch.phi, 100); o.l0 = Math.max(1.5 * o.lb, 0.3 * 1.5 * o.lb, 15 * ch.phi, 200);
+      const sec = chooseNominal(0.2 * ch.As, Math.min(3.5 * h, 450)); o.sec = sec; return o;
+    };
+    loc.push(mk('stem', 'Stem, at the top of the base', 'back (earth) face, vertical', stemE, envQp((e) => e.stem), H(r.ts), cs, false));
+    if (r.toe > 0) loc.push(mk('toe', 'Toe, at the front face of the stem', 'bottom face, transverse to the wall', toeE, envQp((e) => e.toe), H(r.tb), cb, false));
+    if (r.heel > 0) { if (heelE.M > 0) loc.push(mk('heel', 'Heel, at the back face of the stem', 'top face, transverse to the wall', heelE, envQp((e) => e.heel), H(r.tb), ct, true));
+      else w.push('The heel bends upwards (bearing pressure exceeds the load on it): its tension face is the bottom, which the toe bars carried through the base cover.'); }
+    const fails = loc.filter((l) => l.fail).map((l) => l.fail);
+    const stem = loc[0];
+    let extra = {};
+    if (stem.ch) {
+      const ch = stem.ch, hS = H(r.ts), hT = H(r.tt), Ac = (hS * 1000), dS = ch.fl.d;
+      // stem front face vertical (9.6.2(1), total ≥ 0.002 Ac) and horizontals each face (9.6.3(1))
+      const frontV = chooseNominal(Math.max(0.002 * Ac - ch.As, 1e-6), Math.min(3 * hS, 400));
+      const AsV = ch.As + frontV.As, AsHtot = Math.max(0.25 * AsV, 0.001 * Ac), horiz = chooseNominal(Math.max(AsHtot / 2, 0.2 * ch.As), 400);
+      // deflection of the stem as a cantilever, cl. 7.4.2
+      const rho0 = Math.sqrt(fck) * 1e-3, rho = Math.max(ch.fl.AsReq, 1e-9) / (1000 * dS), Kc = 0.4;
+      const ld = rho <= rho0 ? Kc * (11 + (1.5 * Math.sqrt(fck) * rho0) / rho + 3.2 * Math.sqrt(fck) * (rho0 / rho - 1) ** 1.5) : Kc * (11 + (1.5 * Math.sqrt(fck) * rho0) / rho);
+      const ldLim = ld * Math.min(1.5, 500 / (fyk * (ch.fl.AsReq / ch.As))), ldAct = H(r.Hs) / dS;
+      // curtailment: lowest height where half the bars suffice (moment shifted by al = d)
+      let yCut = null; const Mhalf = (y) => { const t = hS - ((hS - hT) * y) / r.Hs, d = t - cs - ch.phi / 2, fl = flexure({ M: 1, h: t, c: cs, fck, fyk, phi: ch.phi }); const As = ch.As / 2, x = (As * fl.fyd) / (0.85 * fck / 1.5 * 0.8 * 1000), z = Math.min(0.95 * d, d - 0.4 * x); return (As * fl.fyd * z) / 1e6; };
+      const top = r.Hs, stemAt = stemE.cmb.ef.stemAt;
+      for (let y = 0; y <= top + 1e-9; y += 0.05) { const z0 = top - y, Mz = stemAt(Math.max(0, z0 + dS / 1000)).M; if (Mz <= Mhalf(y)) { yCut = y; break; } }
+      const cut = yCut !== null && yCut + stem.lbd / 1000 < top - 0.3 ? +(Math.ceil((yCut + stem.lbd / 1000) * 20) / 20).toFixed(2) : null;
+      extra = { frontV, horiz, AsV, AsHtot, ld: { rho, rho0, basic: ld, lim: ldLim, act: ldAct, ok: ldAct <= ldLim + 1e-9 }, cut };
+      if (!(ldAct <= ldLim + 1e-9)) w.push(`Stem span/depth ${ldAct.toFixed(1)} exceeds the cl. 7.4.2 limit ${ldLim.toFixed(1)} for a cantilever: thicken the stem, or calculate the deflection at the top of the wall (cl. 7.4.3) and confirm it is acceptable.`);
+      if (stem.lbd / 1000 > r.tb - cb / 1000 - 0.05) w.push(`The stem bars need ${Math.round(stem.lbd)} mm anchorage, more than the base depth: bend them into the base (L-bars along the bottom of the base) or use starter bars lapped ${Math.round(stem.l0)} mm above the kicker.`);
+    }
+    loc.forEach((l) => { if (l.ch && !l.ch.shearOk) fails.push(`${l.lbl}: VEd ${l.V.toFixed(1)} kN/m exceeds VRd,c ${l.ch.sh.V.toFixed(1)} kN/m: thicken the section (walls and bases are normally designed without shear links).`);
+      if (l.ch && !l.ch.crackOk) w.push(`${l.lbl}: steel stress ${l.ch.ss.toFixed(0)} N/mm² under quasi-permanent load needs bars at ${Math.max(0, Math.floor(l.ch.sCr))} mm or closer (Table 7.3N); no arrangement meets it with shear and bending together.`); });
+    if (cb < 75) w.push(`Base bottom cover ${cb} mm: cl. 4.4.1.3(4) asks for at least 75 mm where concrete is cast directly against soil, 40 mm (plus the tolerance) on blinding.`);
+    w.push('Early-age thermal and shrinkage cracking (BS EN 1992-3, CIRIA C766) is not checked: it often governs the horizontal bars of long walls cast onto an older base.');
+    return { ok: true, code: 'ec2', stab: r, fck, fyk, cs, cb, ct, psi2, cases, loc, fails, pass: !fails.length, ...extra, warnings: w };
+  }
+
+  /* ================= Reinforcement to BS 8110-1:1997 (with Amendment 3, 2005: γm = 1.15 for reinforcement) =================
+     Loads:    cl. 2.4.3.1, Table 2.1: earth and water pressure 1.4, dead load 1.4 adverse or 1.0 beneficial, imposed 1.6;
+               both dead load factors are run, with the surcharge on the heel present and absent; φ′ unfactored.
+     Bending:  cl. 3.4.4.4: K = M/(b d² fcu) ≤ K′ = 0.156, z = d [0.5 + √(0.25 − K/0.9)] ≤ 0.95 d, As = M/(0.87 fy z).
+     Minimum:  Table 3.25: 0.13% b h for high yield bars in a rectangular section, in both directions of a slab.
+     Spacing:  cl. 3.12.11.2.7: clear spacing ≤ 3d and ≤ 750 mm; where h > 250 mm, clear spacing ≤ 47 000/fs ≤ 300 mm
+               (cl. 3.12.11.2.4), fs = (2/3) fy As,req/As,prov (Table 3.10 note 2, βb = 1).
+     Shear:    cl. 3.5.5.2, Table 3.8: vc = 0.79 (100As/bd)^⅓ (400/d)^¼ / 1.25 × (fcu/25)^⅓, 100As/bd ≤ 3, 400/d ≥ 1,
+               fcu ≤ 40; v = V/bd ≤ vc for a slab without links (Table 3.16), v ≤ 0.8√fcu and 5 N/mm² (cl. 3.4.5.2).
+     Deflection: Table 3.9 basic span/effective depth 7 for a cantilever, × Table 3.10 factor
+               0.55 + (477 − fs)/(120 (0.9 + M/bd²)) ≤ 2.0.
+     Anchorage: cl. 3.12.8.4: lb = 0.87 fy φ / (4 fbu), fbu = β √fcu, β = 0.5 for type 2 deformed bars in tension
+               (Table 3.26); laps = lb, × 1.4 for top bars of a base (cl. 3.12.8.13), ≥ 15φ and 300 mm.
+     Curtailment: cl. 3.12.9.1: bars extend beyond the point where they are no longer needed by at least d or 12φ.
+     Nominal and distribution bars at 300 mm or closer (practice, within the 3d / 750 mm rule). The span/depth rule is
+     advisory: cl. 3.4.6.1 allows the deflection to be calculated instead. */
+  function flexure8110(o) {
+    const M = Math.max(o.M, 0), h = o.h, fcu = o.fcu, fy = o.fy ?? 500, phi = o.phi, d = o.d ?? h - o.c - phi / 2, b = 1000;
+    const K = (M * 1e6) / (b * d * d * fcu), Kp = 0.156, over = K > Kp;
+    const z = over ? null : Math.min(0.95 * d, d * (0.5 + Math.sqrt(0.25 - K / 0.9)));
+    const AsReq = over ? null : (M * 1e6) / (0.87 * fy * z), AsMin = 0.0013 * b * h;
+    return { d, K, Kp, over, z, AsReq, AsMin, AsCrack: 0, fyd: 0.87 * fy };
+  }
+  function vc8110(d, As, fcu) {
+    const p = Math.min(3, Math.max(0.15, (100 * As) / (1000 * d))), dd = Math.max(1, 400 / d), f = Math.min(40, fcu);
+    const v = (0.79 * Math.cbrt(p) * dd ** 0.25 / 1.25) * Math.cbrt(f / 25);
+    return { p, v, vmax: Math.min(0.8 * Math.sqrt(fcu), 5), V: (v * 1000 * d) / 1000 };
+  }
+  const lb8110 = (phi, fy, fcu) => (0.87 * fy * phi) / (4 * 0.5 * Math.sqrt(fcu));
+  function chooseMain8110(o) {
+    const out = [];
+    for (const phi of BARS) {
+      const fl = flexure8110({ ...o, phi }); if (fl.over || fl.d <= 0) continue;
+      const need = Math.max(fl.AsReq, fl.AsMin), smax = Math.min(3 * fl.d + phi, 750 + phi);
+      for (let s = Math.floor(smax / 25) * 25; s >= 100; s -= 25) {
+        const As = (1000 * barA(phi)) / s; if (As < need - 1e-9) continue;
+        const fs = (2 / 3) * o.fy * (fl.AsReq / As), clearMax = o.h > 250 ? Math.min(300, 47000 / Math.max(fs, 1e-9)) : Infinity, sCr = Math.min(clearMax + phi, smax), sh = vc8110(fl.d, As, o.fcu);
+        const vv = (o.V * 1000) / (1000 * fl.d);
+        out.push({ phi, s, As, need, fl, ss: fs, sCr, crackOk: s <= sCr + 1e-9, sh, shearOk: vv <= sh.v + 1e-9 && vv <= sh.vmax }); break;
+      }
+    }
+    if (!out.length) return null;
+    const good = out.filter((x) => x.crackOk && x.shearOk), pool = good.length ? good : out;
+    // least steel; within 5% of it, the widest spacing (fewer bars to fix)
+    const least = Math.min(...pool.map((x) => x.As)), pick = pool.filter((x) => x.As <= 1.05 * least + 1e-9).sort((a, b) => b.s - a.s || a.As - b.As)[0];
+    return { ...pick, alts: out };
+  }
+  function design8110(inp, r) {
+    const w = [], fcu = num(inp.fcu) ?? 37, fy = num(inp.fyk) ?? 500, cs = num(inp.cs) ?? 40, cb = num(inp.cb) ?? 50, ct = num(inp.ct) ?? cs;
+    if (!(fcu >= 20 && fcu <= 105)) return { ok: false, warnings: ['Enter the concrete cube strength fcu (20–105 N/mm²).'] };
+    const CMB = [{ k: 'A', lbl: '1.4 earth + 1.4 dead + 1.6 imposed', gE: 1.4, gW: 1.4, gQ: 1.6, gPhi: 1 }, { k: 'B', lbl: '1.4 earth + 1.0 dead + 1.6 imposed', gE: 1.4, gW: 1.0, gQ: 1.6, gPhi: 1 }];
+    const cases = []; for (const c of CMB) for (const qHeel of [true, false]) { const ef = effects(inp, r, { ...c, qHeel }); if (ef && !ef.bad) cases.push({ ...c, qHeel, ef }); }
+    if (!cases.length) return { ok: false, warnings: ['The factored resultant falls outside the base: widen the base.'] };
+    const env = (get) => { let best = null; for (const c of cases) { const v = get(c.ef); if (!best || v.M > best.M) best = { ...v, cmb: c }; } return best; };
+    const H = (m) => m * 1000, loc = [], fails = [];
+    const mk = (key, lbl, face, E, h, c, top) => {
+      const M = Math.max(0, E.M), V = Math.abs(env((e) => ({ M: Math.abs(e[key].V) })).M), ch = chooseMain8110({ M, V, h, c, fcu, fy });
+      const o = { key, lbl, face, M, V, h, c, cmb: E.cmb.lbl, ch };
+      if (!ch) { o.fail = `${lbl}: K exceeds K′ = 0.156 for every bar size: make the section thicker.`; return o; }
+      o.lb = lb8110(ch.phi, fy, fcu); o.lbd = o.lb; o.l0 = Math.max(o.lb * (top ? 1.4 : 1), 15 * ch.phi, 300);
+      o.sec = chooseNominal(0.0013 * 1000 * h, 300); return o;
+    };
+    const stemE = env((e) => e.stem), toeE = env((e) => e.toe), heelE = env((e) => e.heel);
+    loc.push(mk('stem', 'Stem, at the top of the base', 'back (earth) face, vertical', stemE, H(r.ts), cs, false));
+    if (r.toe > 0) loc.push(mk('toe', 'Toe, at the front face of the stem', 'bottom face, transverse to the wall', toeE, H(r.tb), cb, false));
+    if (r.heel > 0) { if (heelE.M > 0) loc.push(mk('heel', 'Heel, at the back face of the stem', 'top face, transverse to the wall', heelE, H(r.tb), ct, true));
+      else w.push('The heel bends upwards (bearing pressure exceeds the load on it): its tension face is the bottom, which the toe bars carried through the base cover.'); }
+    loc.forEach((l) => { if (l.fail) fails.push(l.fail); });
+    const stem = loc[0]; let extra = {};
+    if (stem.ch) {
+      const ch = stem.ch, hS = H(r.ts), hT = H(r.tt), dS = ch.fl.d;
+      const frontV = chooseNominal(0.0013 * 1000 * hS, 300), horiz = chooseNominal(0.0013 * 1000 * hS, 300);
+      const fs = (2 / 3) * fy * (ch.fl.AsReq / ch.As), Mbd = (stem.M * 1e6) / (1000 * dS * dS), mf = Math.min(2, 0.55 + (477 - fs) / (120 * (0.9 + Mbd)));
+      const lim = 7 * mf, act = H(r.Hs) / dS;
+      let yCut = null; const Mhalf = (y) => { const t = hS - ((hS - hT) * y) / r.Hs, d = t - cs - ch.phi / 2, As = ch.As / 2, x = (0.87 * fy * As) / (0.45 * fcu * 0.9 * 1000), z = Math.min(0.95 * d, d - 0.45 * x); return (0.87 * fy * As * z) / 1e6; };
+      const top = r.Hs, stemAt = stemE.cmb.ef.stemAt, ext = Math.max(dS, 12 * ch.phi) / 1000;
+      for (let y = 0; y <= top + 1e-9; y += 0.05) { if (stemAt(top - y).M <= Mhalf(y)) { yCut = y; break; } }
+      const cut = yCut !== null && yCut + ext < top - 0.3 ? +(Math.ceil((yCut + ext) * 20) / 20).toFixed(2) : null;
+      extra = { frontV, horiz, AsV: ch.As + frontV.As, ld: { basic: 7, mf, fs, lim, act, ok: act <= lim + 1e-9 }, cut };
+      if (!(act <= lim + 1e-9)) w.push(`Stem span/effective depth ${act.toFixed(1)} exceeds the BS 8110 limit ${lim.toFixed(1)} (Tables 3.9 and 3.10, cantilever): thicken the stem, or calculate the deflection at the top of the wall (cl. 3.4.6.1 and BS 8110-2 section 3) and confirm it is acceptable.`);
+      if (stem.lbd / 1000 > r.tb - cb / 1000 - 0.05) w.push(`The stem bars need ${Math.round(stem.lbd)} mm anchorage (cl. 3.12.8.4), more than the base depth: bend them into the base (L-bars along the bottom of the base) or use starter bars lapped ${Math.round(stem.l0)} mm above the kicker.`);
+    }
+    loc.forEach((l) => { if (l.ch && !l.ch.shearOk) fails.push(`${l.lbl}: v = ${((l.V * 1000) / (1000 * l.ch.fl.d)).toFixed(2)} N/mm² exceeds vc ${l.ch.sh.v.toFixed(2)} N/mm² (Table 3.8): thicken the section (walls and bases are normally designed without shear links).`);
+      if (l.ch && !l.ch.crackOk) w.push(`${l.lbl}: bar spacing exceeds the cl. 3.12.11.2 limit of ${Math.floor(l.ch.sCr)} mm and no arrangement meets it with shear and bending together.`); });
+    if (cb < 75) w.push(`Base bottom cover ${cb} mm: BS 8110 cl. 3.3.1.4 asks for at least 75 mm where concrete is cast against earth, 40 mm on blinding.`);
+    w.push('Early-age thermal and shrinkage cracking (BS 8007, CIRIA C766) is not checked: it often governs the horizontal bars of long walls cast onto an older base.');
+    return { ok: true, code: 'bs8110', stab: r, fcu, fck: fcu, fyk: fy, cs, cb, ct, psi2: null, cases, loc, fails, pass: !fails.length, ...extra, warnings: w };
+  }
+
+  const api = { kaRankine, kpRankine, kaCoulomb, analyse, proportion, narrowest, example, design, flexure, vrdc, chooseMain, crackSpacing, fctmOf, lbRqd, BARS, flexure8110, vc8110, lb8110 };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GeoWall = api;
 })(typeof window !== 'undefined' ? window : globalThis);
@@ -9749,10 +10011,11 @@ const GUIDE = {
     'Read the factor of safety for the short and long term from the critical slip circle.',
     'Use the soft ground section for settlement, time and the safe fill height.'],
     ''],
-  wall: ['Gravity and cantilever retaining walls and culvert headwalls (Rankine / Coulomb, BS 8002 practice).', [
+  wall: ['Gravity and cantilever retaining walls and culvert headwalls (Rankine / Coulomb, BS 8002 practice), with the reinforcement of cantilever walls to Eurocode 2 or BS 8110.', [
     'Choose the wall type and enter its dimensions, or press the button for typical proportions.',
     'Enter the backfill, surcharge and water, and the foundation soil.',
-    'Read sliding, overturning, eccentricity and bearing; the narrowest base that passes can be found.'],
+    'Read sliding, overturning, eccentricity and bearing; the narrowest base that passes can be found.',
+    'For a reinforced concrete cantilever wall that is stable, choose Eurocode 2 or BS 8110, enter the concrete, steel and covers, and read the bars for the stem, toe and heel.'],
     'A headwall can be sized for the culvert on the Drainage tab.'],
   conc: ['Concrete mix design (BRE DoE method) and concrete test results.', [
     'Enter the characteristic strength, margin, cement and aggregate types and the slump or Vebe.',
@@ -9840,14 +10103,15 @@ function printSheet(k) {
 const GWL = window.GeoWall;
 function blankWall() {
   return { kind: 'cantilever', title: '', Hs: '', tb: '0.4', B: '', toe: '', tt: '0.25', ts: '0.3', gc: '24', method: 'rankine', delta: '', gamma: '19', gsat: '20', phi: '30', beta: '0', q: '10', hw: '', Df: '0.8', toeSoil: true, passive: 'none',
-    undrained: false, gF: '19', phiF: '30', cF: '0', cuF: '', dbFactor: '0.67', caFactor: '0.5', qa: '', FSslide: '1.5', FSover: '2.0', bh: '0', narrow: null };
+    undrained: false, gF: '19', phiF: '30', cF: '0', cuF: '', dbFactor: '0.67', caFactor: '0.5', qa: '', FSslide: '1.5', FSover: '2.0', bh: '0', narrow: null,
+    code: 'ec2', fck: '30', fcu: '37', fyk: '500', cs: '45', cb: '75', ct: '45', psi2: '0' };
 }
 function normaliseWall(o) {
   const b = blankWall();
   if (!o.wall) { o.wall = b; if (o.isExample) Object.assign(o.wall, window.GeoWall.example()); }
   o.wall = Object.assign(b, o.wall);
 }
-function computeWall() { R.wall = GWL.analyse(S.wall); R.wallHas = R.wall.ok; }
+function computeWall() { R.wall = GWL.analyse(S.wall); R.wallHas = R.wall.ok; R.wallRc = GWL.design(S.wall); }
 
 function wlSection(small) {
   const r = R.wall; if (!r.ok) return '';
@@ -9886,27 +10150,75 @@ function wlOut() {
     <p class="sub">Bearing pressure under the base ${f(r.qmax, 0)} kPa at the toe, ${f(r.qmin, 0)} kPa at the heel (V = ${f(r.Vb, 1)} kN/m including the surcharge on the heel); effective width B′ = B − 2e = ${f(r.Bp, 2)} m${r.bearing.mode === 'ultimate' ? `; ultimate bearing resistance ${f(r.bearing.qult, 0)} kPa (BS EN 1997-1 Annex D with load inclination)` : ''}. Sliding resistance ${r.und ? 'cu B′' : 'V tan(δb) + ca B′'}${r.Pp ? ' + passive' : ''}.</p>${notes(r.warnings)}
     ${S.wall.narrow ? `<p class="note info">${S.wall.narrow}</p>` : ''}`;
 }
+
+/* ---------- reinforcement (BS EN 1992-1-1 + UK NA), calculations in GeoWall.design ---------- */
+const barTxt = (b) => (b ? `H${b.phi} @ ${b.s}` : '—');
+function wlRcVerdict() {
+  const d = R.wallRc; if (!d || !d.ok) return '';
+  const main = d.loc.filter((l) => l.ch).map((l) => `${l.key} ${barTxt(l.ch)}`).join(', ');
+  const ec = d.code !== 'bs8110';
+  return `Reinforcement to ${ec ? `BS EN 1992-1-1 (fck ${d.fck}` : `BS 8110-1:1997 (fcu ${d.fcu}`}, fy ${d.fyk} N/mm²): ${main}${d.horiz ? `; stem horizontals ${barTxt(d.horiz)} each face` : ''}. ${d.pass ? `Bending, shear, minimum steel, spacing and cracking pass${d.ld && !d.ld.ok ? `; the stem span/depth ${f(d.ld.act, 1)} exceeds the limit ${f(d.ld.lim, 1)}, so thicken the stem or calculate the deflection` : ', and so does the stem span/depth'}.` : `Not adequate: ${d.fails.length} check${d.fails.length > 1 ? 's' : ''} fail.`}`;
+}
+function wlRcDrawing(small) {
+  const d = R.wallRc; if (!d || !d.ok) return '';
+  const r = d.stab, W = small ? 420 : 520, pad = 30, sc = Math.min((W - 2 * pad) / r.B, 300 / (r.tb + r.Hs)), H = (r.tb + r.Hs) * sc + 2 * pad;
+  const X = (x) => pad + x * sc, Y = (y) => H - pad - y * sc, top = r.tb + r.Hs, sf = r.ts - r.tt, mm = (v) => v / 1000;
+  const L = Object.fromEntries(d.loc.map((l) => [l.key, l]));
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Reinforcement layout">`;
+  s += `<path d="${path([[0, 0], [r.B, 0], [r.B, r.tb], [r.toe + r.ts, r.tb], [r.toe + r.ts, top], [r.toe + sf, top], [r.toe, r.tb], [0, r.tb]].map(([x, y]) => [X(x), Y(y)]))}Z" fill="var(--ink)" fill-opacity="0.08" stroke="var(--ink)" stroke-width="1.5"/>`;
+  const bar = (pts, col, dash) => `<path d="${path(pts.map(([x, y]) => [X(x), Y(y)]))}" fill="none" stroke="${col}" stroke-width="2.2"${dash ? ' stroke-dasharray="5 3"' : ''}/>`;
+  const lab = (x, y, t, anchor = 'start', col = 'var(--ink)') => `<text x="${X(x)}" y="${Y(y)}" text-anchor="${anchor}" style="font-size:10.5px;fill:${col}">${esc(t)}</text>`;
+  const cs = mm(d.cs), cb = mm(d.cb), ct = mm(d.ct), xb = r.toe + r.ts - cs;
+  if (L.stem && L.stem.ch) { s += bar([[xb, top - cs], [xb, cb + 0.02], [Math.max(cb, r.toe + 0.1), cb + 0.02]], 'var(--crit)');
+    if (d.cut) s += `<line x1="${X(xb) - 8}" x2="${X(xb) + 8}" y1="${Y(r.tb + d.cut)}" y2="${Y(r.tb + d.cut)}" stroke="var(--crit)"/>${lab(xb + 0.08, r.tb + d.cut, `half the bars stop ${f(d.cut, 2)} m above the base`, 'start', 'var(--crit)')}`;
+    s += lab(r.toe + r.ts + 0.08, r.tb + r.Hs * 0.75, `${barTxt(L.stem.ch)} (back face)`, 'start', 'var(--crit)'); }
+  if (d.frontV) s += bar([[r.toe + sf * 0.98 + cs, top - cs], [r.toe + cs, r.tb + 0.05]], 'var(--s1)', true) + lab(r.toe - 0.08, r.tb + r.Hs * 0.35, `${barTxt(d.frontV)} (front face)`, 'end', 'var(--s1)');
+  if (L.toe && L.toe.ch) s += `<text x="${X(0)}" y="${Y(0) + 15}" style="font-size:10.5px;fill:var(--crit)">toe ${esc(barTxt(L.toe.ch))} (bottom)</text>`;
+  s += bar([[cb, cb], [r.B - cb, cb]], L.toe && L.toe.ch ? 'var(--crit)' : 'var(--s1)', !(L.toe && L.toe.ch));
+  s += bar([[cb, r.tb - ct], [r.B - cb, r.tb - ct]], L.heel && L.heel.ch ? 'var(--crit)' : 'var(--s1)', !(L.heel && L.heel.ch));
+  if (L.heel && L.heel.ch) s += lab(r.B - 0.05, r.tb + 0.08, `heel ${barTxt(L.heel.ch)} (top)`, 'end', 'var(--crit)');
+  return `${s}</svg><p class="sub">Red: main tension bars; blue dashed: nominal and distribution bars (schematic, not to a bar schedule).</p>`;
+}
+function wlRcOut() {
+  const d = R.wallRc;
+  if (!d || !d.ok) return notes(d ? d.warnings : []);
+  const row = (l) => { const c = l.ch; if (!c) return `<tr><td style="text-align:left">${esc(l.lbl)}</td><td class="num">${f(l.M, 1)}</td><td class="num">${f(l.V, 1)}</td><td colspan="8" style="text-align:left"><span class="pill FAIL">FAIL</span> K &gt; 0.167: thicken</td></tr>`;
+    return `<tr><td style="text-align:left">${esc(l.lbl)}<br><span class="unit">${esc(l.face)}; ${esc(l.cmb)}</span></td><td class="num">${f(l.M, 1)}</td><td class="num">${f(l.V, 1)}</td><td class="num">${f(c.fl.d, 0)}</td><td class="num">${f(c.fl.K, 3)}</td><td class="num">${f(c.fl.AsReq, 0)}</td><td class="num">${f(Math.max(c.fl.AsMin, c.fl.AsCrack), 0)}</td><td class="num"><b>${barTxt(c)}</b><br>${f(c.As, 0)}</td><td class="num">${d.code === 'bs8110' ? `${f((l.V * 1000) / (1000 * c.fl.d), 2)} / ${f(c.sh.v, 2)}` : f(c.sh.V, 0)} ${c.shearOk ? '' : '<span class="pill FAIL">FAIL</span>'}</td><td class="num">${f(c.ss, 0)} / ${f(Math.floor(c.sCr), 0)} ${c.crackOk ? '' : '<span class="pill FAIL">FAIL</span>'}</td><td class="num">${barTxt(l.sec)}</td></tr>`; };
+  const st = d.loc.find((l) => l.key === 'stem');
+  const tiles = `<div class="results">${d.loc.map((l) => tile(l.key[0].toUpperCase() + l.key.slice(1), l.ch ? barTxt(l.ch) : '—', '', l.ch ? `${f(l.ch.As, 0)} mm²/m (needs ${f(l.ch.need, 0)})` : 'thicken', !l.ch || !l.ch.shearOk)).join('')}${d.horiz ? tile('Stem horizontals', barTxt(d.horiz), '', 'each face') : ''}${d.ld ? tile('Stem span/depth', f(d.ld.act, 1), '', `limit ${f(d.ld.lim, 1)} (${d.code === 'bs8110' ? 'Tables 3.9, 3.10' : 'cl. 7.4.2'})`, !d.ld.ok) : ''}</div>`;
+  const ec = d.code !== 'bs8110';
+  const tbl = `<div class="tbl-wrap"><table>${thr(ec ? ['<Section (per m run)', 'MEd (kNm)', 'VEd (kN)', 'd (mm)', 'K', 'As,req (mm²)', 'As,min (mm²)', 'Bars, As (mm²)', 'VRd,c (kN)', 'σs / s,max (N/mm², mm)', 'Distribution'] : ['<Section (per m run)', 'M (kNm)', 'V (kN)', 'd (mm)', 'K', 'As,req (mm²)', 'As,min (mm²)', 'Bars, As (mm²)', 'v / vc (N/mm²)', 'fs / s,max (N/mm², mm)', 'Distribution'])}<tbody>${d.loc.map(row).join('')}</tbody></table></div>`;
+  const more = st && st.ch ? `<p class="sub">Stem front face: ${barTxt(d.frontV)} vertical (with the back face at least 0.002 Ac, cl. 9.6.2(1)); horizontal bars ${barTxt(d.horiz)} each face (at least 25% of the vertical steel or 0.001 Ac in all, cl. 9.6.3(1)). Stem bars: anchorage ${f(st.lbd, 0)} mm (cl. 8.4.3), lap ${f(st.l0, 0)} mm (cl. 8.7.3, α6 = 1.5)${d.cut ? `; half of them may stop ${f(d.cut, 2)} m above the base (moment shifted by al = d, cl. 9.2.1.3, plus the anchorage)` : ''}.${d.loc.filter((l) => l.key !== 'stem' && l.ch).map((l) => ` ${l.key[0].toUpperCase() + l.key.slice(1)} bars: anchorage ${f(l.lbd, 0)} mm${l.key === 'heel' ? ' (top bars, poor bond η1 = 0.7)' : ''} past the face of the stem.`).join('')} Compression faces of the base: ${barTxt(d.loc[1] && d.loc[1].sec)} or more as distribution steel.</p>` : '';
+  const moreBs = st && st.ch ? `<p class="sub">Stem front face: ${barTxt(d.frontV)} vertical; horizontal bars ${barTxt(d.horiz)} each face (0.13% bh, Table 3.25). Stem bars: anchorage ${f(st.lbd, 0)} mm (cl. 3.12.8.4, β 0.5), lap ${f(st.l0, 0)} mm${d.cut ? `; half of them may stop ${f(d.cut, 2)} m above the base (extended d or 12φ past the point they are no longer needed, cl. 3.12.9.1)` : ''}.${d.loc.filter((l) => l.key !== 'stem' && l.ch).map((l) => ` ${l.key[0].toUpperCase() + l.key.slice(1)} bars: anchorage ${f(l.lbd, 0)} mm past the face of the stem${l.key === 'heel' ? `, laps ${f(l.l0, 0)} mm (top bars × 1.4, cl. 3.12.8.13)` : ''}.`).join('')} Distribution bars in both directions of the base: at least 0.13% bh.</p>` : '';
+  const fl = d.fails.length ? `<ul class="notes">${d.fails.map((x) => `<li class="note">${esc(x)}</li>`).join('')}</ul>` : '';
+  const basis = ec ? `<p class="sub">Actions: BS EN 1997-1 DA1, Combination 1 (γG 1.35, γQ 1.5) and Combination 2 (γG 1.0, γQ 1.3, tan φ′/1.25), UK National Annex; the larger effect governs each section. Bending cl. 6.1 (K′ = 0.167, z ≤ 0.95d); minimum steel eq. 9.1N and eq. 7.1; spacing cl. 9.3.1.1(3); crack width 0.3 mm by Table 7.3N with σs from the quasi-permanent load (ψ2 = ${d.psi2}); shear eq. 6.2 without links at the face. Bars B${d.fyk} to BS 4449, notation H (BS 8666).</p>` : `<p class="sub">Loads: BS 8110-1 Table 2.1, earth and water pressure × 1.4, dead load × 1.4 or 1.0, surcharge × 1.6; φ′ unfactored; the larger effect governs each section. Bending cl. 3.4.4.4 (K′ = 0.156, z ≤ 0.95d, 0.87 fy); minimum 0.13% bh (Table 3.25); bar spacing cl. 3.12.11.2 (clear ≤ 3d, 750 mm, and 47 000/fs ≤ 300 mm for h over 250 mm); shear Table 3.8 without links at the face; span/depth Tables 3.9 and 3.10. Bars grade ${d.fyk} to BS 4449, notation H (BS 8666).</p>`;
+  return `${tiles}<div class="verdict" style="margin:10px 0">${esc(wlRcVerdict())}</div>${fl}${tbl}${ec ? more : moreBs}${basis}${notes(d.warnings)}`;
+}
 function renderWall() {
   const V = S.wall, P = 'wall', bhs = S.bh.list.map((b, k) => [k, b.id]), cyl = V.kind === 'gravity';
-  return `<section class="panel"><div class="sheet"><h2>Wall</h2><p class="sub">Stability of a gravity or cantilever retaining wall, or a culvert headwall, per metre run: earth pressure, sliding, overturning, eccentricity and bearing. Structural design of the stem and base (reinforcement) is not included.</p>
+  return `<section class="panel"><div class="sheet"><h2>Wall</h2><p class="sub">Stability of a gravity or cantilever retaining wall, or a culvert headwall, per metre run: earth pressure, sliding, overturning, eccentricity and bearing. The reinforcement of a cantilever wall is designed in the last section.</p>
       <div class="fields">${field('Title', `${P}.title`, { wide: true })}${sel(`${P}.kind`, { cantilever: 'Reinforced concrete cantilever', gravity: 'Mass concrete or masonry gravity wall' }, V.kind, 'Wall type', true)}${field('Stem height Hs', `${P}.Hs`, { num: 1, unit: 'm' })}${field('Base thickness', `${P}.tb`, { num: 1, unit: 'm', ph: cyl ? '0 (no slab)' : '0.4' })}
         ${field('Base width B', `${P}.B`, { num: 1, unit: 'm' })}${field('Toe', `${P}.toe`, { num: 1, unit: 'm' })}${field('Stem top', `${P}.tt`, { num: 1, unit: 'm' })}${field('Stem bottom', `${P}.ts`, { num: 1, unit: 'm' })}${field('Unit weight of wall', `${P}.gc`, { num: 1, unit: 'kN/m³', ph: '24 concrete, 22 masonry' })}</div>
-      <div class="btns"><button class="btn" data-act="wlprop">Typical proportions for this height</button><button class="btn" data-act="wlnarrow">Find the narrowest base that passes</button>${S.drain && R.drCulv && R.drCulv.ok ? '<button class="btn" data-act="wlhead">Headwall for the culvert on the Drainage tab</button>' : ''}</div></div>
+      <div class="btns"><button class="btn" data-act="wlprop">Typical proportions for this height</button><button class="btn" data-act="wlnarrow">Find the narrowest base that passes</button>${S.drain && R.drCulv && R.drCulv.ok ? '<button class="btn" data-act="wlhead">Headwall for the culvert on the Drainage tab</button><button class="btn" data-act="wlheadrc">Reinforced concrete headwall for the culvert</button>' : ''}</div></div>
     <div class="sheet"><h2>Backfill and loads</h2><div class="fields">${sel(`${P}.method`, { rankine: 'Rankine on the virtual back (through the heel)', coulomb: 'Coulomb on the wall back (gravity walls)' }, V.method, 'Earth pressure', true)}${V.method === 'coulomb' ? field('Wall friction δ', `${P}.delta`, { num: 1, unit: '°', ph: '2/3 φ′' }) : ''}
         ${field('γ backfill', `${P}.gamma`, { num: 1, unit: 'kN/m³' })}${field('γsat', `${P}.gsat`, { num: 1, unit: 'kN/m³' })}${field("φ′ backfill", `${P}.phi`, { num: 1, unit: '°' })}${field('Backfill slope β', `${P}.beta`, { num: 1, unit: '°' })}${field('Surcharge', `${P}.q`, { num: 1, unit: 'kPa', ph: '10 traffic' })}${field('Water level behind', `${P}.hw`, { num: 1, unit: 'm above base', ph: 'blank: drained' })}</div></div>
     <div class="sheet"><h2>Foundation</h2><div class="fields">${field('Founding depth Df', `${P}.Df`, { num: 1, unit: 'm below front ground' })}${chk(`${P}.undrained`, 'Clay, undrained (cu)')}${field('γ', `${P}.gF`, { num: 1, unit: 'kN/m³' })}${V.undrained === true || V.undrained === 'true' ? field('cu', `${P}.cuF`, { num: 1, unit: 'kPa' }) : `${field("φ′", `${P}.phiF`, { num: 1, unit: '°' })}${field("c′", `${P}.cF`, { num: 1, unit: 'kPa' })}`}
         ${field('Base friction δb / φ′', `${P}.dbFactor`, { num: 1, ph: '0.67 (1.0 cast on the soil)' })}${field('Adhesion ca / c′', `${P}.caFactor`, { num: 1, ph: '0.5' })}${sel(`${P}.passive`, { none: 'Ignored', half: 'Half of Rankine passive', full: 'Full Rankine passive' }, V.passive, 'Passive resistance in front')}${field('Allowable bearing', `${P}.qa`, { num: 1, unit: 'kPa', ph: 'blank: EC7 resistance ÷ 3' })}
         ${field('Required FS sliding', `${P}.FSslide`, { num: 1, ph: '1.5' })}${field('Required FS overturning', `${P}.FSover`, { num: 1, ph: '2.0' })}</div>
       ${bhs.length ? `<div class="btns"><select data-act="set" data-key="wall.bh" aria-label="Borehole">${bhs.map(([k, n]) => `<option value="${k}" ${String(k) === String(V.bh) ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select><button class="btn" data-act="wlimport">Foundation soil from borehole (at Df)</button></div>` : ''}</div>
-    <div class="sheet"><h2>Stability</h2><div id="wlOut">${wlOut()}</div><div id="wlSec" style="max-width:640px">${wlSection()}</div></div></section>`;
+    <div class="sheet"><h2>Stability</h2><div id="wlOut">${wlOut()}</div><div id="wlSec" style="max-width:640px">${wlSection()}</div></div>
+    <div class="sheet"><h2>Reinforcement</h2><p class="sub">Steel areas, bar sizes and spacing for a reinforced concrete cantilever wall that passes its stability checks, per metre run, to Eurocode 2 (BS EN 1992-1-1:2004 and the UK National Annex) or BS 8110-1:1997, as the job requires. Covers to BS 8500-1 (or BS 8110 Tables 3.3–3.4) for the exposure (earth faces of road walls are often XC2 or XD for de-icing salts or sulfate ground).</p>
+      <div class="fields">${sel(`${P}.code`, { ec2: 'Eurocode 2: BS EN 1992-1-1 + UK NA', bs8110: 'BS 8110-1:1997' }, V.code, 'Design code', true)}${V.code === 'bs8110' ? field('Concrete fcu (cube)', `${P}.fcu`, { num: 1, unit: 'N/mm²', ph: '37 (C30/37)' }) : field('Concrete fck', `${P}.fck`, { num: 1, unit: 'N/mm²', ph: '30 (C30/37)' })}${field('Steel fy', `${P}.fyk`, { num: 1, unit: 'N/mm²', ph: '500' })}${field('Cover, stem', `${P}.cs`, { num: 1, unit: 'mm', ph: '45' })}${field('Cover, base bottom', `${P}.cb`, { num: 1, unit: 'mm', ph: '75 on soil, 50 on blinding' })}${field('Cover, base top', `${P}.ct`, { num: 1, unit: 'mm', ph: '45' })}${V.code === 'bs8110' ? '' : field('ψ2 for the surcharge', `${P}.psi2`, { num: 1, ph: '0 traffic' })}</div>
+      <div id="wlRc">${wlRcOut()}</div><div id="wlRcSec" style="max-width:560px">${wlRcDrawing()}</div></div></section>`;
 }
-function refreshWall() { const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; }; set('wlOut', wlOut()); set('wlSec', wlSection()); }
+function refreshWall() { const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; }; set('wlOut', wlOut()); set('wlSec', wlSection()); set('wlRc', wlRcOut()); set('wlRcSec', wlRcDrawing()); }
 function wallClick(a) {
   const V = S.wall;
   switch (a) {
     case 'wlprop': { const H = (nn(V.Hs) ?? 0) + (nn(V.tb) ?? 0); const p = GWL.proportion(V.kind, H); if (!p) { toast('Enter the stem height first.'); return true; } Object.entries(p).forEach(([k, v]) => { V[k] = String(v); }); V.narrow = null; toast('Typical proportions set: check them and refine.'); return true; }
     case 'wlnarrow': { const r = GWL.narrowest(V); V.narrow = r ? `Narrowest base that passes every check: B = ${r.B} m${V.kind === 'gravity' ? '' : ` (toe B/3 = ${f(r.B / 3, 2)} m)`}. The base width has been set to it.` : 'No base up to 15 m passes: improve the foundation, add a shear key, or lower the wall.'; if (r) { V.B = String(r.B); if (V.kind === 'gravity') V.ts = String(r.B); else V.toe = String(+(r.B / 3).toFixed(2)); } return true; }
     case 'wlhead': { const c = R.drCulv.b, H = +(c.D + 0.6).toFixed(2); Object.assign(V, { kind: 'gravity', title: `Headwall, ${S.drain.title || 'culvert'}`, Hs: String(H), tb: '0', toe: '0', B: String(+(0.6 * H).toFixed(2)), tt: '0.3', ts: String(+(0.6 * H).toFixed(2)), method: 'coulomb', q: '10', gc: '22' }); V.narrow = null; toast(`Headwall ${H} m high (culvert ${c.D} m + 0.6 m) set up as a masonry gravity wall.`); return true; }
+    case 'wlheadrc': { const c = R.drCulv.b, H = +(c.D + 0.6).toFixed(2), B = +Math.max(1, 0.6 * H).toFixed(2); Object.assign(V, { kind: 'cantilever', title: `Headwall, ${S.drain.title || 'culvert'} (reinforced concrete)`, Hs: String(+(H - 0.3).toFixed(2)), tb: '0.3', B: String(B), toe: String(+(B / 3).toFixed(2)), tt: '0.2', ts: '0.25', method: 'rankine', q: '10', gc: '24' }); V.narrow = null; toast(`Headwall ${H} m high (culvert ${c.D} m + 0.6 m) set up as a reinforced concrete cantilever.`); return true; }
     case 'wlimport': { const k = Math.min(+V.bh || 0, S.bh.list.length - 1), A = R.bhA[k]; if (!A || !A.strata.length) { toast('That borehole has no strata yet.'); return true; }
       const Df = nn(V.Df) ?? 1, L = A.strata.find((s) => Df >= s.top && Df < s.bottom) || A.strata[A.strata.length - 1], d = L.design, coh = L.kind === 'cohesive';
       V.undrained = coh && d.cu !== null; V.gF = d.gamma ? String(+d.gamma.toFixed(1)) : V.gF; if (d.cu != null) V.cuF = String(+d.cu.toFixed(0)); if (d.phi != null) V.phiF = String(+d.phi.toFixed(1)); V.cF = d.c != null ? String(+d.c.toFixed(0)) : '0';
@@ -9914,15 +10226,17 @@ function wallClick(a) {
     default: return false;
   }
 }
-function wallMethods(meth) { if (R.wallHas) meth.add(`Retaining wall: ${R.wall.method === 'coulomb' ? 'Coulomb' : 'Rankine'} earth pressure, sliding, overturning, eccentricity and bearing (BS EN 1997-1 Annex D on the effective width), global factors as in BS 8002 practice`); }
-function wallReport(add) { if (R.wallHas) add('Retaining walls', `${wlOut()}${wlSection(true)}`); }
+function wallMethods(meth) { if (R.wallHas) meth.add(`Retaining wall: ${R.wall.method === 'coulomb' ? 'Coulomb' : 'Rankine'} earth pressure, sliding, overturning, eccentricity and bearing (BS EN 1997-1 Annex D on the effective width), global factors as in BS 8002 practice`);
+  if (R.wallRc && R.wallRc.ok) meth.add(R.wallRc.code === 'bs8110' ? 'Retaining wall reinforcement: BS 8110-1:1997 (loads Table 2.1, bending cl. 3.4.4.4, shear Table 3.8, minimum steel Table 3.25, bar spacing cl. 3.12.11.2, span/depth Tables 3.9–3.10, anchorage and laps cl. 3.12.8)' : 'Retaining wall reinforcement: BS EN 1992-1-1:2004 and UK National Annex (bending cl. 6.1, shear cl. 6.2.2, minimum steel cl. 9.2.1.1 and 7.3.2, cracking Table 7.3N, span/depth cl. 7.4.2, anchorage and laps cl. 8.4, 8.7), actions by BS EN 1997-1 Design Approach 1'); }
+function wallReport(add) { if (R.wallHas) add('Retaining walls', `${wlOut()}${wlSection(true)}${R.wallRc && R.wallRc.ok ? `<h3>Reinforcement</h3>${wlRcOut()}${wlRcDrawing(true)}` : ''}`); }
 function wallConclusions(con, recs) {
   if (!R.wallHas) return; con.push(wlVerdict());
   const r = R.wall;
   if (!r.pass) recs.push(`Redesign ${S.wall.title || 'the wall'}: widen the base, add a shear key under the base, or improve the foundation, until every stability check passes.`);
+  const d = R.wallRc; if (d && d.ok) { con.push(wlRcVerdict()); if (!d.pass) recs.push(`Thicken the failing sections of ${S.wall.title || 'the wall'} or raise the concrete class until the reinforcement checks pass: ${d.fails.join(' ')}`); }
   recs.push(`Provide a free-draining backfill behind ${S.wall.title || 'the wall'} with a filter and weepholes (or a drain at the heel) so that water pressure cannot build up; compact the backfill in thin layers with light plant close to the wall.`);
 }
-function wallText(H, L) { if (R.wallHas) { H('Retaining walls'); L.push(wlVerdict()); } }
+function wallText(H, L) { if (R.wallHas) { H('Retaining walls'); L.push(wlVerdict()); if (R.wallRc && R.wallRc.ok) L.push(wlRcVerdict()); } }
 
 /* ---------- Borrow pits tab ----------
    Inlined into the page script by build.js (at the PITSUI marker in app.html). Calculations in pits.js (window.GeoPits).
