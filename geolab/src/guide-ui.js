@@ -100,10 +100,11 @@ const GUIDE = {
     'Read the factor of safety for the short and long term from the critical slip circle.',
     'Use the soft ground section for settlement, time and the safe fill height.'],
     ''],
-  wall: ['Gravity and cantilever retaining walls and culvert headwalls (Rankine / Coulomb, BS 8002 practice).', [
+  wall: ['Gravity and cantilever retaining walls and culvert headwalls (Rankine / Coulomb, BS 8002 practice), with the reinforcement of cantilever walls to Eurocode 2 or BS 8110.', [
     'Choose the wall type and enter its dimensions, or press the button for typical proportions.',
     'Enter the backfill, surcharge and water, and the foundation soil.',
-    'Read sliding, overturning, eccentricity and bearing; the narrowest base that passes can be found.'],
+    'Read sliding, overturning, eccentricity and bearing; the narrowest base that passes can be found.',
+    'For a reinforced concrete cantilever wall that is stable, choose Eurocode 2 or BS 8110, enter the concrete, steel and covers, and read the bars for the stem, toe and heel.'],
     'A headwall can be sized for the culvert on the Drainage tab.'],
   conc: ['Concrete mix design (BRE DoE method) and concrete test results.', [
     'Enter the characteristic strength, margin, cement and aggregate types and the slump or Vebe.',
