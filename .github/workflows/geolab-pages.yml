@@ -49,6 +49,7 @@ jobs:
           node test/pits.test.js
           node test/bridge.test.js
           node test/catchment.test.js
+          node test/lsec.test.js
       - name: Build
         run: node build.js
       - uses: actions/configure-pages@v5

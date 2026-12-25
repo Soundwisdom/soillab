@@ -190,7 +190,7 @@ td select { padding: 5px 7px; min-width: 150px; }
   :root, :root[data-theme="dark"] { --bg: #fff; --surface: #fff; --sunk: #f7f8f6; --ink: #1c211f; --muted: #5b6460; --line: #d7dcd8; --line-strong: #b9c0bb; --accent: #9c3d1b; --s1: #257de0; --s2: #f47230; --s3: #0f9d84; --grid: #e6e9e6; --ref: #8a938f; --good: #1d7a3a; --good-soft: #e3f3e7; --warn: #8f5b00; --warn-soft: #fbf0d9; --crit: #c0302b; --crit-soft: #fbe5e3; color-scheme: light; }
   body { background: #fff; } body * { visibility: hidden; } #reportDoc, #reportDoc *, #certDoc, #certDoc * { visibility: visible; }
   #reportDoc, #certDoc { position: absolute; left: 0; top: 0; width: 100%; border: 0; padding: 0; }
-  #reportDoc .grid2 { grid-template-columns: 1fr 1fr; gap: 14px; } #reportDoc svg.chart { max-height: 300px; }
+  #reportDoc .grid2 { grid-template-columns: 1fr 1fr; gap: 14px; } #reportDoc svg.chart { max-height: 300px; } #reportDoc svg.chart.lsec { max-height: none; }
   .rsec.pb { break-before: page; } .rsec h3, tr, svg { break-inside: avoid; } .tbl-wrap { overflow: visible; }
 }
 #sheetDoc { display: none; }
@@ -4888,6 +4888,170 @@ function curve(inp, Qmax) { const cells = Math.max(1, Math.round(num(inp.cells) 
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GeoCatch = api;
 })(typeof window !== 'undefined' ? window : this);
 </script>
+<script>/* GeoLab road long section: the drainage structures along the road, by chainage, and the schedule of quantities.
+   No DOM. Used by the page (window.GeoLsec, inlined by build.js at the LSEC marker) and by test/lsec.test.js.
+   The structures come from the Drainage tab (culvert sheet, culvert sites, bridge waterway, side drains); this module only places
+   them along the road, reads levels from the surveyed profile, checks the cover and adds up the quantities. */
+(function (root) {
+  const num = (v) => (v === '' || v === null || v === undefined || isNaN(+v) ? null : +v);
+
+  /* "2+350", "km 2+350", "2350" or 2350 -> metres; null when there is no chainage */
+  function parseChainage(c) {
+    if (c === null || c === undefined) return null;
+    const s = String(c).trim(); if (!s) return null;
+    const m = s.match(/^(?:km\s*)?(\d+)\s*\+\s*(\d+(?:\.\d+)?)$/i);
+    if (m) return +m[1] * 1000 + +m[2];
+    return /^\d+(?:\.\d+)?$/.test(s) ? +s : null;
+  }
+  /* every chainage written as km+m in free text, in order ("Town section km 2+100 to 2+500, RHS" -> [2100, 2500]) */
+  function findChainages(text) {
+    const out = [], re = /(\d+)\s*\+\s*(\d{1,3}(?:\.\d+)?)(?!\d)/g; let m;
+    while ((m = re.exec(String(text || '')))) out.push(+m[1] * 1000 + +m[2]);
+    return out;
+  }
+  /* the side of the road named in free text: LHS, RHS or both */
+  function findSide(text) {
+    const s = String(text || '');
+    if (/\b(both|LHS\s*(?:and|&|\/)\s*RHS|RHS\s*(?:and|&|\/)\s*LHS)\b/i.test(s)) return 'both';
+    if (/\b(LHS|left)\b/i.test(s)) return 'LHS';
+    if (/\b(RHS|right)\b/i.test(s)) return 'RHS';
+    return '';
+  }
+  const fmtChainage = (x) => { if (x === null || x === undefined || isNaN(x)) return ''; const r = Math.round(x); return `${Math.floor(r / 1000)}+${String(r % 1000).padStart(3, '0')}`; };
+
+  /* surveyed profile: rows of chainage, ground level, road (finished) level; sorted, invalid rows dropped */
+  function profile(rows) {
+    return (rows || []).map((r) => ({ ch: parseChainage(r.ch), ground: num(r.ground), road: num(r.road) }))
+      .filter((r) => r.ch !== null && (r.ground !== null || r.road !== null)).sort((a, b) => a.ch - b.ch);
+  }
+  /* "chainage, ground, road" a line (tabs, commas, semicolons or spaces) */
+  function parseProfile(text) {
+    return String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => l.split(/[\t,;]+|\s+/).filter(Boolean))
+      .filter((p) => parseChainage(p[0]) !== null && p.slice(1).some((v) => num(v) !== null)).map((p) => ({ ch: p[0], ground: p[1] ?? '', road: p[2] ?? '' }));
+  }
+  /* level by straight-line interpolation between the surveyed points that have it; null outside the survey */
+  function levelAt(P, ch, key) {
+    const q = P.filter((r) => r[key] !== null); if (!q.length || ch === null) return null;
+    if (ch < q[0].ch - 1e-9 || ch > q[q.length - 1].ch + 1e-9) return null;
+    for (let i = 0; i < q.length; i++) {
+      if (Math.abs(q[i].ch - ch) < 1e-9) return q[i][key];
+      if (i && q[i].ch > ch) { const a = q[i - 1], b = q[i]; return a[key] + ((b[key] - a[key]) * (ch - a.ch)) / (b.ch - a.ch); }
+    }
+    return null;
+  }
+  /* lowest ground within a window (a stream bed between survey points is picked up) */
+  function lowestGround(P, a, b) {
+    const v = [levelAt(P, a, 'ground'), levelAt(P, b, 'ground'), ...P.filter((r) => r.ground !== null && r.ch > a && r.ch < b).map((r) => r.ground)].filter((x) => x !== null);
+    return v.length ? Math.min(...v) : null;
+  }
+
+  const sizeText = (c) => (c.shape === 'box' ? `${c.cells} × ${+c.B.toFixed(2)} m × ${+c.D.toFixed(2)} m box${c.cells > 1 ? 'es' : ''}` : `${c.cells} × ${Math.round(c.D * 1000)} mm pipe${c.cells > 1 ? 's' : ''}`);
+  const drainText = (d) => `${d.shape === 'rect' ? 'U-drain' : d.shape === 'trap' ? 'Trapezoidal drain' : 'V-drain'} ${d.shape === 'vee' ? '' : `${+d.b.toFixed(2)} m wide × `}${+d.depth.toFixed(2)} m deep${d.shape !== 'rect' && (d.z1 || d.z2) ? `, sides 1:${+(d.z1 || 0).toFixed(1)} and 1:${+(d.z2 || 0).toFixed(1)}` : ''}`;
+
+  /* Places the structures along the road.
+     inp.culverts: { ref, name, ch, shape 'pipe'|'box', cells, D (m, diameter or rise), B (box span), L (barrel length), end (outlet treatment), Q, pass, source 'sheet'|'site', note }
+     inp.bridges:  { ref, name, ch, length (opening), spans, piers, soffit, road, Q, pass }
+     inp.drains:   { ref, name, from, to, side 'LHS'|'RHS'|'both', shape, b, depth, z1, z2, lining, liningLabel, turnout (m), checkSpacing (m), Q, pass, note }
+     inp.profile:  rows { ch, ground, road }; inp.minCover (m); inp.from / inp.to (optional limits of the drawing) */
+  function build(inp) {
+    const w = [], P = profile(inp.profile), minCover = num(inp.minCover) ?? 0.6, dupTol = num(inp.dupTol) ?? 15;
+    const lacking = [];
+    const bridges = (inp.bridges || []).filter((b) => { if (b.ch === null || b.ch === undefined) { lacking.push(b.ref); return false; } return true; })
+      .map((b) => ({ ...b, kind: 'bridge', a: b.ch - (b.length || 0) / 2, z: b.ch + (b.length || 0) / 2 }));
+    let culverts = (inp.culverts || []).filter((c) => { if (c.ch === null || c.ch === undefined) { lacking.push(c.ref); return false; } return true; }).map((c) => ({ ...c, kind: 'culvert' }));
+    // the same crossing entered twice: the culvert sheet (designed in full) wins over a traced site; a bridge wins over a site inside its opening
+    const dropped = [];
+    culverts = culverts.filter((c) => {
+      if (c.source !== 'site') return true;
+      const sheet = culverts.find((o) => o !== c && o.source !== 'site' && Math.abs(o.ch - c.ch) <= dupTol);
+      if (sheet) { dropped.push(`${c.ref} at ${fmtChainage(c.ch)} is the same crossing as ${sheet.ref}: the culvert sheet design is used.`); return false; }
+      const br = bridges.find((o) => c.ch >= o.a - dupTol && c.ch <= o.z + dupTol);
+      if (br) { dropped.push(`${c.ref} at ${fmtChainage(c.ch)} is the river crossed by ${br.ref}: the bridge is used.`); return false; }
+      return true;
+    });
+    for (let i = 0; i < culverts.length; i++) for (let j = i + 1; j < culverts.length; j++) if (Math.abs(culverts[i].ch - culverts[j].ch) <= dupTol && culverts[i].source === 'site' && culverts[j].source === 'site') w.push(`${culverts[i].ref} and ${culverts[j].ref} are within ${dupTol} m of each other: check that they are not the same crossing.`);
+    const drains = (inp.drains || []).filter((d) => { if (d.from === null || d.from === undefined || d.to === null || d.to === undefined || d.to === d.from) { lacking.push(d.ref); return false; } return true; })
+      .map((d) => ({ ...d, kind: 'drain', a: Math.min(d.from, d.to), z: Math.max(d.from, d.to), length: Math.abs(d.to - d.from) }));
+
+    // levels and cover
+    culverts.forEach((c) => {
+      const rise = c.D || 0, g = levelAt(P, c.ch, 'ground'), bed = lowestGround(P, c.ch - dupTol, c.ch + dupTol), rd = levelAt(P, c.ch, 'road');
+      c.invert = num(c.invert) ?? bed ?? g; c.road = rd;
+      c.top = c.invert !== null && c.D ? c.invert + rise : null;
+      c.cover = c.top !== null && rd !== null ? rd - c.top : null;
+      c.coverOk = c.cover === null ? null : c.cover >= minCover - 1e-9;
+      if (c.coverOk === false) w.push(`${c.ref} at ${fmtChainage(c.ch)}: cover ${c.cover.toFixed(2)} m over the barrel is below ${minCover} m. Raise the road, lower the invert, or use a box or a stronger pipe class.`);
+      c.size = c.D ? sizeText(c) : c.pending || 'to be sized'; c.barrelLength = c.D ? (c.cells || 1) * (c.L || 0) : 0;
+    });
+    bridges.forEach((b) => { b.bed = lowestGround(P, b.a, b.z); b.roadP = levelAt(P, b.ch, 'road'); if (b.road === null || b.road === undefined) b.road = b.roadP;
+      if (b.road !== null && b.roadP !== null && b.roadP !== undefined && Math.abs(b.road - b.roadP) > 0.3) w.push(`${b.ref}: the road level on the bridge sheet (${b.road.toFixed(2)} m) differs from the road profile (${b.roadP.toFixed(2)} m) by more than 0.3 m. Check the datum.`); });
+    drains.forEach((d) => { d.size = drainText(d);
+      d.turnouts = d.turnout ? Math.max(0, Math.floor(d.length / d.turnout)) : 0;
+      d.checks = d.checkSpacing && isFinite(d.checkSpacing) && d.checkSpacing > 0 ? Math.max(1, Math.floor(d.length / d.checkSpacing)) : 0;
+      if (P.length >= 2) { const ga = levelAt(P, d.a, 'road') ?? levelAt(P, d.a, 'ground'), gz = levelAt(P, d.z, 'road') ?? levelAt(P, d.z, 'ground');
+        if (ga !== null && gz !== null) { d.grade = ((gz - ga) / d.length) * 100; if (d.slope !== null && d.slope !== undefined && Math.abs(Math.abs(d.grade) - d.slope) > Math.max(0.3, d.slope * 0.5)) w.push(`${d.ref}: designed at ${(+d.slope).toFixed(2)}% but the road profile falls ${Math.abs(d.grade).toFixed(2)}% between ${fmtChainage(d.a)} and ${fmtChainage(d.z)}. Check the drain gradient.`); } } });
+    culverts.filter((c) => c.pass === false).forEach((c) => w.push(`${c.ref} at ${fmtChainage(c.ch)} (${c.size}) is not adequate for its design flood: resize it before the schedule is issued.`));
+    bridges.filter((b) => b.pass === false).forEach((b) => w.push(`${b.ref} at ${fmtChainage(b.ch)} does not meet the backwater or freeboard checks.`));
+    drains.filter((d) => d.pass === false).forEach((d) => w.push(`${d.ref} (${fmtChainage(d.a)} to ${fmtChainage(d.z)}) does not carry its design flow within the freeboard and velocity limits.`));
+    // side drains that overlap on the same side
+    ['LHS', 'RHS'].forEach((s) => { const on = drains.filter((d) => d.side === s || d.side === 'both').sort((a, b) => a.a - b.a);
+      for (let i = 1; i < on.length; i++) if (on[i].a < on[i - 1].z - 1e-6) w.push(`${on[i - 1].ref} and ${on[i].ref} overlap on the ${s} between ${fmtChainage(on[i].a)} and ${fmtChainage(Math.min(on[i].z, on[i - 1].z))}.`); });
+    if (lacking.length) w.push(`No chainage for ${lacking.join(', ')}: enter one to place ${lacking.length > 1 ? 'them' : 'it'} on the long section.`);
+
+    // extent of the drawing
+    const xs = [...culverts.map((c) => c.ch), ...bridges.flatMap((b) => [b.a, b.z]), ...drains.flatMap((d) => [d.a, d.z]), ...P.map((r) => r.ch)];
+    let lo = parseChainage(inp.from), hi = parseChainage(inp.to);
+    if (xs.length) { const a = Math.min(...xs), b = Math.max(...xs), pad = Math.max(50, (b - a) * 0.04); if (lo === null) lo = P.length ? Math.min(a, P[0].ch) : Math.max(0, Math.floor((a - pad) / 50) * 50); if (hi === null) hi = P.length ? Math.max(b, P[P.length - 1].ch) : Math.ceil((b + pad) / 50) * 50; }
+    if (lo !== null && hi !== null && hi <= lo) { w.push('The end chainage of the drawing must be after the start.'); hi = lo + 100; }
+    const items = [...culverts, ...bridges, ...drains].sort((a, b) => (a.kind === 'drain' ? a.a : a.ch) - (b.kind === 'drain' ? b.a : b.ch));
+    return { ok: items.length > 0, items, culverts: culverts.sort((a, b) => a.ch - b.ch), bridges: bridges.sort((a, b) => a.ch - b.ch), drains: drains.sort((a, b) => a.a - b.a), profile: P, range: lo === null ? null : [lo, hi], minCover, warnings: w, dropped, bill: bill(culverts, bridges, drains) };
+  }
+
+  /* bill of quantities: barrels by size, headwalls, outlet protection, side drains by section and lining, turn-outs, scour checks, bridges */
+  function bill(culverts, bridges, drains) {
+    const rows = [], add = (group, item, unit, qty, refs) => { const r = rows.find((x) => x.group === group && x.item === item && x.unit === unit); if (r) { r.qty += qty; r.refs.push(...refs); } else rows.push({ group, item, unit, qty, refs: [...refs] }); };
+    culverts = culverts.filter((c) => c.D);
+    [...culverts].sort((a, b) => (a.shape === b.shape ? a.D - b.D || (a.B || 0) - (b.B || 0) : a.shape === 'pipe' ? -1 : 1)).forEach((c) => {
+      add('Culverts', c.shape === 'box' ? `Box culvert barrel ${+c.B.toFixed(2)} m span × ${+c.D.toFixed(2)} m rise` : `Pipe culvert barrel ${Math.round(c.D * 1000)} mm diameter`, 'm', c.barrelLength, [c.ref]);
+    });
+    culverts.forEach((c) => add('Culverts', `Headwall with wingwalls and apron, ${c.cells > 1 ? `${c.cells}-barrel` : 'single-barrel'} ${c.shape === 'box' ? `${+c.B.toFixed(2)} × ${+c.D.toFixed(2)} m box` : `${Math.round(c.D * 1000)} mm pipe`}`, 'no.', 2, [c.ref]));
+    culverts.filter((c) => c.end && !/^None/.test(c.end)).forEach((c) => add('Culverts', `Outlet protection: ${c.end}`, 'no.', 1, [c.ref]));
+    bridges.forEach((b) => add('Bridges', `Bridge, ${+(b.length || 0).toFixed(1)} m opening${b.spans > 1 ? ` in ${b.spans} spans (${b.piers} pier${b.piers > 1 ? 's' : ''})` : ', single span'}${b.soffit !== null && b.soffit !== undefined ? `, soffit not below ${(+b.soffit).toFixed(2)} m` : ''}`, 'no.', 1, [b.ref]));
+    drains.forEach((d) => { const n = d.side === 'both' ? 2 : 1;
+      add('Side drains', `${d.size}, ${d.liningLabel || d.lining || 'unlined'}`, 'm', d.length * n, [d.ref]);
+      if (d.turnouts) add('Side drains', 'Turn-out (mitre drain) with outlet protection', 'no.', d.turnouts * n, [d.ref]);
+      if (d.checks) add('Side drains', `Scour check, ${(d.checkHeight ?? 0.2)} m high`, 'no.', d.checks * n, [d.ref]); });
+    rows.forEach((r) => { r.refs = [...new Set(r.refs)]; r.qty = Math.round(r.qty * 10) / 10; });
+    return rows;
+  }
+
+  /* drawing sheets: the length of road shown on each sheet so that structure labels do not crowd (at least minGap px apart) */
+  function sheets(range, items, opts = {}) {
+    if (!range) return [];
+    const [lo, hi] = range, maxLen = opts.maxLen || 2000, nice = [100, 200, 250, 500, 1000, 2000, 2500, 5000];
+    if (hi - lo <= maxLen * 1.25) return [[lo, hi]];
+    const step = nice.find((x) => x >= maxLen) || maxLen, out = []; let a = lo;
+    while (a < hi - 1e-6) { const b = Math.min(hi, (Math.floor(a / step) + 1) * step); out.push([a, b]); a = b; }
+    // fold a very short last sheet into the one before
+    if (out.length > 1 && out[out.length - 1][1] - out[out.length - 1][0] < step * 0.25) { const l = out.pop(); out[out.length - 1][1] = l[1]; }
+    return out;
+  }
+  /* chainage tick spacing for a length of road drawn over px pixels */
+  function tickStep(len, px) { const want = len / Math.max(1, px / 70); return [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000].find((s) => s >= want) || 10000; }
+
+  /* example road profile (made up), consistent with the example bridge section (road 107.2 m, bed 99.0 m at 4+120) */
+  function example() {
+    return { from: '', to: '', minCover: '0.6', paste: '', profile: [
+      [2000, 112.4, 113.0], [2100, 111.8, 112.6], [2200, 111.0, 112.1], [2300, 110.4, 111.7], [2350, 109.2, 111.5], [2400, 110.3, 111.4], [2500, 110.9, 111.3], [2700, 111.6, 111.9],
+      [2900, 112.8, 113.0], [3000, 113.2, 113.5], [3200, 111.6, 112.0], [3300, 110.0, 110.5], [3500, 110.6, 111.4], [3700, 109.8, 110.6], [3850, 109.2, 110.1], [3900, 107.9, 109.8],
+      [3950, 108.6, 109.4], [4004, 106.0, 108.4], [4084, 103.0, 107.2], [4104, 101.2, 107.2], [4120, 99.0, 107.2], [4134, 102.9, 107.2], [4164, 103.3, 107.2], [4229, 106.0, 107.6],
+      [4300, 107.0, 108.0], [4400, 108.0, 108.6]].map(([c, g, r]) => ({ ch: fmtChainage(c), ground: String(g), road: String(r) })) };
+  }
+
+  const api = { parseChainage, findChainages, findSide, fmtChainage, profile, parseProfile, levelAt, lowestGround, build, bill, sheets, tickStep, sizeText, example };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.GeoLsec = api;
+})(typeof window !== 'undefined' ? window : this);
+</script>
 <script>
 (function () {
 'use strict';
@@ -8940,20 +9104,21 @@ const GD = window.GeoDrain;
 function drArea(x) { return Object.assign({ name: '', A: '', C: '', type: 'farm', cn: '' }, x || {}); }
 function blankDrain() {
   return { title: '', station: 'Accra', cls: 'D', kind: 'minor', Tr: '', unit: 'ha', L: '', S: '', kf: '1', tc: '', I: '', areas: [drArea()], method: 'auto', soil: 'B', arc: 'II', pond: '', CN: '', P24: '', peaks: '', gaugeA: '',
-    culvert: { Q: '', cells: '1', inlet: 'rcpSquare', D: '0.9', B: '', L: '12', So: '1.0', n: '', ke: '', TW: '', AHW: '', multilane: false, bed: '', silt: true }, sized: null, sides: [drSide(1)], bridge: blankBridge(), sites: [], siteOpts: { basemap: 'esri', snap: '60', zoom: '13', paste: '' } };
+    culvert: { Q: '', cells: '1', inlet: 'rcpSquare', D: '0.9', B: '', L: '12', So: '1.0', n: '', ke: '', TW: '', AHW: '', multilane: false, bed: '', silt: true, ch: '', invert: '' }, sized: null, sides: [drSide(1)], bridge: blankBridge(), sites: [], siteOpts: { basemap: 'esri', snap: '60', zoom: '13', paste: '' }, lsec: blankLsec() };
 }
 function normaliseDrain(o) {
-  const b = blankDrain(), had = { bridge: !!(o.drain && o.drain.bridge), sites: !!(o.drain && Array.isArray(o.drain.sites)) }; // so the example parts are added when missing
+  const b = blankDrain(), had = { bridge: !!(o.drain && o.drain.bridge), sites: !!(o.drain && Array.isArray(o.drain.sites)), lsec: !!(o.drain && o.drain.lsec) }; // so the example parts are added when missing
   if (!o.drain) { o.drain = b; if (o.isExample) Object.assign(o.drain, window.GeoDrain.example(), { title: 'Culvert at km 2+350, feeder road near Kumasi (example)', sides: drSideExample() }); }
   o.drain = Object.assign(b, o.drain, { culvert: Object.assign(b.culvert, (o.drain || {}).culvert || {}) });
   o.drain.areas = (o.drain.areas || []).map(drArea);
   o.drain.sides = (Array.isArray(o.drain.sides) && o.drain.sides.length ? o.drain.sides : [drSide(1)]).map((x, k) => drSide(k + 1, x));
-  if (!had.bridge) delete o.drain.bridge; if (!had.sites) delete o.drain.sites;
+  if (!had.bridge) delete o.drain.bridge; if (!had.sites) delete o.drain.sites; if (!had.lsec) delete o.drain.lsec;
   normaliseBridge(o.drain, o.isExample);
   normaliseCatch(o.drain, o.isExample);
+  normaliseLsec(o.drain, o.isExample);
 }
 /* the drainage results depend only on S.drain: recompute them only when it changes (typing elsewhere stays fast on slow phones) */
-var DR_MEMO = null; const DR_KEYS = ['drFlood', 'drFloodM', 'drQFrom', 'drCulv', 'drSides', 'drSideHas', 'br', 'brHas', 'ct', 'ctSt', 'ctHas', 'drainHas']; // every R key that computeDrainNow sets
+var DR_MEMO = null; const DR_KEYS = ['drFlood', 'drFloodM', 'drQFrom', 'drCulv', 'drSides', 'drSideHas', 'br', 'brHas', 'ct', 'ctSt', 'ctHas', 'ls', 'lsHas', 'drainHas']; // every R key that computeDrainNow sets
 function computeDrain() {
   const key = JSON.stringify(S.drain);
   if (DR_MEMO && DR_MEMO.key === key) { DR_KEYS.forEach((k) => { R[k] = DR_MEMO.out[k]; }); return; }
@@ -8970,6 +9135,7 @@ function computeDrainNow() {
   R.drSideHas = R.drSides.some((x) => x.ok && x.Q > 0);
   computeBridge();
   computeCatch();
+  computeLsec();
   R.drainHas = R.drFlood.ok || R.drCulv.ok || R.drSideHas || R.brHas || R.ctHas;
 }
 const drLabel = () => GD.FREQ[S.drain.kind] ? GD.FREQ[S.drain.kind][0] : '';
@@ -9052,13 +9218,13 @@ function renderDrain() {
       <div id="drFlood">${drFloodOut()}</div></div>
     <div class="sheet"><h2>Culvert</h2><div class="fields">${sel(`${Q}.inlet`, Object.fromEntries(Object.entries(GD.INLETS).map(([k, v]) => [k, v.label])), C.inlet, 'Culvert and inlet', true)}${field('Barrels', `${Q}.cells`, { num: 1 })}${I.shape === 'box' ? field('Span B', `${Q}.B`, { num: 1, unit: 'm' }) : ''}${field(I.shape === 'box' ? 'Rise D' : 'Diameter D', `${Q}.D`, { num: 1, unit: 'm' })}
         ${field('Length', `${Q}.L`, { num: 1, unit: 'm' })}${field('Barrel slope', `${Q}.So`, { num: 1, unit: '%' })}${field('Tailwater depth', `${Q}.TW`, { num: 1, unit: 'm' })}${field('Allowable headwater', `${Q}.AHW`, { num: 1, unit: 'm', ph: '0.5 m below shoulder' })}
-        ${field('Manning n', `${Q}.n`, { num: 1, ph: String(I.n) })}${field('Entrance loss ke', `${Q}.ke`, { num: 1, ph: `${I.ke} (Table 13.49)` })}${field('Discharge (override)', `${Q}.Q`, { num: 1, unit: 'm³/s' })}
+        ${field('Manning n', `${Q}.n`, { num: 1, ph: String(I.n) })}${field('Entrance loss ke', `${Q}.ke`, { num: 1, ph: `${I.ke} (Table 13.49)` })}${field('Discharge (override)', `${Q}.Q`, { num: 1, unit: 'm³/s' })}${field('Road chainage', `${Q}.ch`, { ph: lsPh(D.title) })}${field('Invert level', `${Q}.invert`, { num: 1, unit: 'm', ph: 'from the road profile' })}
         ${sel(`${Q}.bed`, { '': 'Outlet channel: not checked', ...Object.fromEntries(Object.entries(GD.VLIMITS).map(([k, v]) => [k, v[0]])) }, C.bed, 'Outlet channel bed (Table 13.52)', true)}</div>
       <div class="fields">${chk(`${Q}.multilane`, 'Multilane road (1.2 m minimum pipe)')}${chk(`${Q}.silt`, 'Water carrying silt')}</div>
       <div id="drCulv">${drCulvOut()}</div><div id="drCurve" style="max-width:600px">${drCurve()}</div><div class="btns"><button class="btn" data-act="drsize">Find the smallest adequate size</button></div></div>
-    ${brSheet()}${drSideSheet()}</section>`;
+    ${brSheet()}${drSideSheet()}${lsSheet()}</section>`;
 }
-function refreshDrain() { const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; }; set('drFlood', drFloodOut()); set('drCulv', drCulvOut()); set('drCurve', drCurve()); set('drSide', drSideOut()); const xw = document.querySelector('#brOut .xwrap'), keep = xw ? xw.scrollLeft : null; set('brOut', brOut()); brCentre(keep); ctFillMaps(); }
+function refreshDrain() { const set = (id, h) => { const el = document.getElementById(id); if (el) el.innerHTML = h; }; set('drFlood', drFloodOut()); set('drCulv', drCulvOut()); set('drCurve', drCurve()); set('drSide', drSideOut()); const xw = document.querySelector('#brOut .xwrap'), keep = xw ? xw.scrollLeft : null; set('brOut', brOut()); brCentre(keep); const lw = document.querySelector('#lsOut .xwrap'), lkeep = lw ? lw.scrollLeft : 0; set('lsOut', lsOut()); const lw2 = document.querySelector('#lsOut .xwrap'); if (lw2) lw2.scrollLeft = lkeep; lsCentre(); ctFillMaps(); }
 function drainClick(a, btn, i) {
   const D = S.drain;
   switch (a) {
@@ -9072,31 +9238,33 @@ function drainClick(a, btn, i) {
       if (!r) { D.sized = { text: 'No standard size up to six barrels meets HW/D 1.5 and the allowable headwater: consider a bridge or a larger box.' }; return true; }
       if (r.B) { D.culvert.B = String(r.B); } D.culvert.D = String(r.D); D.culvert.cells = String(r.cells);
       D.sized = { text: `Smallest adequate size: ${r.cells} × ${r.B ? `${r.B} m × ${r.D} m box` : `${r.D * 1000} mm pipe`}${r.cells > 1 ? 's' : ''} (HW ${f(r.r.b.HW, 2)} m, HW/D ${f(r.r.b.hwD, 2)}). The culvert fields have been set to it.` }; return true; }
-    default: return bridgeClick(a, btn, i) || catchClick(a, btn, i);
+    default: return bridgeClick(a, btn, i) || catchClick(a, btn, i) || lsecClick(a, btn, i);
   }
 }
-function drainMethods(meth) { bridgeMethods(meth); catchMethods(meth); if (R.drSideHas) meth.add('Side drains: Manning at normal depth with the flow collected along the drain, Table 13.52 velocity limits, GHA Specification 2007 Table 8.4 turn-outs and cl. 8.21 scour checks'); if (R.drFlood.ok || R.drCulv.ok) meth.add('Drainage: Rational and Modified Rational methods with the Appendix C rainfall tables and Table 13.2 design frequencies, culvert hydraulics by inlet control (FHWA HDS-5) and outlet control, Ghana Road Design Guide (2023) Chapter 13'); }
+function drainMethods(meth) { bridgeMethods(meth); catchMethods(meth); if (R.lsHas) meth.add('Drainage long section: structures placed by chainage, levels interpolated along the surveyed road profile, cover from the culvert invert to the road level, quantities from the adopted sizes'); if (R.drSideHas) meth.add('Side drains: Manning at normal depth with the flow collected along the drain, Table 13.52 velocity limits, GHA Specification 2007 Table 8.4 turn-outs and cl. 8.21 scour checks'); if (R.drFlood.ok || R.drCulv.ok) meth.add('Drainage: Rational and Modified Rational methods with the Appendix C rainfall tables and Table 13.2 design frequencies, culvert hydraulics by inlet control (FHWA HDS-5) and outlet control, Ghana Road Design Guide (2023) Chapter 13'); }
 function drainReport(add) {
   if (!R.drainHas) return;
   add('Drainage and culverts', `${R.drFlood.ok ? `<h4>Design flood</h4>${drAreaTable().replace(/<select[^>]*>[\s\S]*?<option value="[^"]*" selected>([^<]*)<\/option>[\s\S]*?<\/select>/g, '$1').replace(/<input[^>]*value="([^"]*)"[^>]*>/g, '$1').replace(/<button[^>]*>[^<]*<\/button>/g, '')}${drFloodOut(true)}` : ''}${R.drCulv.ok ? `<h4>Culvert</h4>${drCulvOut()}${drCurve(true)}` : ''}${drSideReport()}${bridgeReport()}`);
   if (R.ctHas) add('Culvert sites and catchments', catchReport());
+  if (R.lsHas) add('Drainage long section and schedule', lsecReport());
 }
 function drainConclusions(con, recs) {
   if (R.drSideHas) recs.push(...drSideRecs());
   bridgeConclusions(con, recs);
   catchConclusions(con, recs);
+  lsecConclusions(con, recs);
   if (!R.drCulv.ok) return; con.push(drVerdict());
   const c = R.drCulv;
   if (!c.pass) recs.push(`Enlarge the culvert at ${S.drain.title || 'the crossing'}${S.drain.sized && S.drain.sized.text ? ` (${S.drain.sized.text.split(':')[1].split('(')[0].trim()})` : ''} so that HW/D is at most 1.5 and the headwater is below the allowable level.`);
   if (c.b.Vo > 1.8) recs.push(`Provide outlet protection at ${S.drain.title || 'the culvert'}: ${c.end} (Road Design Guide Table 13.51).`);
 }
 function drainText(H, L) { if (!R.drainHas) return; H('Drainage and culverts'); if (R.drFlood.ok) L.push(`Design flood ${f(R.drFlood.Q, 3)} m3/s (${R.drFlood.Tr}-year, ${S.drain.station}).`); if (R.drCulv.ok) L.push(drVerdict());
-  R.drSides.forEach((r, k) => { const d = S.drain.sides[k]; if (r.ok && r.Q > 0) L.push(`Side drain ${d.id} ${d.location}: ${GD.DRAIN_SHAPES[r.shape]}, ${r.D} m deep, ${r.slopePct}%: Q ${f(r.Q, 3)} m3/s, depth ${f(r.y, 3)} m, V ${f(r.V, 2)} m/s ${r.pass ? 'PASS' : 'FAIL'}`); }); bridgeText(L); catchText(L); }
+  R.drSides.forEach((r, k) => { const d = S.drain.sides[k]; if (r.ok && r.Q > 0) L.push(`Side drain ${d.id} ${d.location}: ${GD.DRAIN_SHAPES[r.shape]}, ${r.D} m deep, ${r.slopePct}%: Q ${f(r.Q, 3)} m3/s, depth ${f(r.y, 3)} m, V ${f(r.V, 2)} m/s ${r.pass ? 'PASS' : 'FAIL'}`); }); bridgeText(L); catchText(L); lsecText(L); }
 
 /* ---------- side drains ---------- */
 function drSide(n, x) {
   return Object.assign({ id: `SD-${String(n).padStart(2, '0')}`, location: '', shape: 'rect', b: '0.6', z1: '2', z2: '2', depth: '0.6', minDepth: '0.6', freeboard: '0.15', slope: '', lining: 'concrete', n: '', vmax: '', vmin: '0.6', silt: false,
-    Tr: '', length: '', width: '', C: '', inletTime: '10', I: '', Q: '', Qin: '', checkHeight: '0.2' }, x || {});
+    Tr: '', length: '', width: '', C: '', inletTime: '10', I: '', Q: '', Qin: '', checkHeight: '0.2', from: '', to: '', side: '' }, x || {});
 }
 function drSideExample() { return [drSide(1, { location: 'Town section km 2+100 to 2+500, RHS', slope: '0.5', length: '400', width: '30', C: '0.85' }),
   drSide(2, { location: 'Rural section km 3+000 to 3+300, LHS', shape: 'trap', b: '0.5', depth: '0.6', lining: 'clay', slope: '1.0', length: '300', width: '15', C: '0.6' })]; }
@@ -9129,7 +9297,7 @@ function drSideSheet() {
     <button class="btn" data-act="drsadd">Add side drain</button>${L.length > 1 ? `<button class="btn" data-act="drsdel">Remove ${esc(d.id)}</button>` : ''}</div>`;
   return `<div class="sheet"><h2>Side drains</h2><p class="sub">Manning's equation at normal depth. The flow builds up along the drain from the road and verge width draining to it, with the intensity for the rainfall station above at the inlet time plus the travel time along the drain.</p>${chips}
     <div class="grid2"><div>
-      <div class="fields">${field('Drain no.', `${P}.id`)}${field('Location / chainages', `${P}.location`, { wide: true })}</div>
+      <div class="fields">${field('Drain no.', `${P}.id`)}${field('Location / chainages', `${P}.location`, { wide: true })}${(() => { const at = lsDrainCh(Object.assign({}, d, { from: '', to: '', side: '' })); return `${field('From chainage', `${P}.from`, { ph: at.from !== null ? GLS.fmtChainage(at.from) : 'e.g. 2+100' })}${field('To chainage', `${P}.to`, { ph: at.to !== null ? GLS.fmtChainage(at.to) : 'e.g. 2+500' })}${sel(`${P}.side`, { '': at.side ? `${at.side === 'both' ? 'Both sides' : at.side} (from the location)` : 'Side of the road', LHS: 'LHS', RHS: 'RHS', both: 'Both sides' }, d.side, 'Side')}`; })()}</div>
       <h3 class="lbl" style="margin:16px 0 6px">Section and lining</h3>
       <div class="fields">${sel(`${P}.shape`, GD.DRAIN_SHAPES, d.shape, 'Shape', true)}${d.shape !== 'vee' ? field('Bottom width', `${P}.b`, { num: 1, unit: 'm' }) : ''}
         ${d.shape !== 'rect' ? `${field('Side slope, road side 1:', `${P}.z1`, { num: 1 })}${field('Side slope, back 1:', `${P}.z2`, { num: 1 })}` : ''}
@@ -9168,7 +9336,7 @@ function brPoint(x) { return Object.assign({ x: '', z: '' }, x || {}); }
 function blankBridge() {
   return { title: '', Q: '', Qc: '', S: '', points: [brPoint(), brPoint(), brPoint(), brPoint(), brPoint()], xL: '', xR: '', nL: '0.06', nC: '0.035', nR: '0.06',
     aL: '', aR: '', abutment: 'spill', piers: '0', pierWidth: '', pierLength: '', pierType: 'wall', nose: 'round', attack: '0', dKe: '',
-    soffit: '', road: '', freeboard: '1.5', bwLimit: '0.5', D50: '', bed: 'clear', degradation: '0', theta: '90', Sg: '2.65', K2r: '1.7', proposed: null };
+    soffit: '', road: '', freeboard: '1.5', bwLimit: '0.5', D50: '', bed: 'clear', degradation: '0', theta: '90', Sg: '2.65', K2r: '1.7', proposed: null, ch: '' };
 }
 function normaliseBridge(d, isExample) {
   const b = blankBridge();
@@ -9324,7 +9492,7 @@ function brSheet() {
   const pts = `<div class="tbl-wrap"><table>${thr(['Point', 'Chainage (m)', 'Level (m)', ''])}<tbody>${B.points.map((q, j) => `<tr><td class="num">${j + 1}</td><td>${cell(`${P}.points.${j}.x`)}</td><td>${cell(`${P}.points.${j}.z`)}</td><td><button class="rowx" data-act="brdelpt" data-i="${j}" aria-label="Remove point ${j + 1}">×</button></td></tr>`).join('')}</tbody></table></div>
     <div class="btns"><button class="btn" data-act="braddpt">Add point</button></div>`;
   return `<div class="sheet"><h2>Bridge waterway</h2><p class="sub">Backwater by Bradley's method, freeboard, and contraction, pier and abutment scour for a river crossing, after the Ghana Road Design Guide (2023) section 13.7. Survey the cross-section at the bridge site across the whole floodplain, looking downstream.</p>
-    <div class="fields">${field('Bridge', `${P}.title`, { wide: true })}${field('Design discharge', `${P}.Q`, { num: 1, unit: 'm³/s', ph: ctx.Q ? `${f(ctx.Q, 1)} (flood estimate)` : 'set structure type to a bridge above, or enter' })}${field('Check discharge', `${P}.Qc`, { num: 1, unit: 'm³/s', ph: ctx.Qc ? `${f(ctx.Qc, 1)} (check flood)` : '100-year flood for backwater' })}${field('River slope', `${P}.S`, { num: 1, unit: '%' })}</div>
+    <div class="fields">${field('Bridge', `${P}.title`, { wide: true })}${field('Road chainage', `${P}.ch`, { ph: lsPh(B.title) })}${field('Design discharge', `${P}.Q`, { num: 1, unit: 'm³/s', ph: ctx.Q ? `${f(ctx.Q, 1)} (flood estimate)` : 'set structure type to a bridge above, or enter' })}${field('Check discharge', `${P}.Qc`, { num: 1, unit: 'm³/s', ph: ctx.Qc ? `${f(ctx.Qc, 1)} (check flood)` : '100-year flood for backwater' })}${field('River slope', `${P}.S`, { num: 1, unit: '%' })}</div>
     <div class="grid2"><div><h3 class="lbl" style="margin:16px 0 6px">River cross-section</h3>${pts}
       <div class="fields">${field('Left bank chainage', `${P}.xL`, { num: 1, unit: 'm' })}${field('Right bank chainage', `${P}.xR`, { num: 1, unit: 'm' })}${field("Manning's n, left floodplain", `${P}.nL`, { num: 1, ph: '0.035 grass – 0.10 bush' })}${field("Manning's n, channel", `${P}.nC`, { num: 1, ph: '0.030–0.040' })}${field("Manning's n, right floodplain", `${P}.nR`, { num: 1 })}</div></div>
     <div><h3 class="lbl" style="margin:16px 0 6px">Bridge</h3>
@@ -9384,7 +9552,7 @@ const CT_BASE = {
   none: { label: 'No background', max: 18, credit: '' },
 };
 function ctSite(n, x) {
-  return Object.assign({ id: `C-${String(n).padStart(2, '0')}`, name: '', lat: '', lon: '', station: '', soil: 'B', cover: '', CN: '', method: 'auto', peaks: '', gaugeA: '', type: 'farm', C: '', kind: 'minor', Tr: '', length: '', So: '', AHW: '', res: null, view: '1' }, x || {});
+  return Object.assign({ id: `C-${String(n).padStart(2, '0')}`, name: '', lat: '', lon: '', station: '', soil: 'B', cover: '', CN: '', method: 'auto', peaks: '', gaugeA: '', type: 'farm', C: '', kind: 'minor', Tr: '', length: '', So: '', AHW: '', res: null, view: '1', ch: '', invert: '' }, x || {});
 }
 function normaliseCatch(d, isExample) {
   if (!Array.isArray(d.sites)) d.sites = isExample ? [ctSite(1, { name: 'km 2+350, stream crossing', lat: '6.6990', lon: '-1.6007', type: 'residential', kind: 'major' }), ctSite(2, { name: 'km 3+900, side valley', lat: '6.6956', lon: '-1.6204' })] : [];
@@ -9598,7 +9766,7 @@ function ctSheet() {
   const types = Object.fromEntries(Object.entries(GD.C_PRESETS).map(([k, v]) => [k, `${v[0]} — C ${v[1]}`]));
   return `<div class="sheet"><h2>Culvert sites and catchments</h2><p class="sub">Enter the coordinates of each culvert or bridge site. GeoLab traces the catchment that drains to it from the SRTM elevation model, measures the area, flow path and slope, works out the design flood and proposes a culvert, and draws the catchment on a satellite image, a street map or shaded relief. Tracing and maps need an internet connection; the results are saved with the project.</p>
     ${chips}
-    ${s ? `<div class="fields">${field('Site no.', `${P}.id`)}${field('Name or chainage', `${P}.name`, { wide: true })}${field('Latitude', `${P}.lat`, { ph: '6.6885 or 6°41\'19"N' })}${field('Longitude', `${P}.lon`, { ph: '-1.6244 or 1°37\'28"W' })}
+    ${s ? `<div class="fields">${field('Site no.', `${P}.id`)}${field('Name or chainage', `${P}.name`, { wide: true })}${field('Road chainage', `${P}.ch`, { ph: lsPh(s.name) })}${field('Latitude', `${P}.lat`, { ph: '6.6885 or 6°41\'19"N' })}${field('Longitude', `${P}.lon`, { ph: '-1.6244 or 1°37\'28"W' })}
       ${(() => { const st = R.ctSt[i]; return sel(`${P}.station`, { '': st && st.near.length ? `Nearest: ${st.near[0].name} (${f(st.near[0].km, 1)} km)` : 'Nearest station (enter the coordinates)', ...Object.fromEntries(Object.keys(GD.STATIONS).map((k) => [k, k])) }, s.station, 'Rainfall station (Appendix C)', true); })()}${sel(`${P}.type`, types, s.type, 'Land use (runoff coefficient)', true)}${field('C (override)', `${P}.C`, { num: 1 })}${sel(`${P}.soil`, GD.SOIL_GROUPS, s.soil, 'Hydrologic soil group', true)}${sel(`${P}.cover`, { '': `From the land use: ${(GD.CN_COVERS[GD.CN_FROM_C[s.type]] || GD.CN_COVERS.pasture_fair)[0]}`, ...Object.fromEntries(Object.entries(GD.CN_COVERS).map(([k, v]) => [k, `${v[0]} (CN ${v[1].join('/')})`])) }, s.cover, 'NRCS cover (Tables 13.14–13.16)', true)}${field('CN (override)', `${P}.CN`, { num: 1 })}${sel(`${P}.method`, GD.METHODS, s.method, 'Design flood from', true)}${sel(`${P}.kind`, Object.fromEntries(Object.entries(GD.FREQ).map(([k, v]) => [k, v[0]])), s.kind, 'Structure type', true)}${field('Return period', `${P}.Tr`, { num: 1, unit: 'years', ph: 'Table 13.2' })}
       ${field('Culvert length', `${P}.length`, { num: 1, unit: 'm', ph: D.culvert.L || '12' })}${field('Culvert slope', `${P}.So`, { num: 1, unit: '%', ph: D.culvert.So || '1.0' })}${field('Allowable headwater', `${P}.AHW`, { num: 1, unit: 'm' })}</div>
       <details class="share"><summary>Stream gauge record for this site</summary><div style="margin-top:8px"><div class="field wide"><label for="f-${P}.peaks">Annual peak flows (m³/s)</label><textarea id="f-${P}.peaks" data-bind="${P}.peaks" placeholder="one value per year">${esc(s.peaks)}</textarea></div><div class="fields">${field('Gauged catchment area', `${P}.gaugeA`, { num: 1, unit: 'km²', ph: 'blank if at the site' })}</div></div></details>
@@ -9647,6 +9815,193 @@ function catchConclusions(con, recs) {
   recs.push('Confirm the traced catchment boundaries on site or on survey maps before the culvert sizes are finalised.');
 }
 function catchText(L) { S.drain.sites.forEach((s, k) => { const r = s.res, d = R.ct[k]; if (r && r.ok) L.push(`${s.id} ${s.name}: ${f(r.outlet[0], 5)}, ${f(r.outlet[1], 5)}; area ${f(r.areaKm2, 3)} km2, flow path ${f(r.L, 0)} m, slope ${f(r.S * 100, 2)}%${d && d.flood && d.flood.ok ? `, Q ${f(d.flood.Q, 2)} m3/s` : ''}${d && d.sized ? `, culvert ${d.sized.cells} x ${d.sized.B ? `${d.sized.B} x ${d.sized.D} m box` : `${d.sized.D * 1000} mm pipe`}` : ''}`); }); }
+
+/* ---------- Drainage tab: road long section and drainage schedule ----------
+   Inlined into the page script by build.js (at the LSECUI marker in app.html), after drain-ui.js, bridge-ui.js and catchment-ui.js.
+   Places the culvert sheet, the culvert sites, the bridge and the side drains along the road by chainage (lsec.js, window.GeoLsec),
+   draws the long section with a plan strip and level bands, and lists the schedule and quantities a contractor prices from. */
+const GLS = window.GeoLsec;
+function lsPoint(x) { return Object.assign({ ch: '', ground: '', road: '' }, x || {}); }
+function blankLsec() { return { from: '', to: '', minCover: '0.6', paste: '', profile: [] }; }
+function normaliseLsec(d, isExample) {
+  if (!d.lsec) d.lsec = isExample ? window.GeoLsec.example() : blankLsec();
+  d.lsec = Object.assign(blankLsec(), d.lsec);
+  d.lsec.profile = (Array.isArray(d.lsec.profile) ? d.lsec.profile : []).map(lsPoint);
+}
+/* the chainage of each structure: entered, or read from its name */
+const lsChOf = (entered, ...texts) => { const c = GLS.parseChainage(entered); if (c !== null) return { ch: c, from: 'entered' }; for (const t of texts) { const x = GLS.findChainages(t); if (x.length) return { ch: x[0], from: 'name' }; } return { ch: null, from: null }; };
+const lsPh = (...texts) => { const c = lsChOf('', ...texts); return c.ch !== null ? `${GLS.fmtChainage(c.ch)} (from the name)` : 'e.g. 2+350'; };
+function lsDrainCh(d) {
+  const a = GLS.parseChainage(d.from), b = GLS.parseChainage(d.to), x = GLS.findChainages(d.location);
+  return { from: a ?? (x.length >= 2 ? x[0] : null), to: b ?? (x.length >= 2 ? x[1] : null), side: d.side || GLS.findSide(d.location) || '' };
+}
+function lsInput() {
+  const D = S.drain, C = D.culvert, out = { culverts: [], bridges: [], drains: [], profile: D.lsec.profile, minCover: D.lsec.minCover, from: D.lsec.from, to: D.lsec.to }, notesOut = [];
+  const c = R.drCulv;
+  if (c && c.ok) { const I = GD.INLETS[C.inlet] || GD.INLETS.rcpSquare, at = lsChOf(C.ch, D.title);
+    out.culverts.push({ ref: 'CUL-1', name: D.title || 'Culvert sheet', ch: at.ch, shape: I.shape, cells: c.cells, D: c.b.D, B: c.b.B, L: c.b.L ?? nn(C.L), end: c.end, Q: c.Qt, pass: c.pass, source: 'sheet', invert: C.invert, hwD: c.b.hwD }); }
+  D.sites.forEach((s, k) => { const at = lsChOf(s.ch, s.name); const d = R.ct[k], z = d && d.sized, traced = s.res && s.res.ok, fl = d && d.flood && d.flood.ok ? d.flood : null;
+    const I = GD.INLETS[C.inlet] || GD.INLETS.rcpSquare;
+    if (at.ch === null && !traced) return; // an empty site row
+    out.culverts.push({ ref: s.id, name: s.name, ch: at.ch, shape: z ? (z.B ? 'box' : 'pipe') : I.shape, cells: z ? z.cells : null, D: z ? z.D : null, B: z ? z.B : null, L: nn(s.length) ?? nn(C.L) ?? 12, end: z ? z.r.end : '', Q: fl ? fl.Q : null,
+      pass: z ? true : fl ? false : null, source: 'site', invert: s.invert, hwD: z ? z.r.b.hwD : null, pending: !traced ? 'not sized yet: trace the catchment' : !fl ? 'not sized: no design flood' : !z ? 'no standard culvert: bridge or larger box' : '' }); });
+  if (R.brHas) { const B = D.bridge, r = R.br, at = lsChOf(B.ch, B.title);
+    out.bridges.push({ ref: 'BR-1', name: B.title || 'Bridge', ch: at.ch, length: r.d.length, piers: r.d.N || 0, spans: (r.d.N || 0) + 1, soffit: r.soffit ?? r.minSoffit, road: r.road, Q: r.d.Q, pass: r.pass }); }
+  D.sides.forEach((d, k) => { const r = R.drSides[k]; if (!r || !r.ok) return; const at = lsDrainCh(d), lin = GD.LININGS[d.lining] || GD.LININGS.concrete;
+    let side = at.side; if (!side) { side = 'LHS'; notesOut.push(`${d.id}: the side of the road is not given; it is drawn on the LHS.`); }
+    const use = !r.pass && r.best ? { b: r.best.b, depth: r.best.depth } : { b: r.b, depth: r.D };
+    out.drains.push({ ref: d.id, name: d.location, from: at.from, to: at.to, side, shape: r.shape, b: use.b || 0, depth: use.depth, z1: r.z1, z2: r.z2, lining: d.lining, liningLabel: lin.label.replace(/ \(.*\)$/, '').replace(/^Unlined: /, 'unlined, '),
+      turnout: r.turnout, checkSpacing: r.vOk === false && r.checkSpacing ? r.checkSpacing : null, checkHeight: r.checkHeight, slope: r.slopePct, Q: r.Q, pass: r.pass || !!r.best, resized: !r.pass && !!r.best }); });
+  return { inp: out, notes: notesOut };
+}
+function computeLsec() { const { inp, notes: n } = lsInput(); R.ls = GLS.build(inp); R.ls.warnings.unshift(...n); R.lsHas = R.ls.ok; }
+
+/* ---------- drawing ---------- */
+const LS_COL = { culvert: 'var(--s1)', site: '#3d8bd9', bridge: '#7a5cc4', drain: 'var(--s3)', fail: 'var(--crit)' };
+function lsDrawing(L, win, o = {}) {
+  if (!L || !L.ok || !win) return '';
+  const [a, b] = win, len = b - a, P = L.profile, hasLv = P.some((r) => r.ground !== null || r.road !== null), report = !!o.report;
+  const fs = report ? 12.5 : 12, labW = 132, pr = 28, pad = 24; // pad: room inside the frame for the first and last chainage labels
+  // width: on screen, wide enough that neighbouring structures are at least 24 px apart (scrolls on a phone)
+  const pts = L.items.filter((x) => x.kind !== 'drain').map((x) => x.ch).filter((x) => x >= a && x <= b).sort((p, q) => p - q);
+  let gap = Infinity; for (let i = 1; i < pts.length; i++) if (pts[i] - pts[i - 1] > 1) gap = Math.min(gap, pts[i] - pts[i - 1]);
+  const W = o.W || Math.round(Math.min(3200, Math.max(900, labW + pr + 2 * pad + (isFinite(gap) ? (26 * len) / gap : 0)))), pw = W - labW - pr, iw = pw - 2 * pad;
+  const X = (c) => labW + pad + ((c - a) / len) * iw;
+  const T = (x, y, t, s = {}) => `<text x="${x.toFixed(1)}" y="${y.toFixed(1)}"${s.rot ? ` transform="rotate(-90 ${x.toFixed(1)} ${y.toFixed(1)})"` : ''} text-anchor="${s.a || 'start'}" style="font-size:${s.fs || fs}px;font-weight:${s.b ? 700 : 400};fill:${s.c || 'var(--ink)'};paint-order:stroke;stroke:var(--surface);stroke-width:3.5px;stroke-linejoin:round">${t}</text>`;
+  const inWin = (x) => (x.kind === 'drain' || x.kind === 'bridge' ? x.z >= a && x.a <= b : x.ch >= a && x.ch <= b);
+  const items = L.items.filter(inWin), structs = items.filter((x) => x.kind !== 'drain');
+  let y = 28; const parts = [];
+  // title
+  parts.push(T(labW, 18, `${esc(o.title || 'Road long section')}: ${GLS.fmtChainage(a)} to ${GLS.fmtChainage(b)}`, { b: true, fs: fs + 1 }));
+  // profile panel
+  const profH = hasLv ? 230 : 0, profTop = y;
+  if (hasLv) {
+    const lv = [...P.flatMap((r) => [r.ground, r.road]).filter((v) => v !== null), ...structs.flatMap((s) => [s.invert, s.road, s.bed, s.soffit]).filter((v) => v !== null && v !== undefined)];
+    const zl = Math.floor(Math.min(...lv) - 0.5), zh = Math.ceil(Math.max(...lv) + 0.8), Y = (z) => profTop + 8 + ((zh - z) / (zh - zl)) * (profH - 16);
+    const st = zh - zl > 24 ? 5 : zh - zl > 10 ? 2 : 1;
+    for (let z = Math.ceil(zl / st) * st; z <= zh; z += st) parts.push(`<line x1="${labW}" x2="${W - pr}" y1="${Y(z).toFixed(1)}" y2="${Y(z).toFixed(1)}" stroke="var(--grid)"/>${T(labW - 6, Y(z) + 4, z.toFixed(0), { a: 'end', fs: fs - 1, c: 'var(--muted)' })}`);
+    parts.push(`<text x="18" y="${profTop + profH / 2}" transform="rotate(-90 18 ${profTop + profH / 2})" text-anchor="middle" style="font-size:${fs}px;fill:var(--ink)">Level (m)</text>`);
+    const line = (key) => { const q = P.filter((r) => r[key] !== null); const inside = q.filter((r) => r.ch >= a && r.ch <= b); const ends = [GLS.levelAt(P, a, key), GLS.levelAt(P, b, key)];
+      const seq = [...(ends[0] !== null ? [[a, ends[0]]] : []), ...inside.map((r) => [r.ch, r[key]]), ...(ends[1] !== null ? [[b, ends[1]]] : [])].sort((p, q2) => p[0] - q2[0]);
+      return seq.length > 1 ? seq : null; };
+    const g = line('ground'), rd = line('road');
+    if (g) { const d = g.map(([c, z], i) => `${i ? 'L' : 'M'}${X(c).toFixed(1)} ${Y(z).toFixed(1)}`).join(' ');
+      parts.push(`<path d="${d} L${X(g[g.length - 1][0]).toFixed(1)} ${(profTop + profH).toFixed(1)} L${X(g[0][0]).toFixed(1)} ${(profTop + profH).toFixed(1)} Z" fill="#c9a77a" fill-opacity="0.45"/><path d="${d}" fill="none" stroke="#8a6a3f" stroke-width="1.6" stroke-linejoin="round"/>`); }
+    // bridges under the road line
+    structs.filter((s) => s.kind === 'bridge').forEach((s) => { const top = s.road ?? (s.soffit !== null ? s.soffit + 1.2 : null); if (top === null || s.soffit === null || s.soffit === undefined) return;
+      const x0 = X(Math.max(a, s.a)), x1 = X(Math.min(b, s.z)); parts.push(`<rect x="${x0.toFixed(1)}" y="${Y(top).toFixed(1)}" width="${Math.max(3, x1 - x0).toFixed(1)}" height="${Math.max(4, Y(s.soffit) - Y(top)).toFixed(1)}" fill="#6b6b6b" fill-opacity="0.8" stroke="var(--ink)"/>`);
+      for (let k = 1; k <= (s.piers || 0); k++) { const xc = s.a + (k * (s.z - s.a)) / (s.piers + 1); if (xc < a || xc > b) continue; const gz = GLS.levelAt(P, xc, 'ground');
+        if (gz !== null) parts.push(`<line x1="${X(xc).toFixed(1)}" x2="${X(xc).toFixed(1)}" y1="${Y(s.soffit).toFixed(1)}" y2="${Y(gz).toFixed(1)}" stroke="#555" stroke-width="3"/>`); } });
+    if (rd) parts.push(`<path d="${rd.map(([c, z], i) => `${i ? 'L' : 'M'}${X(c).toFixed(1)} ${Y(z).toFixed(1)}`).join(' ')}" fill="none" stroke="var(--ink)" stroke-width="2.6" stroke-linejoin="round"/>`);
+    // culverts: the barrel at its invert, drawn to the vertical scale
+    structs.filter((s) => s.kind === 'culvert').forEach((s) => { if (s.invert === null || s.invert === undefined) return; const x = X(s.ch), rise = s.D || 0.6, col = s.pass === false ? LS_COL.fail : s.source === 'site' ? LS_COL.site : LS_COL.culvert;
+      const h = Math.max(5, Y(s.invert) - Y(s.invert + rise)); parts.push(`<rect x="${(x - 5).toFixed(1)}" y="${Y(s.invert + rise).toFixed(1)}" width="10" height="${h.toFixed(1)}" rx="${s.shape === 'pipe' ? 5 : 1}" fill="${col}" fill-opacity="${s.D ? 0.9 : 0.35}" stroke="var(--ink)" stroke-width="1"/>`);
+      if (s.cover !== null && s.cover !== undefined) parts.push(T(x + 8, Y(s.invert + rise) - 4, `cover ${f(s.cover, 2)} m`, { fs: fs - 2, c: s.coverOk === false ? 'var(--crit)' : 'var(--muted)' })); });
+    if (g || rd) parts.push(`<g>${rd ? `<line x1="${W - pr - 170}" x2="${W - pr - 150}" y1="${profTop + 12}" y2="${profTop + 12}" stroke="var(--ink)" stroke-width="2.6"/>${T(W - pr - 146, profTop + 16, 'road', { fs: fs - 1 })}` : ''}${g ? `<line x1="${W - pr - 100}" x2="${W - pr - 80}" y1="${profTop + 12}" y2="${profTop + 12}" stroke="#8a6a3f" stroke-width="1.6"/>${T(W - pr - 76, profTop + 16, 'ground', { fs: fs - 1 })}` : ''}</g>`);
+    y += profH + 10;
+  }
+  // plan strip: LHS drain, road, RHS drain; culverts cross it
+  const planTop = y, planH = 92, roadY0 = planTop + 34, roadY1 = planTop + 58, lhsY = planTop + 20, rhsY = planTop + 72;
+  parts.push(`<rect x="${labW}" y="${roadY0}" width="${pw}" height="${roadY1 - roadY0}" fill="#9a9a9a" fill-opacity="0.35" stroke="var(--line-strong)"/><line x1="${labW}" x2="${W - pr}" y1="${(roadY0 + roadY1) / 2}" y2="${(roadY0 + roadY1) / 2}" stroke="var(--surface)" stroke-width="1.5" stroke-dasharray="10 8"/>`);
+  parts.push(T(labW - 6, lhsY + 4, 'Drain LHS', { a: 'end', fs: fs - 1 }), T(labW - 6, (roadY0 + roadY1) / 2 + 4, 'Road (plan)', { a: 'end', fs: fs - 1 }), T(labW - 6, rhsY + 4, 'Drain RHS', { a: 'end', fs: fs - 1 }));
+  items.filter((x) => x.kind === 'drain').forEach((d) => { const x0 = X(Math.max(a, d.a)), x1 = X(Math.min(b, d.z)), col = d.pass === false ? LS_COL.fail : LS_COL.drain;
+    (d.side === 'both' ? ['LHS', 'RHS'] : [d.side]).forEach((s) => { const yy = s === 'RHS' ? rhsY : lhsY;
+      parts.push(`<line x1="${x0.toFixed(1)}" x2="${x1.toFixed(1)}" y1="${yy}" y2="${yy}" stroke="${col}" stroke-width="5" stroke-linecap="butt"/><line x1="${x0.toFixed(1)}" x2="${x0.toFixed(1)}" y1="${yy - 6}" y2="${yy + 6}" stroke="${col}" stroke-width="1.5"/><line x1="${x1.toFixed(1)}" x2="${x1.toFixed(1)}" y1="${yy - 6}" y2="${yy + 6}" stroke="${col}" stroke-width="1.5"/>`);
+      const txt = `${d.ref} ${d.size.replace(/, sides.*$/, '')}`, room = x1 - x0, ty = s === 'RHS' ? yy + 17 : yy - 9;
+      parts.push(T((x0 + x1) / 2, ty, esc(room > txt.length * 6.4 ? txt : room > d.ref.length * 7 ? d.ref : ''), { a: 'middle', fs: fs - 1.5 }));
+      if (d.turnout && d.turnouts) for (let k = 1; k <= d.turnouts; k++) { const c = d.a + k * d.turnout; if (c > d.z || c < a || c > b) continue; const xx = X(c), dir = s === 'RHS' ? 1 : -1; parts.push(`<line x1="${xx.toFixed(1)}" x2="${(xx + 7).toFixed(1)}" y1="${yy}" y2="${yy + dir * 9}" stroke="${col}" stroke-width="1.5"/>`); } }); });
+  structs.forEach((s) => { const col = s.pass === false ? LS_COL.fail : s.kind === 'bridge' ? LS_COL.bridge : s.source === 'site' ? LS_COL.site : LS_COL.culvert;
+    if (s.kind === 'bridge') { const x0 = X(Math.max(a, s.a)), x1 = X(Math.min(b, s.z)); parts.push(`<rect x="${x0.toFixed(1)}" y="${roadY0 - 8}" width="${Math.max(4, x1 - x0).toFixed(1)}" height="${roadY1 - roadY0 + 16}" fill="${col}" fill-opacity="0.35" stroke="${col}" stroke-width="2"/>`); }
+    else { const x = X(s.ch); parts.push(`<rect x="${(x - (s.cells > 1 ? 4.5 : 3)).toFixed(1)}" y="${lhsY - 10}" width="${s.cells > 1 ? 9 : 6}" height="${rhsY - lhsY + 20}" fill="${col}" fill-opacity="${s.D ? 0.85 : 0.3}" stroke="var(--ink)" stroke-width="0.8"/>`); } });
+  y = planTop + planH;
+  // leader lines from the structures down to their labels
+  const labTop = y, labH = structs.length ? 224 : 30;
+  structs.forEach((s) => { const x = X(Math.min(b, Math.max(a, s.ch))), col = s.pass === false ? LS_COL.fail : s.kind === 'bridge' ? LS_COL.bridge : s.source === 'site' ? LS_COL.site : LS_COL.culvert;
+    parts.push(`<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${(hasLv ? profTop + 6 : planTop + 6).toFixed(1)}" y2="${labTop + 6}" stroke="${col}" stroke-opacity="0.55" stroke-dasharray="3 3"/>`);
+    const what = s.kind === 'bridge' ? `bridge ${f(s.length, 0)} m${s.spans > 1 ? `, ${s.spans} spans` : ''}` : s.D ? s.size : s.pending && /^no standard/.test(s.pending) ? 'no standard size' : 'to be sized';
+    parts.push(T(x + 4, labTop + labH - 6, `${esc(s.ref)} ${GLS.fmtChainage(s.ch)}: ${esc(what)}`, { rot: true, fs: fs - 0.5, c: s.pass === false ? 'var(--crit)' : 'var(--ink)', b: s.kind === 'bridge' })); });
+  parts.push(T(labW - 6, labTop + labH / 2, 'Structures', { a: 'end', fs: fs - 1 }));
+  y = labTop + labH;
+  // bands: chainage, ground level, road level
+  const step = GLS.tickStep(len, iw), ticks = []; for (let c = Math.ceil(a / step) * step; c <= b + 1e-6; c += step) ticks.push(c);
+  const band = (label, val) => { parts.push(`<line x1="8" x2="${W - pr}" y1="${y}" y2="${y}" stroke="var(--line-strong)"/>${T(labW - 6, y + 17, label, { a: 'end', fs: fs - 1 })}`);
+    ticks.forEach((c) => { const v = val(c); if (v !== null && v !== '') parts.push(T(X(c), y + 17, v, { a: 'middle', fs: fs - 1.5 })); }); y += 26; };
+  ticks.forEach((c) => parts.push(`<line x1="${X(c).toFixed(1)}" x2="${X(c).toFixed(1)}" y1="${labTop}" y2="${labTop + 5}" stroke="var(--line-strong)"/>`));
+  band('Chainage', (c) => GLS.fmtChainage(c));
+  if (hasLv) { band('Ground level', (c) => { const v = GLS.levelAt(P, c, 'ground'); return v === null ? '' : v.toFixed(2); }); band('Road level', (c) => { const v = GLS.levelAt(P, c, 'road'); return v === null ? '' : v.toFixed(2); }); }
+  parts.push(`<line x1="8" x2="${W - pr}" y1="${y}" y2="${y}" stroke="var(--line-strong)"/>`);
+  y += 22; parts.push(T(labW, y - 6, hasLv ? 'Levels in m; vertical scale exaggerated. Culverts drawn at their invert with the cover to the road.' : 'No road profile entered: structures and drains placed by chainage only.', { fs: fs - 1.5, c: 'var(--muted)' }));
+  return `<svg class="chart lsec" viewBox="0 0 ${W} ${y}" role="img" aria-label="Road long section from ${GLS.fmtChainage(a)} to ${GLS.fmtChainage(b)} with drainage structures" style="${report ? '' : `min-width:${Math.min(W, 900)}px;width:${W}px;max-width:none;`}font-family:var(--f-body)">${parts.join('')}</svg>`;
+}
+function lsLegend() {
+  return `<div class="legend"><span><i class="dot" style="background:var(--s1)"></i>Culvert sheet</span><span><i class="dot" style="background:#3d8bd9"></i>Culvert site</span><span><i class="dot" style="background:#7a5cc4"></i>Bridge</span><span><i style="border-color:var(--s3)"></i>Side drain (ticks: turn-outs)</span><span><i class="dot" style="background:var(--crit)"></i>Not adequate</span></div>`;
+}
+
+/* ---------- schedule and quantities ---------- */
+function lsSchedule(L) {
+  if (!L || !L.ok) return '';
+  const st = (x) => (x.pass === false ? '<span class="pill FAIL">RESIZE</span>' : x.pass === null || x.pass === undefined ? '<span class="pill">TO SIZE</span>' : '<span class="pill PASS">OK</span>');
+  const lvl = (v) => (v === null || v === undefined ? '—' : f(v, 2));
+  const rows = L.items.map((x) => {
+    if (x.kind === 'drain') return `<tr><td style="text-align:left">${esc(x.ref)}</td><td class="num">${GLS.fmtChainage(x.a)} – ${GLS.fmtChainage(x.z)}</td><td style="text-align:left">Side drain, ${x.side === 'both' ? 'both sides' : x.side}</td><td style="text-align:left;white-space:normal;min-width:180px">${esc(x.size)}, ${esc(x.liningLabel)}${x.resized ? ' <span class="unit">(smallest standard section that works; the entered section fails)</span>' : ''}</td><td class="num">${f(x.length * (x.side === 'both' ? 2 : 1), 0)}</td><td class="num">${x.Q != null ? f(x.Q, 3) : '—'}</td><td class="num">—</td><td class="num">—</td><td style="text-align:left;white-space:normal;min-width:150px">${x.turnouts ? (() => { const n2 = x.turnouts * (x.side === 'both' ? 2 : 1); return `${n2} turn-out${n2 > 1 ? 's' : ''} at ${x.turnout} m`; })() : 'discharge at the ends'}${x.checks ? `; ${x.checks * (x.side === 'both' ? 2 : 1)} scour checks` : ''}${x.slope != null ? `; gradient ${f(x.slope, 2)}%` : ''}</td><td style="text-align:left">${st(x)}</td></tr>`;
+    if (x.kind === 'bridge') return `<tr><td style="text-align:left">${esc(x.ref)}</td><td class="num">${GLS.fmtChainage(x.ch)}</td><td style="text-align:left">Bridge</td><td style="text-align:left;white-space:normal;min-width:180px">${f(x.length, 1)} m opening${x.spans > 1 ? `, ${x.spans} spans on ${x.piers} pier${x.piers > 1 ? 's' : ''}` : ', single span'}; soffit not below ${lvl(x.soffit)} m</td><td class="num">${f(x.length, 1)}</td><td class="num">${x.Q != null ? f(x.Q, 1) : '—'}</td><td class="num">${lvl(x.bed)}</td><td class="num">${lvl(x.road)}</td><td style="text-align:left;white-space:normal;min-width:150px">${esc(x.name)}; scour protection as the bridge sheet</td><td style="text-align:left">${st(x)}</td></tr>`;
+    return `<tr><td style="text-align:left">${esc(x.ref)}</td><td class="num">${GLS.fmtChainage(x.ch)}</td><td style="text-align:left">${x.source === 'site' ? 'Culvert (traced site)' : 'Culvert'}</td><td style="text-align:left;white-space:normal;min-width:180px">${x.D ? esc(x.size) : `<i>${esc(x.pending || 'to be sized')}</i>`}${x.D ? `, ${f(x.L, 1)} m long` : ''}</td><td class="num">${x.D ? f(x.barrelLength, 1) : '—'}</td><td class="num">${x.Q != null ? f(x.Q, 2) : '—'}</td><td class="num">${lvl(x.invert)}</td><td class="num">${lvl(x.road)}${x.cover != null ? `<br><span class="unit" style="${x.coverOk === false ? 'color:var(--crit)' : ''}">cover ${f(x.cover, 2)}</span>` : ''}</td><td style="text-align:left;white-space:normal;min-width:150px">${x.D ? `Headwalls both ends; outlet: ${esc(x.end || 'none')}` : ''}${x.hwD != null ? `; HW/D ${f(x.hwD, 2)}` : ''}</td><td style="text-align:left">${st(x)}</td></tr>`;
+  }).join('');
+  const bill = L.bill.length ? `<h3 class="lbl" style="margin:16px 0 6px">Quantities</h3><div class="tbl-wrap"><table>${thr(['<Item', '<Description', 'Unit', 'Quantity', '<Structures'])}<tbody>
+    ${L.bill.map((r, k) => `<tr><td style="text-align:left">${k + 1}</td><td style="text-align:left;white-space:normal;min-width:220px">${esc(r.item)}</td><td class="num">${r.unit}</td><td class="num"><b>${r.unit === 'm' ? f(r.qty, 1) : r.qty}</b></td><td style="text-align:left;white-space:normal">${esc(r.refs.join(', '))}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">Barrel lengths are the number of barrels times the barrel length; side drains on both sides count twice. Headwalls are one at each end of every culvert. Earthworks, bedding, backfill, the bridge structure and the bridge scour protection are not measured here: take them from the drawings and the bridge sheet. Check every quantity against the final setting-out before pricing.</p>` : '';
+  return `<div class="tbl-wrap"><table>${thr(['<Ref', 'Chainage', '<Type', '<Size', 'Length (m)', 'Design Q (m³/s)', 'Invert / bed (m)', 'Road level (m)', '<Ends and notes', '<Status'])}<tbody>${rows}</tbody></table></div>${bill}`;
+}
+function lsOut() {
+  const L = R.ls; if (!L) return '';
+  if (!L.ok) return `<p class="sub">Nothing to draw yet. Design a culvert, a bridge or a side drain above and give each a chainage (km+m). Culvert sites whose name holds a chainage, such as "km 2+350", are placed automatically.</p>${notes(L.warnings)}`;
+  const shown = L.range;
+  return `<div class="xwrap" style="overflow-x:auto;margin:6px 0 4px">${lsDrawing(L, shown, { title: S.drain.lsec.title || 'Drainage long section' })}</div><p class="sub xhint">Swipe sideways to see the whole road.</p>${lsLegend()}
+    <div class="btns"><button class="btn" data-act="lspng">Download drawing (PNG)</button></div>
+    <h3 class="lbl" style="margin:16px 0 6px">Drainage schedule</h3>${lsSchedule(L)}${notes([...L.dropped, ...L.warnings])}`;
+}
+function lsSheet() {
+  const D = S.drain, Ls = D.lsec, P = 'drain.lsec', n = Ls.profile.length;
+  const tbl = `<div class="tbl-wrap"><table>${thr(['Point', 'Chainage (km+m)', 'Ground level (m)', 'Road level (m)', ''])}<tbody>${Ls.profile.map((q, j) => `<tr><td class="num">${j + 1}</td><td>${cell(`${P}.profile.${j}.ch`, 'tag')}</td><td>${cell(`${P}.profile.${j}.ground`)}</td><td>${cell(`${P}.profile.${j}.road`)}</td><td><button class="rowx" data-act="lsdelpt" data-i="${j}" aria-label="Remove point ${j + 1}">×</button></td></tr>`).join('')}</tbody></table></div>`;
+  return `<div class="sheet"><h2>Road long section and drainage schedule</h2><p class="sub">Every culvert, bridge and side drain designed on this tab, drawn along the road at its chainage with its size, and listed in a schedule with the quantities a contractor prices from. Give each structure a chainage (km+m) on its sheet; a chainage in its name, such as "km 2+350", is used when none is entered. Add the road profile to draw the ground and road levels and check the cover over each culvert.</p>
+    <div class="fields">${field('Drawing title', `${P}.title`, { wide: true, ph: 'Drainage long section' })}${field('From chainage', `${P}.from`, { ph: 'first structure' })}${field('To chainage', `${P}.to`, { ph: 'last structure' })}${field('Minimum cover over culverts', `${P}.minCover`, { num: 1, unit: 'm', ph: '0.6' })}</div>
+    <details class="share"${n ? '' : ' open'}><summary>Road profile (optional)${n ? `: ${n} point${n > 1 ? 's' : ''}` : ''}</summary><div style="margin-top:8px">
+      <p class="sub">Chainage, existing ground level on the centreline and finished road level, from the survey or the vertical alignment. Leave the road level blank where it is not designed yet.</p>${n ? tbl : ''}
+      <div class="btns"><button class="btn" data-act="lsaddpt">Add point</button>${n ? '<button class="btn" data-act="lsclear">Clear the profile</button>' : ''}</div>
+      <div class="field wide"><label for="f-${P}.paste">Paste points: chainage, ground level, road level a line</label><textarea id="f-${P}.paste" data-bind="${P}.paste" placeholder="2+000, 112.40, 113.00&#10;2+100, 111.80, 112.60">${esc(Ls.paste)}</textarea></div>
+      <div class="btns"><button class="btn" data-act="lspaste">Add these points</button></div></div></details>
+    <div id="lsOut">${lsOut()}</div></div>`;
+}
+function lsCentre() { const el = document.querySelector('#lsOut .xwrap'), hint = document.querySelector('#lsOut .xhint'); if (!el) return; if (hint) hint.style.display = el.scrollWidth > el.clientWidth + 2 ? '' : 'none'; }
+function lsecClick(a, btn, i) {
+  const Ls = S.drain.lsec;
+  switch (a) {
+    case 'lsaddpt': { const last = Ls.profile[Ls.profile.length - 1], c = last ? GLS.parseChainage(last.ch) : null; Ls.profile.push(lsPoint(c !== null ? { ch: GLS.fmtChainage(c + 100) } : {})); return true; }
+    case 'lsdelpt': Ls.profile.splice(i, 1); return true;
+    case 'lsclear': Ls.profile = []; return true;
+    case 'lspaste': { const add = GLS.parseProfile(Ls.paste); if (!add.length) { toast('No points found. Use: chainage, ground level, road level.'); return false; }
+      Ls.profile.push(...add.map(lsPoint)); Ls.profile.sort((p, q) => (GLS.parseChainage(p.ch) ?? 0) - (GLS.parseChainage(q.ch) ?? 0)); Ls.paste = ''; toast(`${add.length} point${add.length > 1 ? 's' : ''} added.`); return true; }
+    case 'lspng': { const svg = document.querySelector('#lsOut svg.chart'); if (!svg) return false; const root = document.documentElement, prev = root.getAttribute('data-theme'); root.setAttribute('data-theme', 'light');
+      svgToPng(svg).then((p) => { if (prev === null) root.removeAttribute('data-theme'); else root.setAttribute('data-theme', prev); if (!p) { toast('The drawing could not be saved.'); return; } const el = document.createElement('a'); el.href = p.src; el.download = 'drainage long section.png'; document.body.appendChild(el); el.click(); el.remove(); }); return false; }
+    default: return false;
+  }
+}
+/* report: one drawing sheet per 2 km or so, then the schedule */
+function lsecReport() {
+  const L = R.ls; if (!L || !L.ok) return '';
+  const sh = GLS.sheets(L.range, L.items, { maxLen: 2000 });
+  return `${sh.map((w, k) => `${sh.length > 1 ? `<p class="sub">Sheet ${k + 1} of ${sh.length}</p>` : ''}${lsDrawing(L, w, { report: true, W: 900, title: S.drain.lsec.title || 'Drainage long section' })}`).join('')}${lsLegend()}<h4>Drainage schedule</h4>${lsSchedule(L)}${notes([...L.dropped, ...L.warnings])}`;
+}
+function lsecConclusions(con, recs) {
+  const L = R.ls; if (!L || !L.ok) return;
+  const nC = L.culverts.length, nB = L.bridges.length, len = L.drains.reduce((s, d) => s + d.length * (d.side === 'both' ? 2 : 1), 0);
+  con.push(`The drainage schedule lists ${[nC ? `${nC} culvert${nC > 1 ? 's' : ''}` : '', nB ? `${nB} bridge${nB > 1 ? 's' : ''}` : '', len ? `${Math.round(len)} m of side drain` : ''].filter(Boolean).join(', ')} between ${GLS.fmtChainage(L.range[0])} and ${GLS.fmtChainage(L.range[1])}.`);
+  const low = L.culverts.filter((c) => c.coverOk === false); if (low.length) recs.push(`Increase the cover at ${low.map((c) => `${c.ref} (${GLS.fmtChainage(c.ch)}, ${f(c.cover, 2)} m)`).join(', ')} to at least ${L.minCover} m, or use a box section or a stronger pipe class.`);
+  const todo = L.culverts.filter((c) => !c.D); if (todo.length) recs.push(`Size the culverts at ${todo.map((c) => `${c.ref} (${GLS.fmtChainage(c.ch)})`).join(', ')} before the drainage schedule is issued for pricing.`);
+}
+function lsecText(L2) { const L = R.ls; if (!L || !L.ok) return; L2.push(`Drainage schedule ${GLS.fmtChainage(L.range[0])} to ${GLS.fmtChainage(L.range[1])}:`);
+  L.items.forEach((x) => L2.push(x.kind === 'drain' ? `  ${x.ref} ${GLS.fmtChainage(x.a)}-${GLS.fmtChainage(x.z)} ${x.side}: ${x.size}, ${x.liningLabel}, ${f(x.length, 0)} m` : x.kind === 'bridge' ? `  ${x.ref} ${GLS.fmtChainage(x.ch)}: bridge ${f(x.length, 1)} m opening, ${x.spans} span(s), soffit ${f(x.soffit, 2)} m` : `  ${x.ref} ${GLS.fmtChainage(x.ch)}: ${x.D ? `${x.size}, ${f(x.L, 1)} m long${x.cover != null ? `, cover ${f(x.cover, 2)} m` : ''}` : x.pending}`));
+  L.bill.forEach((r) => L2.push(`  Quantity: ${r.item}: ${r.unit === 'm' ? f(r.qty, 1) : r.qty} ${r.unit}`)); }
 
 /* ---------- "How to use this tab": a short guide at the top of every tab ----------
    Inlined into the page script by build.js (at the GUIDEUI marker in app.html). Each entry: what the tab is for,
@@ -9722,7 +10077,8 @@ const GUIDE = {
     '<b>Design flood:</b> choose the rainfall station nearest the site, the road class and the structure, then enter the catchment areas, flow path and slope (or use a traced catchment). The flood is worked out by every method that applies (Rational, NRCS curve number, a gauge record if you have one) and the one Table 13.3 recommends for the catchment size is used.',
     '<b>Culvert:</b> check a size, or press <b>Find the smallest adequate size</b>.',
     '<b>Bridge waterway:</b> enter the river cross-section and the bridge, and read the backwater, freeboard and scour; <b>Find the shortest opening</b> proposes a length and soffit level.',
-    '<b>Side drains:</b> enter each drain; rectangular drains get the smallest standard U-drain or storm drain.'],
+    '<b>Side drains:</b> enter each drain; rectangular drains get the smallest standard U-drain or storm drain.',
+    '<b>Long section and schedule:</b> give each culvert, bridge and side drain its road chainage (or write it in the name, such as km 2+350), add the road profile if you have it, and read the drawing, the drainage schedule and the quantities.'],
     'Open "What this tab does, and what the road design classes mean" for the road classes A to E.'],
   seal: ['Surface dressing design (GHA / Ministry of Roads Surface Dressing Manual 2005): chippings and binder rates.', [
     'Choose the treatment and enter the traffic and the existing surface.',
@@ -9991,7 +10347,7 @@ function pitsReport(add, M) {
 
 
 const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, drain: renderDrain, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, wall: renderWall, pits: renderPits, conc: renderConc, feedback: renderFeedback, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
-function render() { compute(); renderTabs(); $('#main').innerHTML = guideHtml(S.ui.tab) + RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); if (S.ui.tab === 'drain') brCentre(); if (S.ui.tab === 'drain' || S.ui.tab === 'report') ctFillMaps(); save(); }
+function render() { compute(); renderTabs(); $('#main').innerHTML = guideHtml(S.ui.tab) + RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); if (S.ui.tab === 'drain') { brCentre(); lsCentre(); } if (S.ui.tab === 'drain' || S.ui.tab === 'report') ctFillMaps(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
 function refresh() {

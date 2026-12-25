@@ -190,7 +190,7 @@ td select { padding: 5px 7px; min-width: 150px; }
   :root, :root[data-theme="dark"] { --bg: #fff; --surface: #fff; --sunk: #f7f8f6; --ink: #1c211f; --muted: #5b6460; --line: #d7dcd8; --line-strong: #b9c0bb; --accent: #9c3d1b; --s1: #257de0; --s2: #f47230; --s3: #0f9d84; --grid: #e6e9e6; --ref: #8a938f; --good: #1d7a3a; --good-soft: #e3f3e7; --warn: #8f5b00; --warn-soft: #fbf0d9; --crit: #c0302b; --crit-soft: #fbe5e3; color-scheme: light; }
   body { background: #fff; } body * { visibility: hidden; } #reportDoc, #reportDoc *, #certDoc, #certDoc * { visibility: visible; }
   #reportDoc, #certDoc { position: absolute; left: 0; top: 0; width: 100%; border: 0; padding: 0; }
-  #reportDoc .grid2 { grid-template-columns: 1fr 1fr; gap: 14px; } #reportDoc svg.chart { max-height: 300px; }
+  #reportDoc .grid2 { grid-template-columns: 1fr 1fr; gap: 14px; } #reportDoc svg.chart { max-height: 300px; } #reportDoc svg.chart.lsec { max-height: none; }
   .rsec.pb { break-before: page; } .rsec h3, tr, svg { break-inside: avoid; } .tbl-wrap { overflow: visible; }
 }
 #sheetDoc { display: none; }
@@ -247,6 +247,7 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
 <script>/*PITS*/</script>
 <script>/*BRIDGE*/</script>
 <script>/*CATCH*/</script>
+<script>/*LSEC*/</script>
 <script>
 (function () {
 'use strict';
@@ -2020,13 +2021,14 @@ function refreshRoad() {
 /*DRAINUI*/
 /*BRIDGEUI*/
 /*CATCHUI*/
+/*LSECUI*/
 /*GUIDEUI*/
 /*SHEETSUI*/
 /*WALLUI*/
 /*PITSUI*/
 
 const RENDER = { project: renderProject, road: renderRoad, pave: renderPave, mix: renderMix, rehab: renderRehab, gravel: renderGravel, drain: renderDrain, bh: renderBh, lab: renderLab, fdn: renderFdn, slope: renderSlope, wall: renderWall, pits: renderPits, conc: renderConc, feedback: renderFeedback, grading: renderGrading, limits: renderLimits, compaction: renderCompaction, cbr: renderCbr, spec: renderSpec, dcp: renderDcp, seal: renderSeal, summary: renderSummary, report: renderReport };
-function render() { compute(); renderTabs(); $('#main').innerHTML = guideHtml(S.ui.tab) + RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); if (S.ui.tab === 'drain') brCentre(); if (S.ui.tab === 'drain' || S.ui.tab === 'report') ctFillMaps(); save(); }
+function render() { compute(); renderTabs(); $('#main').innerHTML = guideHtml(S.ui.tab) + RENDER[S.ui.tab](); if (S.ui.tab === 'grading') fillHydCells(); if (S.ui.tab === 'drain') { brCentre(); lsCentre(); } if (S.ui.tab === 'drain' || S.ui.tab === 'report') ctFillMaps(); save(); }
 
 /* light refresh while typing: update computed parts without rebuilding inputs */
 function refresh() {

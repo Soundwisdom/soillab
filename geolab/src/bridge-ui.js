@@ -6,7 +6,7 @@ function brPoint(x) { return Object.assign({ x: '', z: '' }, x || {}); }
 function blankBridge() {
   return { title: '', Q: '', Qc: '', S: '', points: [brPoint(), brPoint(), brPoint(), brPoint(), brPoint()], xL: '', xR: '', nL: '0.06', nC: '0.035', nR: '0.06',
     aL: '', aR: '', abutment: 'spill', piers: '0', pierWidth: '', pierLength: '', pierType: 'wall', nose: 'round', attack: '0', dKe: '',
-    soffit: '', road: '', freeboard: '1.5', bwLimit: '0.5', D50: '', bed: 'clear', degradation: '0', theta: '90', Sg: '2.65', K2r: '1.7', proposed: null };
+    soffit: '', road: '', freeboard: '1.5', bwLimit: '0.5', D50: '', bed: 'clear', degradation: '0', theta: '90', Sg: '2.65', K2r: '1.7', proposed: null, ch: '' };
 }
 function normaliseBridge(d, isExample) {
   const b = blankBridge();
@@ -162,7 +162,7 @@ function brSheet() {
   const pts = `<div class="tbl-wrap"><table>${thr(['Point', 'Chainage (m)', 'Level (m)', ''])}<tbody>${B.points.map((q, j) => `<tr><td class="num">${j + 1}</td><td>${cell(`${P}.points.${j}.x`)}</td><td>${cell(`${P}.points.${j}.z`)}</td><td><button class="rowx" data-act="brdelpt" data-i="${j}" aria-label="Remove point ${j + 1}">×</button></td></tr>`).join('')}</tbody></table></div>
     <div class="btns"><button class="btn" data-act="braddpt">Add point</button></div>`;
   return `<div class="sheet"><h2>Bridge waterway</h2><p class="sub">Backwater by Bradley's method, freeboard, and contraction, pier and abutment scour for a river crossing, after the Ghana Road Design Guide (2023) section 13.7. Survey the cross-section at the bridge site across the whole floodplain, looking downstream.</p>
-    <div class="fields">${field('Bridge', `${P}.title`, { wide: true })}${field('Design discharge', `${P}.Q`, { num: 1, unit: 'm³/s', ph: ctx.Q ? `${f(ctx.Q, 1)} (flood estimate)` : 'set structure type to a bridge above, or enter' })}${field('Check discharge', `${P}.Qc`, { num: 1, unit: 'm³/s', ph: ctx.Qc ? `${f(ctx.Qc, 1)} (check flood)` : '100-year flood for backwater' })}${field('River slope', `${P}.S`, { num: 1, unit: '%' })}</div>
+    <div class="fields">${field('Bridge', `${P}.title`, { wide: true })}${field('Road chainage', `${P}.ch`, { ph: lsPh(B.title) })}${field('Design discharge', `${P}.Q`, { num: 1, unit: 'm³/s', ph: ctx.Q ? `${f(ctx.Q, 1)} (flood estimate)` : 'set structure type to a bridge above, or enter' })}${field('Check discharge', `${P}.Qc`, { num: 1, unit: 'm³/s', ph: ctx.Qc ? `${f(ctx.Qc, 1)} (check flood)` : '100-year flood for backwater' })}${field('River slope', `${P}.S`, { num: 1, unit: '%' })}</div>
     <div class="grid2"><div><h3 class="lbl" style="margin:16px 0 6px">River cross-section</h3>${pts}
       <div class="fields">${field('Left bank chainage', `${P}.xL`, { num: 1, unit: 'm' })}${field('Right bank chainage', `${P}.xR`, { num: 1, unit: 'm' })}${field("Manning's n, left floodplain", `${P}.nL`, { num: 1, ph: '0.035 grass – 0.10 bush' })}${field("Manning's n, channel", `${P}.nC`, { num: 1, ph: '0.030–0.040' })}${field("Manning's n, right floodplain", `${P}.nR`, { num: 1 })}</div></div>
     <div><h3 class="lbl" style="margin:16px 0 6px">Bridge</h3>
