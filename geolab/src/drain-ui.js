@@ -2,9 +2,9 @@
    Inlined into the page script by build.js (at the DRAINUI marker in app.html). Uses the page's state and helpers like pave-ui.js.
    Calculations are in drain.js (window.GeoDrain), after the Ghana Road Design Guide (2023) Chapter 13 and Appendix C. */
 const GD = window.GeoDrain;
-function drArea(x) { return Object.assign({ name: '', A: '', C: '', type: 'farm' }, x || {}); }
+function drArea(x) { return Object.assign({ name: '', A: '', C: '', type: 'farm', cn: '' }, x || {}); }
 function blankDrain() {
-  return { title: '', station: 'Accra', cls: 'D', kind: 'minor', Tr: '', unit: 'ha', L: '', S: '', kf: '1', tc: '', I: '', areas: [drArea()],
+  return { title: '', station: 'Accra', cls: 'D', kind: 'minor', Tr: '', unit: 'ha', L: '', S: '', kf: '1', tc: '', I: '', areas: [drArea()], method: 'auto', soil: 'B', arc: 'II', pond: '', CN: '', P24: '', peaks: '', gaugeA: '',
     culvert: { Q: '', cells: '1', inlet: 'rcpSquare', D: '0.9', B: '', L: '12', So: '1.0', n: '', ke: '', TW: '', AHW: '', multilane: false, bed: '', silt: true }, sized: null, sides: [drSide(1)], bridge: blankBridge(), sites: [], siteOpts: { basemap: 'esri', snap: '60', zoom: '13', paste: '' } };
 }
 function normaliseDrain(o) {
@@ -18,7 +18,7 @@ function normaliseDrain(o) {
   normaliseCatch(o.drain, o.isExample);
 }
 /* the drainage results depend only on S.drain: recompute them only when it changes (typing elsewhere stays fast on slow phones) */
-var DR_MEMO = null; const DR_KEYS = ['drFlood', 'drQFrom', 'drCulv', 'drSides', 'drSideHas', 'br', 'brHas', 'ct', 'ctSt', 'ctHas', 'drainHas']; // every R key that computeDrainNow sets
+var DR_MEMO = null; const DR_KEYS = ['drFlood', 'drFloodM', 'drQFrom', 'drCulv', 'drSides', 'drSideHas', 'br', 'brHas', 'ct', 'ctSt', 'ctHas', 'drainHas']; // every R key that computeDrainNow sets
 function computeDrain() {
   const key = JSON.stringify(S.drain);
   if (DR_MEMO && DR_MEMO.key === key) { DR_KEYS.forEach((k) => { R[k] = DR_MEMO.out[k]; }); return; }
@@ -26,7 +26,8 @@ function computeDrain() {
 }
 function computeDrainNow() {
   const D = S.drain;
-  R.drFlood = GD.flood(D);
+  R.drFloodM = GD.floodMethods(D); const FM = R.drFloodM;
+  R.drFlood = FM.ok ? { ...FM.base, Q: FM.Q, Qc: FM.Qc, method: FM.pick, methodLabel: FM.row.label, warnings: FM.warnings } : FM.base;
   const Q = nn(D.culvert.Q) ?? (R.drFlood.ok ? +R.drFlood.Q.toFixed(3) : null), Qc = nn(D.culvert.Q) === null && R.drFlood.ok ? R.drFlood.Qc : null;
   R.drQFrom = nn(D.culvert.Q) !== null ? 'entered' : R.drFlood.ok ? 'flood estimate' : null;
   R.drCulv = GD.culvert({ ...D.culvert, Q, Qc, cls: D.cls });
@@ -38,15 +39,25 @@ function computeDrainNow() {
 }
 const drLabel = () => GD.FREQ[S.drain.kind] ? GD.FREQ[S.drain.kind][0] : '';
 
-function drFloodOut() {
+/* the flood by each method that applies, as the Guide asks (cl. 13.3: compare, do not average) */
+function drMethodsTable(M, forReport) {
+  if (!M || !M.ok || M.rows.length < 2 && !M.ga) return '';
+  const ga = M.ga;
+  return `<div class="tbl-wrap" style="margin-top:10px"><table>${thr(['<Method', '<Recommended for', `Q${M.base.Tr} (m³/s)`, ...(M.base.Trc ? [`Q${M.base.Trc} check`] : []), '<Basis'])}<tbody>
+    ${M.rows.map((x) => `<tr${x.key === M.pick ? ' style="font-weight:700"' : ''}><td style="text-align:left">${x.key === M.pick ? '▶ ' : ''}${esc(x.label)}</td><td style="text-align:left">${esc(x.range)}${x.applies ? '' : ' <span class="unit">(outside)</span>'}</td><td class="num">${f(x.Q, 2)}</td>${M.base.Trc ? `<td class="num">${x.Qc != null ? f(x.Qc, 2) : '—'}</td>` : ''}<td style="text-align:left;white-space:normal;min-width:180px">${esc(x.note)}</td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">Design flood from <b>${esc(M.row.label)}</b>: ${esc(M.why)}. The Guide asks for the methods to be compared, not averaged, and for the reason for the choice to be recorded (cl. 13.3).</p>
+    ${ga ? `<details class="share"${forReport ? ' open' : ''}><summary>Log-Pearson type III analysis (${ga.n} annual peaks)</summary><div class="tbl-wrap" style="margin-top:8px"><table>${thr(['Return period (years)', 'K', 'Q at the gauge (m³/s)', ...(ga.Ag ? ['Q at the site (m³/s)'] : [])])}<tbody>${ga.table.map((t) => `<tr><td class="num">${t.T}</td><td class="num">${f(t.K, 3)}</td><td class="num">${f(t.Q, 1)}</td>${ga.Ag ? `<td class="num">${f(t.Q * ga.f, 1)}</td>` : ''}</tr>`).join('')}</tbody></table></div>
+      <p class="sub">Mean of log Q ${f(ga.mean, 4)}, standard deviation ${f(ga.sd, 4)}, skew ${f(ga.Cs, 4)} (eqs 13.40–13.43); K from Tables 13.20–13.25${ga.Ag ? `; transposed to the site by √(A/Ag) (eq. 13.44)` : ''}. Largest recorded: ${f(ga.ranked[0].Q, 1)} m³/s (Weibull return period ${f(ga.ranked[0].T, 1)} years).</p></div></details>` : ''}`;
+}
+function drFloodOut(forReport) {
   const r = R.drFlood; if (!r.ok) return notes(r.warnings);
-  return `<div class="results">${tile('Catchment', f(r.A, 3), 'km²', `${f(r.A * 100, 1)} ha`)}${tile('Runoff coefficient', f(r.Cw, 2), '', 'weighted (eq. 13.6)')}${tile('Time of concentration', f(r.tcMin, 1), 'min', r.tcK !== null ? 'Kirpich (eq. 13.15)' : 'entered')}${tile('Intensity', f(r.I, 1), 'mm/h', `${r.Tr}-year, ${esc(r.IFrom)}`)}${tile('Design flood', f(r.Q, 3), 'm³/s', `${r.Tr}-year (${esc(r.TrFrom)})${r.Qc ? `; ${r.Trc}-year check ${f(r.Qc, 3)}` : ''}`, true)}</div>
+  return `<div class="results">${tile('Catchment', f(r.A, 3), 'km²', `${f(r.A * 100, 1)} ha`)}${tile('Runoff coefficient', f(r.Cw, 2), '', 'weighted (eq. 13.6)')}${tile('Time of concentration', f(r.tcMin, 1), 'min', r.tcK !== null ? 'Kirpich (eq. 13.15)' : 'entered')}${tile('Intensity', f(r.I, 1), 'mm/h', `${r.Tr}-year, ${esc(r.IFrom)}`)}${tile('Design flood', f(r.Q, 3), 'm³/s', `${r.Tr}-year (${esc(r.TrFrom)}), ${esc(r.methodLabel || '')}${r.Qc ? `; ${r.Trc}-year check ${f(r.Qc, 3)}` : ''}`, true)}</div>${drMethodsTable(R.drFloodM, forReport)}
     <p class="sub">${r.modified ? `Modified Rational method Q = ARF · C I A / 3.6, ARF = 1 − 0.04 t^(−1/3) A^(1/2) = ${f(r.ARF, 3)}` : 'Rational method Q = C I A / 3.6 (A in km², I in mm/h)'} (Ghana Road Design Guide 2023 eqs 13.3–13.5). Intensity I = I(0.4 h) / (Tc + 0.6)^0.96 from the Appendix C table for the station; return period from Table 13.2 for ${esc(drLabel().toLowerCase())} on a class ${esc(S.drain.cls)} road unless entered.</p>${notes(r.warnings)}`;
 }
 function drAreaTable() {
   const P = 'drain.areas', opts = Object.fromEntries(Object.entries(GD.C_PRESETS).map(([k, v]) => [k, `${v[0]} — C ${v[1]}`]));
-  return `<div class="tbl-wrap"><table>${thr(['<Sub-area', `Area (${S.drain.unit === 'km2' ? 'km²' : S.drain.unit === 'm2' ? 'm²' : 'ha'})`, '<Surface / land use', 'C (override)', ''])}<tbody>${S.drain.areas.map((a, j) => `<tr><td style="min-width:150px">${cell(`${P}.${j}.name`, 'tag wide')}</td><td>${cell(`${P}.${j}.A`)}</td><td><select data-act="set" data-key="${P}.${j}.type" aria-label="Surface">${Object.entries(opts).map(([v, n]) => `<option value="${v}" ${v === a.type ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></td><td>${cell(`${P}.${j}.C`)}</td><td><button class="rowx" data-act="drdelarea" data-i="${j}" aria-label="Remove">×</button></td></tr>`).join('')}</tbody></table></div>
-    <p class="sub">Typical C values are the middle of the ranges in Tables 13.4–13.6; Table 13.6 is recommended for culverts and bridges. Enter a C to override.</p>`;
+  return `<div class="tbl-wrap"><table>${thr(['<Sub-area', `Area (${S.drain.unit === 'km2' ? 'km²' : S.drain.unit === 'm2' ? 'm²' : 'ha'})`, '<Surface / land use', 'C (override)', 'CN (override)', ''])}<tbody>${S.drain.areas.map((a, j) => `<tr><td style="min-width:150px">${cell(`${P}.${j}.name`, 'tag wide')}</td><td>${cell(`${P}.${j}.A`)}</td><td><select data-act="set" data-key="${P}.${j}.type" aria-label="Surface">${Object.entries(opts).map(([v, n]) => `<option value="${v}" ${v === a.type ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></td><td>${cell(`${P}.${j}.C`)}</td><td>${cell(`${P}.${j}.cn`)}</td><td><button class="rowx" data-act="drdelarea" data-i="${j}" aria-label="Remove">×</button></td></tr>`).join('')}</tbody></table></div>
+    <p class="sub">Typical C values are the middle of the ranges in Tables 13.4–13.6; Table 13.6 is recommended for culverts and bridges. Enter a C to override. For the NRCS method each land use is given a curve number from Tables 13.14–13.16 for the soil group below; enter a CN to override.</p>`;
 }
 function drCurve(small) {
   const c = R.drCulv; if (!c.ok) return '';
@@ -97,6 +108,12 @@ function renderDrain() {
         ${field('Return period', `${P}.Tr`, { num: 1, unit: 'years', ph: (() => { const fr = GD.frequency(D.kind, D.cls); return fr ? `${fr.design} (Table 13.2)` : ''; })() })}${sel(`${P}.unit`, { ha: 'hectares', km2: 'km²', m2: 'm²' }, D.unit, 'Area unit')}</div>
       ${drAreaTable()}<div class="btns"><button class="btn" data-act="draddarea">Add sub-area</button></div>
       <div class="fields">${field('Flow path length', `${P}.L`, { num: 1, unit: 'm' })}${field('Average slope', `${P}.S`, { num: 1, unit: '%' })}${field('Kirpich factor', `${P}.kf`, { num: 1, ph: '1 (1.3–1.5 for grassed channels)' })}${field('Tc (override)', `${P}.tc`, { num: 1, unit: 'min' })}${field('Intensity (override)', `${P}.I`, { num: 1, unit: 'mm/h' })}</div>
+      <h3 class="lbl" style="margin:16px 0 6px">Method (Table 13.3)</h3>
+      <div class="fields">${sel(`${P}.method`, GD.METHODS, D.method, 'Design flood from', true)}${sel(`${P}.soil`, GD.SOIL_GROUPS, D.soil, 'Hydrologic soil group (NRCS)', true)}${sel(`${P}.arc`, { II: 'II — average (design)', I: 'I — dry', III: 'III — wet' }, D.arc, 'Antecedent runoff condition')}
+        ${field('Ponds and swamps', `${P}.pond`, { num: 1, unit: '% of area', ph: '0' })}${field('Curve number (override)', `${P}.CN`, { num: 1, ph: 'weighted from the land uses' })}${field('24-hour rainfall (override)', `${P}.P24`, { num: 1, unit: 'mm', ph: 'from Appendix C' })}</div>
+      <details class="share"><summary>Stream gauge record (statistical analysis)</summary><div style="margin-top:8px"><p class="sub">Annual peak flows from the Hydrological Services Department, one value per year (m³/s), separated by spaces, commas or new lines. For a gauge on another catchment give its area to transpose the result (similar catchments, areas within 50%, outlets within 160 km).</p>
+        <div class="field wide"><label for="f-${P}.peaks">Annual peak flows (m³/s)</label><textarea id="f-${P}.peaks" data-bind="${P}.peaks" placeholder="64.8 41.6 62.9 84.1 …">${esc(D.peaks)}</textarea></div>
+        <div class="fields">${field('Gauged catchment area', `${P}.gaugeA`, { num: 1, unit: 'km²', ph: 'blank if the gauge is at the site' })}</div></div></details>
       <div id="drFlood">${drFloodOut()}</div></div>
     <div class="sheet"><h2>Culvert</h2><div class="fields">${sel(`${Q}.inlet`, Object.fromEntries(Object.entries(GD.INLETS).map(([k, v]) => [k, v.label])), C.inlet, 'Culvert and inlet', true)}${field('Barrels', `${Q}.cells`, { num: 1 })}${I.shape === 'box' ? field('Span B', `${Q}.B`, { num: 1, unit: 'm' }) : ''}${field(I.shape === 'box' ? 'Rise D' : 'Diameter D', `${Q}.D`, { num: 1, unit: 'm' })}
         ${field('Length', `${Q}.L`, { num: 1, unit: 'm' })}${field('Barrel slope', `${Q}.So`, { num: 1, unit: '%' })}${field('Tailwater depth', `${Q}.TW`, { num: 1, unit: 'm' })}${field('Allowable headwater', `${Q}.AHW`, { num: 1, unit: 'm', ph: '0.5 m below shoulder' })}
@@ -126,7 +143,7 @@ function drainClick(a, btn, i) {
 function drainMethods(meth) { bridgeMethods(meth); catchMethods(meth); if (R.drSideHas) meth.add('Side drains: Manning at normal depth with the flow collected along the drain, Table 13.52 velocity limits, GHA Specification 2007 Table 8.4 turn-outs and cl. 8.21 scour checks'); if (R.drFlood.ok || R.drCulv.ok) meth.add('Drainage: Rational and Modified Rational methods with the Appendix C rainfall tables and Table 13.2 design frequencies, culvert hydraulics by inlet control (FHWA HDS-5) and outlet control, Ghana Road Design Guide (2023) Chapter 13'); }
 function drainReport(add) {
   if (!R.drainHas) return;
-  add('Drainage and culverts', `${R.drFlood.ok ? `<h4>Design flood</h4>${drAreaTable().replace(/<select[^>]*>[\s\S]*?<option value="[^"]*" selected>([^<]*)<\/option>[\s\S]*?<\/select>/g, '$1').replace(/<input[^>]*value="([^"]*)"[^>]*>/g, '$1').replace(/<button[^>]*>[^<]*<\/button>/g, '')}${drFloodOut()}` : ''}${R.drCulv.ok ? `<h4>Culvert</h4>${drCulvOut()}${drCurve(true)}` : ''}${drSideReport()}${bridgeReport()}`);
+  add('Drainage and culverts', `${R.drFlood.ok ? `<h4>Design flood</h4>${drAreaTable().replace(/<select[^>]*>[\s\S]*?<option value="[^"]*" selected>([^<]*)<\/option>[\s\S]*?<\/select>/g, '$1').replace(/<input[^>]*value="([^"]*)"[^>]*>/g, '$1').replace(/<button[^>]*>[^<]*<\/button>/g, '')}${drFloodOut(true)}` : ''}${R.drCulv.ok ? `<h4>Culvert</h4>${drCulvOut()}${drCurve(true)}` : ''}${drSideReport()}${bridgeReport()}`);
   if (R.ctHas) add('Culvert sites and catchments', catchReport());
 }
 function drainConclusions(con, recs) {

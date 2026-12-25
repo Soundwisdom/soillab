@@ -173,12 +173,13 @@
   /* flood and culvert for a site, with GeoDrain */
   function design(site, res, ctx, GD) {
     if (!res || !res.ok) return null;
-    const flood = GD.flood({ station: site.station || ctx.station, cls: ctx.cls, kind: site.kind || 'minor', Tr: site.Tr || '', unit: 'km2', L: String(Math.round(res.L)), S: String(+(res.S * 100).toFixed(3)), kf: site.kf || '1', tc: '', I: '',
-      areas: [{ name: 'Catchment', A: String(+res.areaKm2.toFixed(4)), C: site.C || '', type: site.type || 'farm' }] });
+    const fm = GD.floodMethods({ station: site.station || ctx.station, cls: ctx.cls, kind: site.kind || 'minor', Tr: site.Tr || '', unit: 'km2', L: String(Math.round(res.L)), S: String(+(res.S * 100).toFixed(3)), kf: site.kf || '1', tc: '', I: '',
+      areas: [{ name: 'Catchment', A: String(+res.areaKm2.toFixed(4)), C: site.C || '', type: site.type || 'farm', cover: site.cover || '', cn: site.CN || '' }], soil: site.soil || 'B', method: site.method || 'auto', peaks: site.peaks || '', gaugeA: site.gaugeA || '' });
+    const flood = fm.ok ? { ...fm.base, Q: fm.Q, Qc: fm.Qc, method: fm.pick, methodLabel: fm.row.label, warnings: fm.warnings } : fm.base;
     if (!flood.ok) return { flood, culvert: null, station: site.station || ctx.station };
     const inp = { ...ctx.culvert, L: site.length || ctx.culvert.L || '12', So: site.So || ctx.culvert.So || '1.0', TW: site.TW || '', AHW: site.AHW || '', Q: String(+flood.Q.toFixed(3)), cells: '1', D: '', B: '', cls: ctx.cls };
     const sized = GD.sizeUp(inp);
-    return { flood, sized, inp, station: site.station || ctx.station };
+    return { flood, fm, sized, inp, station: site.station || ctx.station };
   }
 
   const api = { TS, lon2px, lat2px, px2lon, px2lat, resAt, decodeTerrarium, parseCoord, parseSites, Heap, fill, d8, accumulate, upstream, boundary, simplify, analyse, delineate, design };
