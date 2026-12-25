@@ -132,6 +132,121 @@
     return Object.entries(STATION_LL).map(([name, [la, lo, town]]) => ({ name, km: haversine([+lat, +lon], [la, lo]), town: !!town })).sort((a, b) => a.km - b.km).slice(0, n);
   }
 
+
+  /* ---------- NRCS curve number method (Road Design Guide cl. 13.3.2) ---------- */
+  /* Tables 13.14–13.16 (ARC II, Ia = 0.2S): curve numbers for hydrologic soil groups A–D, covers found on Ghana road catchments */
+  const CN_COVERS = {
+    open_good: ['Open space, grass cover over 75%', [39, 61, 74, 80]], open_fair: ['Open space, grass cover 50–75%', [49, 69, 79, 84]], open_poor: ['Open space, grass cover under 50%', [68, 79, 86, 89]],
+    paved: ['Paved areas, roofs, paved roads with drains', [98, 98, 98, 98]], paved_ditch: ['Paved roads with open ditches (incl. road reserve)', [83, 89, 92, 93]],
+    gravel: ['Gravel roads (incl. road reserve)', [76, 85, 89, 91]], dirt: ['Earth roads (incl. road reserve)', [72, 82, 87, 89]],
+    commercial: ['Commercial and business areas (85% impervious)', [89, 92, 94, 95]], industrial: ['Industrial areas (72% impervious)', [81, 88, 91, 93]],
+    res_005: ['Dense housing, plots 0.05 ha or less (65% impervious)', [77, 85, 90, 92]], res_01: ['Residential, plots about 0.1 ha (38% impervious)', [61, 75, 83, 87]],
+    res_02: ['Residential, plots about 0.2 ha (25% impervious)', [54, 70, 80, 85]], res_04: ['Residential, plots about 0.4 ha (20% impervious)', [51, 68, 79, 84]],
+    graded: ['Newly graded or bare ground', [77, 86, 91, 94]], rowcrop_poor: ['Row crops, straight rows, poor condition', [72, 81, 88, 91]], rowcrop_good: ['Row crops, straight rows, good condition', [67, 78, 85, 89]],
+    pasture_poor: ['Pasture or grazing land, poor (under 50% cover)', [68, 79, 86, 89]], pasture_fair: ['Pasture or grazing land, fair (50–75% cover)', [49, 69, 79, 84]], pasture_good: ['Pasture or grazing land, good (over 75% cover)', [39, 61, 74, 80]],
+    meadow: ['Meadow, continuous grass', [30, 58, 71, 78]], brush_poor: ['Brush, poor', [48, 67, 77, 83]], brush_fair: ['Brush, fair', [35, 56, 70, 77]], brush_good: ['Brush, good', [30, 48, 65, 73]],
+    woods_poor: ['Woods, poor', [45, 66, 77, 83]], woods_fair: ['Woods, fair', [36, 60, 73, 79]], woods_good: ['Woods, good', [30, 55, 70, 77]],
+    woodsgrass: ['Woods and grass (orchard or tree farm), fair', [43, 65, 76, 82]], farmsteads: ['Farmsteads', [59, 74, 82, 86]],
+  };
+  /* a cover to start from for each runoff coefficient preset of Tables 13.4–13.6 */
+  const CN_FROM_C = { paved: 'paved', gravelroad: 'gravel', fineSoil: 'open_poor', coarseSoil: 'open_fair', grassSand: 'pasture_good', grassClay: 'pasture_fair', farm: 'rowcrop_good',
+    residential: 'res_01', forest: 'woods_fair', flatArable: 'rowcrop_poor', rugged: 'brush_poor', mountain: 'open_poor', urban: 'res_005' };
+  const SOIL_GROUPS = { A: 'A — deep sands, gravels (Acrisols, Arenosols)', B: 'B — silty and sandy loams (Alisols)', C: 'C — sandy clay loams, shallow soils (Leptosols, Luvisols…)', D: 'D — clays, high water table (Lixisols, Ferrosols, Vertisols)' };
+  /* Table 13.17, rainfall type II (typical of Ghana): Ia/P, C0, C1, C2 */
+  const QU_II = [[0.10, 2.55323, -0.61512, -0.16403], [0.30, 2.46532, -0.62257, -0.11657], [0.35, 2.41896, -0.61594, -0.08820], [0.40, 2.36409, -0.59857, -0.05621], [0.45, 2.29238, -0.57005, -0.02281], [0.50, 2.20282, -0.51599, -0.01259]];
+  const FP = [[0, 1.0], [0.2, 0.97], [1.0, 0.87], [3.0, 0.75], [5.0, 0.72]]; // Table 13.18
+  const lin = (x, pts) => { if (x <= pts[0][0]) return pts[0].slice(1); const n = pts.length - 1; if (x >= pts[n][0]) return pts[n].slice(1); let k = 1; while (pts[k][0] < x) k++; const a = pts[k - 1], b = pts[k], t = (x - a[0]) / (b[0] - a[0]); return a.slice(1).map((v, i) => v + t * (b[i + 1] - v)); };
+  function unitPeak(tcH, iaP) { const [C0, C1, C2] = lin(iaP, QU_II), L = Math.log10(tcH); return 0.000431 * 10 ** (C0 + C1 * L + C2 * L * L); } // eq. 13.30, m³/s/km²/mm
+  function cnRunoff(P, CN) { const S = 25.4 * (1000 / CN - 10), Ia = 0.2 * S; return { S, Ia, Q: P > Ia ? (P - Ia) ** 2 / (P + 0.8 * S) : 0 }; } // eqs 13.21–13.23
+  function arcAdjust(cn, arc) { return arc === 'I' ? (4.2 * cn) / (10 - 0.058 * cn) : arc === 'III' ? (23 * cn) / (10 + 0.13 * cn) : cn; } // eqs 13.25–13.26
+  /* peak flow by eqs 13.29–13.31; P is the 24-hour rainfall (mm), tc in hours, A in km² */
+  function nrcsPeak({ A, CN, P, tc, pond }) {
+    const w = [], r = cnRunoff(P, CN), iaP = r.Ia / P;
+    if (CN < 40) w.push('CN below 40: outside the method (cl. 13.3.2.7).'); if (tc < 0.1 || tc > 10) w.push(`tc ${tc.toFixed(2)} h is outside 0.1–10 h.`);
+    if (iaP < 0.1 || iaP > 0.5) w.push(`Ia/P ${iaP.toFixed(2)} is outside 0.1–0.5; the nearest row of Table 13.17 is used.`);
+    const qu = unitPeak(Math.min(10, Math.max(0.1, tc)), Math.min(0.5, Math.max(0.1, iaP))), Fp = lin(pond || 0, FP)[0];
+    return { ...r, iaP, qu, Fp, Qp: qu * A * r.Q * Fp, warnings: w };
+  }
+
+  /* ---------- statistical analysis of stream data (cl. 13.3.3): log-Pearson type III by moments ---------- */
+  /* Tables 13.20–13.25: frequency factor K for skew −2.0 … +2.0 (rows) at exceedance probability 0.5, 0.2, 0.1, 0.05, 0.04, 0.02, 0.01, 0.005 */
+  const LP3_P = [0.5, 0.2, 0.1, 0.05, 0.04, 0.02, 0.01, 0.005];
+  const LP3_K = [
+    [0.30685, 0.77686, 0.89464, 0.94871, 0.95918, 0.9798, 0.98995, 0.99499], [0.29443, 0.78816, 0.91988, 0.98381, 0.99672, 1.02311, 1.03695, 1.04427],
+    [0.2815, 0.79868, 0.94496, 1.01973, 1.03543, 1.06864, 1.08711, 1.09749], [0.26808, 0.80837, 0.96977, 1.05631, 1.07513, 1.11628, 1.14042, 1.15477],
+    [0.25422, 0.8172, 0.99418, 1.09338, 1.11566, 1.16584, 1.1968, 1.21618], [0.23996, 0.82516, 1.0181, 1.13075, 1.15682, 1.21716, 1.25611, 1.28167],
+    [0.22535, 0.83223, 1.04144, 1.16827, 1.19842, 1.26999, 1.31815, 1.35114], [0.2104, 0.83841, 1.06413, 1.20578, 1.24028, 1.32412, 1.38267, 1.42439],
+    [0.19517, 0.84369, 1.08608, 1.24313, 1.28225, 1.37929, 1.44942, 1.50114], [0.17968, 0.84809, 1.10726, 1.28019, 1.32414, 1.43529, 1.51808, 1.5811],
+    [0.16397, 0.85161, 1.12762, 1.31684, 1.36584, 1.49188, 1.58838, 1.6639], [0.14807, 0.85426, 1.14712, 1.35299, 1.4072, 1.54886, 1.66001, 1.74919],
+    [0.13199, 0.85607, 1.16574, 1.38855, 1.44813, 1.60604, 1.73271, 1.8366], [0.11578, 0.85703, 1.18347, 1.42345, 1.48852, 1.66325, 1.80621, 1.9258],
+    [0.09945, 0.85718, 1.20028, 1.45762, 1.5283, 1.72033, 1.88029, 2.01644], [0.08302, 0.85653, 1.21618, 1.49101, 1.5674, 1.77716, 1.95472, 2.10825],
+    [0.06651, 0.85508, 1.23114, 1.52357, 1.60574, 1.83361, 2.02933, 2.20092], [0.04993, 0.85285, 1.24516, 1.55527, 1.64329, 1.88959, 2.10394, 2.29423],
+    [0.03325, 0.84986, 1.25824, 1.58607, 1.67999, 1.94499, 2.1784, 2.38795], [0.01662, 0.84611, 1.27037, 1.61594, 1.7158, 1.99973, 2.25258, 2.48187],
+    [0.0, 0.84162, 1.28155, 1.64485, 1.75069, 2.05375, 2.32635, 2.57583], [-0.01662, 0.83639, 1.29178, 1.67279, 1.78462, 2.10697, 2.39961, 2.66965],
+    [-0.03325, 0.83044, 1.30105, 1.69971, 1.81756, 2.15935, 2.47226, 2.76321], [-0.04993, 0.82377, 1.30936, 1.72562, 1.84949, 2.21081, 2.54421, 2.85636],
+    [-0.06651, 0.81638, 1.31671, 1.75048, 1.88039, 2.26133, 2.61539, 2.949], [-0.08302, 0.80829, 1.32309, 1.77428, 1.91022, 2.31084, 2.68572, 3.04102],
+    [-0.09945, 0.7995, 1.3285, 1.79701, 1.93896, 2.35931, 2.75514, 3.13232], [-0.11578, 0.79002, 1.33294, 1.81864, 1.9666, 2.4067, 2.82359, 3.22281],
+    [-0.13199, 0.77986, 1.3364, 1.83916, 1.99311, 2.45298, 2.89101, 3.31243], [-0.14807, 0.76902, 1.33889, 1.85856, 2.01848, 2.49811, 2.95735, 3.40109],
+    [-0.16397, 0.75752, 1.34039, 1.87683, 2.04269, 2.54206, 3.02256, 3.48874], [-0.17968, 0.74537, 1.34092, 1.89395, 2.06573, 2.5848, 3.0866, 3.5753],
+    [-0.19517, 0.73257, 1.34047, 1.90992, 2.08758, 2.62631, 3.14944, 3.66073], [-0.2104, 0.71915, 1.33904, 1.92472, 2.10823, 2.66657, 3.21103, 3.74497],
+    [-0.22535, 0.70512, 1.33665, 1.93836, 2.12768, 2.70556, 3.27134, 3.82798], [-0.23996, 0.6905, 1.3333, 1.95083, 2.14591, 2.74325, 3.33035, 3.90973],
+    [-0.25422, 0.67532, 1.329, 1.96213, 2.16293, 2.77964, 3.38804, 3.99016], [-0.26808, 0.65959, 1.32376, 1.97227, 2.17873, 2.81472, 3.44438, 4.06926],
+    [-0.2815, 0.64335, 1.3176, 1.98124, 2.19332, 2.84848, 3.49935, 4.147], [-0.29443, 0.62662, 1.31054, 1.98906, 2.2067, 2.88091, 3.55295, 4.22336],
+    [-0.30685, 0.60944, 1.30259, 1.99573, 2.21888, 2.91202, 3.60517, 4.29832]];
+  function lp3K(Cs, T) {
+    const s = Math.max(-2, Math.min(2, Cs)), i = Math.min(39, Math.floor((s + 2) * 10 + 1e-9)), t = (s - (-2 + i / 10)) * 10;
+    const row = LP3_K[i].map((v, k) => v + t * (LP3_K[i + 1][k] - v)), p = 1 / T, lp = LP3_P.map((x) => Math.log(x));
+    if (p >= LP3_P[0]) return row[0]; if (p <= LP3_P[7]) return row[7];
+    let k = 1; while (LP3_P[k] > p) k++; const u = (Math.log(p) - lp[k - 1]) / (lp[k] - lp[k - 1]); return row[k - 1] + u * (row[k] - row[k - 1]);
+  }
+  const MIN_RECORD = [[10, 8], [25, 10], [50, 20], [100, 25]]; // Table 13.19
+  const parsePeaks = (v) => (Array.isArray(v) ? v : String(v || '').split(/[\s,;]+/)).map(Number).filter((x) => Number.isFinite(x) && x > 0);
+  function lp3(peaks, Trs) {
+    const q = parsePeaks(peaks), n = q.length; if (n < 3) return { ok: false, warnings: ['Enter at least three annual peak flows.'] };
+    const y = q.map(Math.log10), m = y.reduce((a, b) => a + b, 0) / n, s2 = y.reduce((a, b) => a + (b - m) ** 2, 0) / (n - 1), sd = Math.sqrt(s2);
+    const Cs = sd > 0 ? (n * y.reduce((a, b) => a + (b - m) ** 3, 0)) / ((n - 1) * (n - 2) * sd ** 3) : 0; // eqs 13.41–13.43
+    const Q = (T) => 10 ** (m + lp3K(Cs, T) * sd); // eq. 13.40
+    const ranked = q.slice().sort((a, b) => b - a).map((v, i) => ({ Q: v, rank: i + 1, T: (n + 1) / (i + 1) })); // Weibull, eq. 13.35
+    return { ok: true, n, mean: m, sd, Cs, Q, ranked, table: (Trs || [2, 5, 10, 25, 50, 100]).map((T) => ({ T, K: lp3K(Cs, T), Q: Q(T) })), warnings: Math.abs(Cs) > 2 ? ['The skew is beyond ±2: K is taken at the table limit.'] : [] };
+  }
+
+  /* ---------- the flood by every method that applies (Table 13.3), and the one to design with ---------- */
+  const METHODS = { auto: 'Choose by catchment size (Table 13.3)', rational: 'Rational / Modified Rational', nrcs: 'NRCS curve number', gauge: 'Statistical analysis of stream data' };
+  function floodMethods(inp) {
+    const base = flood(inp), rows = [], w = [];
+    if (!base.ok) return { ok: false, base, warnings: base.warnings };
+    const A = base.A, Tr = base.Tr, Trc = base.Trc;
+    rows.push({ key: 'rational', label: base.modified ? 'Modified Rational (eq. 13.4)' : 'Rational (eq. 13.3)', range: base.modified ? 'no limit' : 'up to 1 km²', applies: true, Q: base.Q, Qc: base.Qc, note: `C ${base.Cw.toFixed(2)}, I ${base.I.toFixed(0)} mm/h at Tc ${base.tcMin.toFixed(0)} min` });
+    // NRCS
+    const soil = 'ABCD'.includes(inp.soil) && inp.soil ? inp.soil : 'B', gi = 'ABCD'.indexOf(soil), unit = inp.unit === 'km2' ? 1 : inp.unit === 'm2' ? 1e-6 : 0.01;
+    const parts = (inp.areas || []).map((a) => ({ A: (num(a.A) || 0) * unit, CN: num(a.cn) ?? (CN_COVERS[a.cover || CN_FROM_C[a.type]] || CN_COVERS.pasture_fair)[1][gi] })).filter((a) => a.A > 0);
+    const CN2 = num(inp.CN) ?? (parts.length ? parts.reduce((s, a) => s + a.A * a.CN, 0) / parts.reduce((s, a) => s + a.A, 0) : null); // eq. 13.27
+    let nr = null;
+    if (CN2 !== null && inp.station && STATIONS[inp.station]) {
+      const CN = arcAdjust(CN2, inp.arc), P = num(inp.P24) ?? 24 * intensity(inp.station, Tr, 24), Pc = Trc ? 24 * intensity(inp.station, Trc, 24) : null;
+      const a = nrcsPeak({ A, CN, P, tc: base.tc, pond: num(inp.pond) || 0 }), c = Pc && num(inp.P24) === null ? nrcsPeak({ A, CN, P: Pc, tc: base.tc, pond: num(inp.pond) || 0 }) : null;
+      nr = { CN2, CN, P, ...a, check: c };
+      rows.push({ key: 'nrcs', label: 'NRCS curve number (eqs 13.20–13.31)', range: '0.5 to 65 km²', applies: A >= 0.5 && A <= 65, Q: a.Qp, Qc: c ? c.Qp : null, note: `CN ${CN.toFixed(0)} (soil ${soil}), P24 ${P.toFixed(0)} mm, runoff ${a.Q.toFixed(0)} mm, qu ${a.qu.toFixed(3)}`, warnings: a.warnings });
+    }
+    // gauge record
+    let ga = null;
+    if (parsePeaks(inp.peaks).length) {
+      const r = lp3(inp.peaks); if (r.ok) {
+        const Ag = num(inp.gaugeA), f2 = Ag && Ag > 0 ? Math.sqrt(A / Ag) : 1; // transposition, eq. 13.44
+        if (Ag && (A / Ag > 1.5 || A / Ag < 0.5)) w.push(`The site and gauged catchments differ by more than 50% in area (${+A.toPrecision(3)} and ${Ag} km²): transposition is not recommended (cl. 13.3.3.3).`);
+        const need = lin(Tr, MIN_RECORD)[0]; if (r.n < need) w.push(`${r.n} years of record is short for a ${Tr}-year flood: Table 13.19 asks for at least ${Math.round(need)}.`);
+        ga = { ...r, Ag, f: f2 };
+        rows.push({ key: 'gauge', label: `Log-Pearson III, ${r.n} years of record${Ag ? ', transposed' : ''}`, range: 'no limit', applies: r.n >= need, Q: r.Q(Tr) * f2, Qc: Trc ? r.Q(Trc) * f2 : null, note: `mean log ${r.mean.toFixed(3)}, s ${r.sd.toFixed(3)}, Cs ${r.Cs.toFixed(3)}${Ag ? `, × √(${+A.toPrecision(3)}/${Ag})` : ''}`, warnings: r.warnings });
+      }
+    }
+    // the method to design with
+    const pick = inp.method && inp.method !== 'auto' ? inp.method : (ga && rows.find((x) => x.key === 'gauge').applies ? 'gauge' : A <= 1 ? 'rational' : nr && A <= 65 ? 'nrcs' : 'rational');
+    const row = rows.find((x) => x.key === pick) || rows[0];
+    const why = inp.method && inp.method !== 'auto' ? 'chosen' : row.key === 'gauge' ? 'a long enough gauge record is available' : row.key === 'nrcs' ? 'catchment between 0.5 and 65 km² (Table 13.3)' : A <= 1 ? 'catchment up to 1 km² (Table 13.3)' : A > 65 ? 'catchment over 65 km²: use a gauge record or a hydrograph model if one can be had' : 'no curve number data';
+    if (A > 65 && row.key === 'rational') w.push(`The catchment is ${A.toFixed(0)} km²: Table 13.3 recommends a statistical analysis of gauge records or a hydrograph method (HEC-HMS) for this size.`);
+    return { ok: true, base, rows, nr, ga, pick: row.key, row, Q: row.Q, Qc: row.Qc, why, warnings: [...base.warnings.filter((x) => !/Modified Rational method with ARF/.test(x) || row.key === 'rational'), ...w] };
+  }
+
   /* ---------- Table 13.2 design and check storm frequencies (years) by design class ---------- */
   const CLASSES = ['A', 'B', 'C', 'D', 'E'];
   const FREQ = {
@@ -364,7 +479,7 @@ function curve(inp, Qmax) { const cells = Math.max(1, Math.round(num(inp.cells) 
     return out;
   }
 
-  const api = { curve, RETURN, STATIONS, STATION_LL, nearestStations, intensity, CLASSES, FREQ, frequency, C_PRESETS, kirpich, flood, INLETS, circ, critical, normal, barrel, endTreatment, VLIMITS, minSize, culvert, PIPES, BOXES, sizeUp, example, LININGS, DRAIN_SHAPES, RECT_SIZES, turnoutSpacing, openSection, manning, chNormal, drainFlow, sideDrain };
+  const api = { curve, RETURN, STATIONS, STATION_LL, nearestStations, CN_COVERS, CN_FROM_C, SOIL_GROUPS, cnRunoff, arcAdjust, unitPeak, nrcsPeak, LP3_K, lp3K, lp3, parsePeaks, METHODS, floodMethods, intensity, CLASSES, FREQ, frequency, C_PRESETS, kirpich, flood, INLETS, circ, critical, normal, barrel, endTreatment, VLIMITS, minSize, culvert, PIPES, BOXES, sizeUp, example, LININGS, DRAIN_SHAPES, RECT_SIZES, turnoutSpacing, openSection, manning, chNormal, drainFlow, sideDrain };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.GeoDrain = api;
 })(typeof window !== 'undefined' ? window : globalThis);
