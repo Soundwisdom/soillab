@@ -9763,7 +9763,7 @@ function ctSite(n, x) {
 function normaliseCatch(d, isExample) {
   if (!Array.isArray(d.sites)) d.sites = isExample ? [ctSite(1, { name: 'km 2+350, stream crossing', lat: '6.6990', lon: '-1.6007', type: 'residential', kind: 'major' }), ctSite(2, { name: 'km 3+900, side valley', lat: '6.6956', lon: '-1.6204' })] : [];
   d.sites = d.sites.map((x, k) => ctSite(k + 1, x));
-  d.siteOpts = Object.assign({ basemap: 'esri', snap: '60', zoom: '13', paste: '' }, d.siteOpts || {});
+  d.siteOpts = Object.assign({ basemap: 'esri', snap: '60', zoom: '13', paste: '', offR: '10', offFine: false }, d.siteOpts || {});
 }
 function computeCatch() {
   const D = S.drain, ctx = { station: D.station, cls: D.cls, culvert: D.culvert };
@@ -9789,10 +9789,16 @@ function ctStationText(st) {
 
 /* ---------- tiles ---------- */
 const CT_TILES = new Map(), CT_IMG = new Map(), CT_MAPS = new Map();
+/* elevation tiles are kept in the device's cache (the same cache the service worker uses), so traced areas and saved areas work offline */
+const CT_CACHE = 'geolab-elevation';
+async function ctCachedFetch(url) {
+  let c = null; try { c = await caches.open(CT_CACHE); const hit = await c.match(url); if (hit) return hit; } catch (_) { c = null; }
+  const r = await fetch(url); if (r.ok && c) { try { await c.put(url, r.clone()); } catch (_) { /* storage full */ } } return r;
+}
 async function ctDemTile(z, x, y) {
   const k = `${z}/${x}/${y}`; if (CT_TILES.has(k)) return CT_TILES.get(k);
   const p = (async () => {
-    const r = await fetch(CT_DEM(z, x, y)); if (!r.ok) throw new Error(`elevation tile ${k}: HTTP ${r.status}`);
+    const r = await ctCachedFetch(CT_DEM(z, x, y)); if (!r.ok) throw new Error(`elevation tile ${k}: HTTP ${r.status}`);
     const bm = await createImageBitmap(await r.blob()), c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(bm, 0, 0);
     return GCA.decodeTerrarium(g.getImageData(0, 0, 256, 256).data);
   })();
@@ -9802,6 +9808,13 @@ function ctImg(url) {
   if (CT_IMG.has(url)) return CT_IMG.get(url);
   const p = new Promise((res, rej) => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => res(im); im.onerror = () => rej(new Error('tile')); im.src = url; });
   CT_IMG.set(url, p); p.catch(() => CT_IMG.delete(url)); return p;
+}
+/* a relief tile, or a quarter (sixteenth…) of a coarser one when the detailed elevation is not saved: { im, src: [sx, sy, size] } */
+async function ctReliefAny(z, x, y) {
+  for (let up = 0; up <= 3 && z - up >= 1; up++) {
+    try { const im = await ctReliefTile(z - up, x >> up, y >> up); if (!up) return { im, src: null }; const n = 2 ** up, size = 256 / n; return { im, src: [(x % n) * size, (y % n) * size, size] }; } catch (_) { /* try coarser */ }
+  }
+  throw new Error('no elevation');
 }
 async function ctReliefTile(z, x, y) {
   const k = `relief/${z}/${x}/${y}`; if (CT_IMG.has(k)) return CT_IMG.get(k);
@@ -9819,6 +9832,51 @@ async function ctReliefTile(z, x, y) {
   CT_IMG.set(k, p); p.catch(() => CT_IMG.delete(k)); return p;
 }
 
+document.addEventListener('toggle', (e) => { const k = e.target.dataset && e.target.dataset.ui; if (k) S.ui[k] = e.target.open; }, true); // panels that stay open across redraws
+/* ---------- saving an area for offline use (elevation only: it also gives the shaded relief maps) ---------- */
+const CT_OFFLINE_KEY = 'geolab-offline-areas';
+const ctAreas = () => { try { return JSON.parse(localStorage.getItem(CT_OFFLINE_KEY)) || []; } catch (_) { return []; } };
+/* tiles for tracing (zoom 11–13, with the 3-tile margin the tracing window can grow into) and, if asked, sharper relief (zoom 14) */
+function ctAreaTiles(bb, fine) {
+  const out = []; [[11, 3], [12, 3], [13, 3], ...(fine ? [[14, 0]] : [])].forEach(([z, m]) => {
+    const x0 = Math.floor(GCA.lon2px(bb[1], z) / 256) - m, x1 = Math.floor(GCA.lon2px(bb[3], z) / 256) + m, y0 = Math.floor(GCA.lat2px(bb[2], z) / 256) - m, y1 = Math.floor(GCA.lat2px(bb[0], z) / 256) + m;
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) out.push(CT_DEM(z, x, y)); });
+  return out;
+}
+/* box around points, widened by r km: [south, west, north, east] */
+function ctBox(pts, r) {
+  const la = pts.map((p) => p[0]), lo = pts.map((p) => p[1]), mid = (Math.min(...la) + Math.max(...la)) / 2, dl = r / 111.2, dn = r / (111.2 * Math.cos((mid * Math.PI) / 180));
+  return [Math.min(...la) - dl, Math.min(...lo) - dn, Math.max(...la) + dl, Math.max(...lo) + dn];
+}
+function ctSitePoints() { return S.drain.sites.flatMap((s) => (s.res && s.res.ok ? [s.res.outlet, ...s.res.boundary] : [[GCA.parseCoord(s.lat, true), GCA.parseCoord(s.lon, false)]])).filter((p) => p[0] !== null && p[1] !== null && Number.isFinite(p[0]) && Number.isFinite(p[1])); }
+async function ctSaveArea(pts, name) {
+  const o = S.drain.siteOpts, r = Math.max(1, Math.min(40, nn(o.offR) ?? 10)), bb = ctBox(pts, r), urls = ctAreaTiles(bb, !!o.offFine);
+  if (urls.length > 3000) { toast(`That is ${urls.length} tiles: choose a smaller distance.`); return; }
+  if (navigator.storage && navigator.storage.persist) { try { await navigator.storage.persist(); } catch (_) { /* not granted */ } }
+  let c; try { c = await caches.open(CT_CACHE); } catch (_) { toast('This browser cannot store data for offline use.'); return; }
+  let done = 0, got = 0, fail = 0, i = 0; const t0 = Date.now();
+  const worker = async () => { while (i < urls.length) { const u = urls[i++];
+    try { if (!(await c.match(u))) { const res = await fetch(u); if (!res.ok) throw new Error(res.status); await c.put(u, res); got++; } } catch (_) { fail++; }
+    done++; if (done % 10 === 0 || done === urls.length) ctStatus(`Saving elevation for offline use: ${done} of ${urls.length} tiles${fail ? ` (${fail} failed)` : ''}…`); } };
+  await Promise.all(Array.from({ length: 6 }, worker));
+  const list = ctAreas(); list.unshift({ name, bb: bb.map((v) => +v.toFixed(4)), r, fine: !!o.offFine, tiles: urls.length, when: new Date().toISOString().slice(0, 10) });
+  try { localStorage.setItem(CT_OFFLINE_KEY, JSON.stringify(list.slice(0, 20))); } catch (_) { /* full */ }
+  ctStatus(''); render(); toast(fail ? `${urls.length - fail} of ${urls.length} tiles saved; ${fail} failed (check the connection and save again).` : `Saved for offline use: ${urls.length} tiles (${got} downloaded) in ${Math.round((Date.now() - t0) / 1000)} s.`);
+}
+function ctOfflineHtml() {
+  const o = S.drain.siteOpts, list = ctAreas(), pts = ctSitePoints(), est = pts.length ? ctAreaTiles(ctBox(pts, Math.max(1, Math.min(40, nn(o.offR) ?? 10))), !!o.offFine).length : null;
+  return `<h3 class="lbl" style="margin:16px 0 6px">Save for offline use</h3>
+    <p class="sub">Download the elevation data for an area before going to site, so catchments can be traced and maps drawn (as shaded relief) without a connection. Satellite and street map backgrounds are not saved: offline, maps fall back to shaded relief.</p>
+    <div class="fields">${sel('drain.siteOpts.offR', { 5: '5 km around', 10: '10 km around', 20: '20 km around', 40: '40 km around' }, String(o.offR || '10'), 'Area')}${chk('drain.siteOpts.offFine', 'Sharper relief maps (more data)')}</div>
+    <div class="btns"><button class="btn" data-act="ctoffsites"${pts.length ? '' : ' disabled'}>Save the area around the sites${est ? ` (about ${est} tiles, ${Math.max(1, Math.round((est * 25) / 1024))} MB)` : ''}</button><button class="btn" data-act="ctoffme">Save the area around me</button></div>
+    ${list.length ? `<div class="tbl-wrap"><table>${thr(['<Saved area', 'Distance (km)', 'Tiles', '<Saved'])}<tbody>${list.map((a) => `<tr><td style="text-align:left">${esc(a.name)}</td><td class="num">${a.r}</td><td class="num">${a.tiles}</td><td style="text-align:left">${esc(a.when)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <p class="sub"><span id="ctStore"></span> ${list.length ? '<button class="btn" data-act="ctoffclear">Delete the saved elevation data</button>' : ''}</p>`;
+}
+async function ctStoreInfo() {
+  const el = document.getElementById('ctStore'); if (!el || !navigator.storage || !navigator.storage.estimate) return;
+  try { const e = await navigator.storage.estimate(), per = navigator.storage.persisted ? await navigator.storage.persisted() : false; el.textContent = `Storage used on this device: ${f((e.usage || 0) / 1048576, 0)} MB of about ${f((e.quota || 0) / 1048576 / 1024, 1)} GB${per ? ' (kept by the browser)' : ''}.`; } catch (_) { /* unavailable */ }
+}
+
 /* ---------- delineation ---------- */
 async function ctRun(list) {
   const D = S.drain, o = D.siteOpts; let done = 0, fail = 0;
@@ -9830,7 +9888,7 @@ async function ctRun(list) {
       const r = await GCA.delineate(lat, lon, { snap: nn(o.snap) ?? 60, zoom: Math.min(14, Math.max(11, nn(o.zoom) ?? 13)), onProgress: (m) => ctStatus(`${s.id}: ${m}…`) }, ctDemTile);
       if (r.ok && (lat < 4.4 || lat > 11.3 || lon < -3.4 || lon > 1.3)) r.warnings.push('The site is outside Ghana: check the coordinates (latitude north first, longitudes west are negative).');
       s.res = r; s.res.when = new Date().toISOString().slice(0, 10); done++;
-    } catch (err) { s.res = { ok: false, warnings: [`The elevation tiles could not be read (${err.message}). Tracing a catchment needs an internet connection.`] }; fail++; }
+    } catch (err) { s.res = { ok: false, warnings: [navigator.onLine === false || /fetch/i.test(err.message) ? 'There is no connection and this area has not been saved for offline use. Connect to the internet, or save the area (under "Paste a list of sites, options, and saving for offline use") before going to site.' : `The elevation tiles could not be read (${err.message}).`] }; fail++; }
   }
   ctStatus(''); save(); render(); toast(fail ? `${done} catchment${done === 1 ? '' : 's'} traced, ${fail} not.` : `${done} catchment${done === 1 ? '' : 's'} traced.`);
 }
@@ -9860,10 +9918,11 @@ async function ctDrawMap(items, opts) {
     const jobs = [];
     for (let ty = Math.floor(gy0); ty <= Math.floor(gy1); ty++) for (let tx = Math.floor(gx0); tx <= Math.floor(gx1); tx++) {
       const dx = (tx * 256 / 2 ** zt - cx) * s0 + cw / 2, dy = (ty * 256 / 2 ** zt - cy) * s0 + ch / 2;
-      jobs.push((opts.basemap === 'relief' ? ctReliefTile(zt, tx, ty) : ctImg(base.url(zt, tx, ty))).then((im) => ({ im, dx, dy })).catch(() => null));
+      jobs.push((opts.basemap === 'relief' ? ctReliefAny(zt, tx, ty) : ctImg(base.url(zt, tx, ty)).then((im) => ({ im, src: null }))).then((t) => ({ ...t, dx, dy })).catch(() => null));
     }
     const got = await Promise.all(jobs); g.imageSmoothingQuality = 'high';
-    got.forEach((t) => { if (t) { drawn = true; g.drawImage(t.im, Math.floor(t.dx), Math.floor(t.dy), Math.ceil(tpx) + 1, Math.ceil(tpx) + 1); } });
+    got.forEach((t) => { if (t) { drawn = true; if (t.src) g.drawImage(t.im, t.src[0], t.src[1], t.src[2], t.src[2], Math.floor(t.dx), Math.floor(t.dy), Math.ceil(tpx) + 1, Math.ceil(tpx) + 1); else g.drawImage(t.im, Math.floor(t.dx), Math.floor(t.dy), Math.ceil(tpx) + 1, Math.ceil(tpx) + 1); } });
+    if (!got.some(Boolean) && opts.basemap !== 'relief') { const m = await ctDrawMap(items, { ...opts, basemap: 'relief' }); if (m) m.note = `The ${base.label.toLowerCase()} background could not be loaded (no connection?), so shaded relief from the saved elevation data is shown.${m.note ? ` ${m.note}` : ''}`; return m; }
     if (!got.some(Boolean)) note = `The ${base.label.toLowerCase()} background could not be loaded (no connection, or the server refused); choose another background or shaded relief.`; else if (got.some((t) => !t)) note = 'Some background tiles could not be loaded.';
     try { g.getImageData(0, 0, 1, 1); } catch (_) { note = 'The background could not be used (the tile server refused); shown without it.'; drawn = false; g.clearRect(0, 0, cw, ch); g.fillStyle = '#eef0ea'; g.fillRect(0, 0, cw, ch); }
   }
@@ -9927,6 +9986,7 @@ function ctMapImg(items, o, alt) {
 const CT_PENDING = new Map();
 function ctItems(which) { return S.drain.sites.map((site, k) => ({ site, res: site.res, d: R.ct[k], k })).filter((x) => x.res && x.res.ok && (which === 'all' || x.k === which)); }
 async function ctFillMaps() {
+  ctStoreInfo();
   const figs = [...document.querySelectorAll('figure.ctmap[data-ctkey]')]; if (!figs.length) return;
   const o = S.drain.siteOpts;
   for (const fig of figs) {
@@ -9978,11 +10038,11 @@ function ctSheet() {
       <details class="share"><summary>Stream gauge record for this site</summary><div style="margin-top:8px"><div class="field wide"><label for="f-${P}.peaks">Annual peak flows (m³/s)</label><textarea id="f-${P}.peaks" data-bind="${P}.peaks" placeholder="one value per year">${esc(s.peaks)}</textarea></div><div class="fields">${field('Gauged catchment area', `${P}.gaugeA`, { num: 1, unit: 'km²', ph: 'blank if at the site' })}</div></div></details>
       <div class="btns"><button class="btn primary" data-act="ctrun">Trace catchment</button><button class="btn" data-act="ctall">Trace all sites</button><button class="btn" data-act="ctgps">Use my location</button></div>` : ''}
     <p class="note info" id="ctStatus" style="display:none"></p>
-    <details class="share"><summary>Paste a list of sites, and options</summary><div style="margin-top:8px">
+    <details class="share" data-ui="ctOpts"${S.ui.ctOpts ? ' open' : ''}><summary>Paste a list of sites, options, and saving for offline use</summary><div style="margin-top:8px">
       <div class="field wide"><label for="f-drain.siteOpts.paste">One site a line: number, latitude, longitude, name or chainage</label><textarea id="f-drain.siteOpts.paste" data-bind="drain.siteOpts.paste" placeholder="C-03, 6.7021, -1.5893, km 5+200&#10;C-04, 6°42'30&quot;N, 1°35'10&quot;W, km 6+050">${esc(o.paste)}</textarea></div>
       <div class="btns"><button class="btn" data-act="ctpaste">Add these sites</button></div>
       <div class="fields">${sel('drain.siteOpts.basemap', Object.fromEntries(Object.entries(CT_BASE).map(([k, v]) => [k, v.label])), o.basemap, 'Map background', true)}${field('Snap the outlet to a stream within', 'drain.siteOpts.snap', { num: 1, unit: 'm' })}${sel('drain.siteOpts.zoom', { 14: 'Fine (10 m cells, small catchments)', 13: 'Normal (19 m cells)', 12: 'Coarse (38 m cells, large catchments)' }, o.zoom, 'Elevation detail')}</div>
-      <p class="sub">The satellite background is Esri World Imagery, used under Esri's terms with the credit shown on the map; the street map is OpenStreetMap. If a background will not load, choose shaded relief, which is made from the same elevation data.</p></div></details>
+      <p class="sub">The satellite background is Esri World Imagery, used under Esri's terms with the credit shown on the map; the street map is OpenStreetMap. If a background will not load, choose shaded relief, which is made from the same elevation data.</p>${ctOfflineHtml()}</div></details>
     <div id="ctOut">${ctOut()}</div>
     ${R.ctHas ? `<h3 class="lbl" style="margin:18px 0 6px">All sites</h3>${ctItems('all').length > 1 ? (() => { const w = ctW(); return ctMapImg(ctItems('all'), { basemap: o.basemap, view: '1', w, h: w < 600 ? Math.round(w * 1.2) : Math.round((w * 2) / 3) }, 'All catchments'); })() : ''}${ctSchedule()}` : ''}</div>`;
 }
@@ -9990,6 +10050,10 @@ function catchClick(a, btn, i) {
   const D = S.drain, L = D.sites, cur = () => curOf(L, 'cts');
   switch (a) {
     case 'ctsel': S.ui.cts = i; return true;
+    case 'ctoffsites': { const pts = ctSitePoints(); if (!pts.length) { toast('Enter the coordinates of at least one site first.'); return false; } ctSaveArea(pts, `Around ${L.map((q) => q.id).join(', ')}`); return false; }
+    case 'ctoffme': if (!navigator.geolocation) { toast('Location is not available on this device.'); return false; }
+      ctStatus('Finding your location…'); navigator.geolocation.getCurrentPosition((p) => ctSaveArea([[p.coords.latitude, p.coords.longitude]], `Around ${p.coords.latitude.toFixed(4)}, ${p.coords.longitude.toFixed(4)}`), () => { ctStatus(''); toast('Could not get the location.'); }, { enableHighAccuracy: true, timeout: 20000 }); return false;
+    case 'ctoffclear': caches.delete(CT_CACHE).then(() => { localStorage.removeItem(CT_OFFLINE_KEY); CT_TILES.clear(); toast('Saved elevation data deleted.'); render(); }); return false;
     case 'ctadd': L.push(ctSite(L.length + 1)); S.ui.cts = L.length - 1; return true;
     case 'ctdel': L.splice(cur(), 1); S.ui.cts = Math.max(0, (S.ui.cts || 0) - 1); return true;
     case 'ctrun': ctRun([cur()]); return false;
@@ -10291,7 +10355,7 @@ const GUIDE = {
     'Read the annual gravel loss, the thickness for the re-gravelling interval and the quantities.'],
     ''],
   drain: ['Floods, culverts, bridges and side drains (Ghana Road Design Guide 2023, Chapter 13).', [
-    '<b>Culvert sites:</b> enter each crossing\'s latitude and longitude and press <b>Trace all sites</b>; each gets its catchment, the nearest rainfall station, the flood and a proposed culvert, with a map.',
+    '<b>Culvert sites:</b> enter each crossing\'s latitude and longitude and press <b>Trace all sites</b>; each gets its catchment, the nearest rainfall station, the flood and a proposed culvert, with a map. Before going to a site with no signal, open the options and press <b>Save the area around the sites</b>.',
     '<b>Design flood:</b> choose the rainfall station nearest the site, the road class and the structure, then enter the catchment areas, flow path and slope (or use a traced catchment). The flood is worked out by every method that applies (Rational, NRCS curve number, a gauge record if you have one) and the one Table 13.3 recommends for the catchment size is used.',
     '<b>Culvert:</b> check a size, or press <b>Find the smallest adequate size</b>.',
     '<b>Bridge waterway:</b> enter the river cross-section and the bridge, and read the backwater, freeboard and scour; <b>Find the shortest opening</b> proposes a length and soffit level.',
