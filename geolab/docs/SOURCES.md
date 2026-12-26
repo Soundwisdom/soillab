@@ -170,6 +170,17 @@ The borrow pit report groups the saved samples by pit and applies the specificat
 | Consolidation | One-dimensional settlement from Cc, Cr, e0 and σ′p (or mv) of the oedometer test (Lab strength tab); Terzaghi time factor Tv = (π/4) U² (U < 60%), Tv = 1.781 − 0.933 log(100 − U%) |
 | Fill height and staging | Undrained bearing of a strip on clay, H = Nc cu / (γ F) with Nc = 5.14; strength gain with consolidation Δcu = 0.22 U Δσ′ (cu/σ′v ≈ 0.22 for normally consolidated clay, Mesri 1975); each stage to be confirmed by the slope analysis and monitoring |
 
+## Engineering defaults confirmed by the owner
+Reviewed with the owner on 25 December 2026. All five defaults were kept as they are.
+
+| Default | Value kept | Where it is used |
+|---|---|---|
+| Turnout (mitre drain) spacing, Road Design Guide (2023) Table 13.34 | 2% 200 m, 4% 100 m, 6% 50 m, 8% 40 m, 10% 25 m, 12% 20 m, interpolated between. The printed 500 m (6%) and 400 m (8%) are confirmed as misprints for 50 m and 40 m | Gravel roads report, Drainage tab turn-out tile (`src/gravel.js` `turnoutSpacing`) |
+| Gravel wearing course thickness | Minimum to remain 100 mm (cl. 10.7) + TRRL LR 1111 gravel loss over the re-gravelling interval (default 5 years), rounded up to 25 mm, layers of 200 mm or less | Gravel roads tab (`src/gravel.js` `design`) |
+| Slope factors of safety | 1.3 end of construction, 1.5 long term (editable per job) | Slopes tab and staged fill height (`src/slope.js`, `src/slope-ui.js`) |
+| Asphalt retained stability after soaking | 75% for asphalt concrete, advisory warning only (no limit in GHA Table 17.5); DBM stays at the 65% of Table 17.9 | Asphalt mix design (`src/asphalt.js`) |
+| Retaining wall base friction | δb = 2/3 φ′ (editable ratio, 1.0 for a base cast on the soil) | Retaining walls sliding check (`src/wall.js`) |
+
 ## Example output
 `example-report.pdf` is the full project report GeoLab produces for its built-in example job
 (made-up data). It shows the report layout: sample register, results per sample, charts,
