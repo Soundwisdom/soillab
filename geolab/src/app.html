@@ -209,6 +209,19 @@ td select { padding: 5px 7px; min-width: 150px; }
   body.print-sheet { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 @page { size: A4; margin: 12mm; }
+/* report cover and contents */
+.rcover { border: 1px solid var(--line); border-radius: 8px; padding: 22px 24px; display: flex; flex-direction: column; gap: 18px; margin-bottom: 18px; }
+.rc-org { font: 600 14px var(--f-body); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); min-height: 1em; }
+.rc-kind { display: inline-block; font: 600 11px var(--f-body); letter-spacing: .08em; text-transform: uppercase; border: 1px solid var(--accent); color: var(--accent); padding: 2px 8px; border-radius: 3px; margin-bottom: 10px; }
+.rc-title { font-size: 26px; line-height: 1.2; margin: 0 0 8px; } .rc-proj { font-size: 17px; } .rc-site { font-size: 14px; color: var(--muted); margin-top: 4px; }
+.rc-meta, .rc-sign { width: calc(100% - 2px); border-collapse: collapse; font-size: 13px; }
+.rc-meta th, .rc-meta td, .rc-sign th, .rc-sign td { border: 1px solid var(--line-strong); padding: 6px 8px; text-align: left; vertical-align: top; }
+.rc-meta th, .rc-sign th { background: var(--sunk); font-weight: 600; width: 16%; } .rc-sign td { height: 26px; } .rc-sign thead th { width: auto; }
+.rc-note { font-size: 11.5px; color: var(--muted); margin: 0; }
+.rc-meta td, .rc-meta th, .rc-sign td, .rc-sign th { white-space: normal; overflow-wrap: anywhere; }
+@media print { #reportDoc table { width: 100%; } #reportDoc th, #reportDoc td { white-space: normal !important; overflow-wrap: anywhere; } #reportDoc img, #reportDoc svg { max-width: 100%; } #reportDoc .tbl-wrap { overflow: visible; } }
+.rtoc ol { margin: 6px 0 10px; padding-left: 34px; font-size: 14px; line-height: 1.7; } .rtoc-a { margin: 4px 0 0; padding-left: 22px; font-size: 13px; line-height: 1.6; columns: 2 220px; } .rtoc-app { margin: 10px 0 0; }
+@media print { .rcover { border: 0; padding: 0; min-height: 245mm; justify-content: space-between; break-after: page; } .rc-title { font-size: 28pt; } .rc-proj { font-size: 15pt; } .rc-main { margin-top: 40mm; } .rtoc { break-after: page; } }
 #certDoc table { font-size: 12px; } #certDoc svg.chart { max-height: 240px; } @media print { #certDoc svg.chart { max-height: 190px; } } #certDoc { gap: 16px; }
 .signoff { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 18px; padding-top: 10px; }
 .signoff div { border-top: 1px solid var(--ink); padding-top: 6px; font-size: 12px; color: var(--muted); }
@@ -349,7 +362,7 @@ const EXAMPLE_SD = (() => { const d = blankSd(); Object.assign(d, { include: tru
 const SAMPLE_KEYS = ['project', 'grading', 'limits', 'compaction', 'cbr', 'hyd'];
 const pickSample = (o) => clone(Object.fromEntries(SAMPLE_KEYS.map((k) => [k, o[k]])));
 const sampleIdOf = (d) => ((d && d.project && d.project.sampleId) || '').trim();
-const blankReport = () => ({ title: '', ref: '', consultant: '', date: '', preparedBy: '', checkedBy: '', approvedBy: '', intro: '', notes: '' });
+const blankReport = () => ({ title: '', ref: '', consultant: '', date: '', preparedBy: '', checkedBy: '', approvedBy: '', intro: '', notes: '', rev: '0', status: 'Draft for review', site: '', confidential: true });
 const HYD_TIMES = [0.5, 1, 2, 4, 8, 15, 30, 60, 120, 240, 480, 1440];
 const blankHyd = () => ({ on: false, type: 'BS', mass: '50', Gs: '', sievePassing: '', cm: '0.5', zero: '', cal: { r1: '', h1: '', r2: '', h2: '' }, readings: HYD_TIMES.map((t) => ({ t: String(t), R: '', T: '', zero: '' })) });
 const EXAMPLE_HYD = {"type":"BS","mass":"50","Gs":"2.72","sievePassing":"","cm":"0.5","zero":"2.5","cal":{"r1":"0","h1":"175","r2":"30","h2":"70"},"readings":[{"t":"0.5","R":"14.5","T":"26"},{"t":"1","R":"13.5","T":"26"},{"t":"2","R":"12.5","T":"26"},{"t":"4","R":"11.5","T":"26"},{"t":"8","R":"11.0","T":"26.5"},{"t":"15","R":"10.5","T":"26.5"},{"t":"30","R":"9.5","T":"27"},{"t":"60","R":"9.0","T":"27"},{"t":"120","R":"8.5","T":"27.5"},{"t":"240","R":"8.0","T":"27.5"},{"t":"480","R":"7.5","T":"27"},{"t":"1440","R":"6.5","T":"25.5"}],"on":true};
@@ -1306,11 +1319,19 @@ function reportHtml(M) {
   add('Conclusions', `<ol>${M.con.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>`);
   add('Recommendations', `<ol>${M.recs.map((t) => `<li>${esc(t)}</li>`).join('')}</ol><p class="sub">Conclusions and recommendations are drafted from the test data. The responsible engineer must review and edit them before the report is issued.</p>`);
   const Rp = M.Rp;
-  const cover = `<div class="report-head"><div><h2>${esc(M.title)}</h2><div style="color:var(--muted)">${esc(M.proj.name)}</div></div><div class="doc">${esc(Rp.ref || 'Ref. not entered')}<br>${esc(Rp.date || 'Date not entered')}</div></div>
-    <dl class="kv"><div><dt>Client</dt><dd>${esc(M.proj.client)}</dd></div><div><dt>Prepared by</dt><dd>${esc(Rp.consultant)}</dd></div><div><dt>Samples</dt><dd>${M.samples.map((x) => esc(x.id)).join(', ')}</dd></div><div><dt>Specification</dt><dd>${esc(M.specName)}</dd></div></dl>
-    <div class="toc"><h3>Contents</h3><ol>${secs.map((x) => `<li>${x.title}</li>`).join('')}<li class="app">Appendix A: Test results for each sample</li></ol></div>`;
-  const sign = `<div class="signoff"><div><b>${esc(Rp.preparedBy)}</b>Prepared by</div><div><b>${esc(Rp.checkedBy)}</b>Checked by</div><div><b>${esc(Rp.approvedBy)}</b>Approved by (engineer)</div></div>`;
-  secs[secs.length - 1].body += sign;
+  const v = (x, dash = '—') => esc(x || dash), apx = M.samples.map((x, i) => `A${i + 1}. Sample ${esc(x.id)}`);
+  const cover = `<section class="rcover">
+    <div class="rc-org">${v(Rp.consultant, '')}</div>
+    <div class="rc-main"><div class="rc-kind">${esc(M.Rp.status || 'Draft for review')}</div><h2 class="rc-title">${esc(M.title)}</h2><div class="rc-proj">${esc(M.proj.name)}</div>${Rp.site || M.proj.location ? `<div class="rc-site">${esc(Rp.site || M.proj.location)}</div>` : ''}</div>
+    <table class="rc-meta"><tbody>
+      <tr><th>Client</th><td>${v(M.proj.client)}</td><th>Report no.</th><td>${v(Rp.ref)}</td></tr>
+      <tr><th>Specification</th><td>${esc(M.specName)}</td><th>Revision</th><td>${v(Rp.rev, '0')}</td></tr>
+      <tr><th>Samples</th><td>${M.samples.length ? M.samples.map((x) => esc(x.id)).join(', ') : '—'}</td><th>Date of issue</th><td>${v(Rp.date)}</td></tr></tbody></table>
+    <table class="rc-sign"><thead><tr><th></th><th>Name</th><th>Signature</th><th>Date</th></tr></thead><tbody>
+      ${[['Prepared by', Rp.preparedBy], ['Checked by', Rp.checkedBy], ['Approved by (engineer)', Rp.approvedBy]].map(([k, n]) => `<tr><th>${k}</th><td>${v(n, '')}</td><td></td><td></td></tr>`).join('')}</tbody></table>
+    <p class="rc-note">${Rp.confidential !== false ? `This report is confidential to ${esc(M.proj.client || 'the client')} and may not be copied or passed on without their agreement. ` : ''}Results are computed from the readings entered in GeoLab; the engineer who approves the report is responsible for its content.</p>
+  </section>
+  <section class="rtoc"><h3>Contents</h3><ol>${secs.map((x) => `<li>${x.title}</li>`).join('')}</ol>${apx.length ? `<p class="rtoc-app"><b>Appendix A: Test results for each sample</b></p><ul class="rtoc-a">${apx.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}</section>`;
   const body = secs.map((x, i) => `<section class="rsec"><h3>${i + 1}. ${x.title}</h3>${x.body}</section>`).join('');
   const app = M.samples.map((x, i) => `<section class="rsec pb"><h3>${i ? '' : 'Appendix A: Test results for each sample<br>'}A${i + 1}. Sample ${esc(x.id)}</h3>
     <dl class="kv"><div><dt>Location</dt><dd>${esc(x.p.location || '')}</dd></div><div><dt>Depth (m)</dt><dd>${esc(x.p.depth || '')}</dd></div><div><dt>Description</dt><dd>${esc(x.p.description || '')}</dd></div><div><dt>Tested</dt><dd>${esc([x.p.testedBy, x.p.date].filter(Boolean).join(', ') || '—')}</dd></div></dl>
@@ -1322,7 +1343,7 @@ function reportHtml(M) {
   return `${cover}${body}${app}<p class="foot">Results are computed from the entered readings. The responsible engineer must check all results, conclusions and recommendations before the report is issued.</p>`;
 }
 function reportText(M) {
-  const L = [M.title.toUpperCase(), M.proj.name, `Client: ${M.proj.client}`, `Prepared by: ${M.Rp.consultant}`, `Reference: ${M.Rp.ref}   Date: ${M.Rp.date}`, ''];
+  const L = [M.title.toUpperCase(), M.proj.name, ...(M.Rp.site ? [M.Rp.site] : []), `Client: ${M.proj.client}`, `Prepared by: ${M.Rp.consultant}`, `Reference: ${M.Rp.ref}   Revision: ${M.Rp.rev || '0'} (${M.Rp.status || 'Draft for review'})   Date: ${M.Rp.date}`, `Prepared by ${M.Rp.preparedBy || '-'}; checked by ${M.Rp.checkedBy || '-'}; approved by ${M.Rp.approvedBy || '-'}`, ''];
   let n = 0; const H = (t) => L.push('', `${++n}. ${t.toUpperCase()}`);
   H('Introduction'); M.intro.forEach((t) => L.push(t));
   H('Scope of testing'); M.samples.forEach((x) => L.push(`${x.id}, ${x.p.location || ''}, depth ${x.p.depth || '-'} m: ${['grading', 'hyd', 'limits', 'comp', 'cbr'].filter((k) => x.has[k]).map((k) => ({ grading: 'grading', hyd: 'hydrometer', limits: 'Atterberg limits', comp: 'compaction', cbr: 'CBR' })[k]).join(', ')}`));
@@ -1350,8 +1371,8 @@ function renderReport() {
   const M = buildReport();
   return `<section class="panel">
     <div class="sheet noprint"><h2>Report details</h2><p class="sub">The report draws on every sample saved to the project (Sample tab), the field compaction tests, the DCP survey and the surface dressing design. ${M.samples.length} sample${M.samples.length === 1 ? '' : 's'} included: ${M.samples.map((x) => esc(x.id) + (x.saved ? '' : ' (not saved)')).join(', ')}.</p>
-      <div class="fields">${field('Report title', 'report.title', { wide: true, ph: M.title })}${field('Reference no.', 'report.ref')}${field('Date of issue', 'report.date', { ph: 'dd/mm/yyyy' })}
-        ${field('Consultant / laboratory', 'report.consultant', { wide: true })}${field('Prepared by', 'report.preparedBy')}${field('Checked by', 'report.checkedBy')}${field('Approved by', 'report.approvedBy')}</div>
+      <div class="fields">${field('Report title', 'report.title', { wide: true, ph: M.title })}${field('Reference no.', 'report.ref')}${field('Revision', 'report.rev', { ph: '0' })}${sel('report.status', { 'Draft for review': 'Draft for review', 'For comment': 'For comment', Final: 'Final', 'Final (revised)': 'Final (revised)' }, S.report.status, 'Status')}${field('Date of issue', 'report.date', { ph: 'dd/mm/yyyy' })}${field('Road or site', 'report.site', { wide: true, ph: S.project.location || 'for example: Feeder road km 4+200 to 9+800' })}
+        ${field('Consultant / laboratory', 'report.consultant', { wide: true })}${field('Prepared by', 'report.preparedBy')}${field('Checked by', 'report.checkedBy')}${field('Approved by', 'report.approvedBy')}</div><div class="fields">${chk('report.confidential', 'Mark the report as confidential to the client')}</div>
       <div class="fields" style="margin-top:12px"><div class="field wide"><label for="f-report.intro">Introduction <span class="unit">(leave blank for the standard text; blank line between paragraphs)</span></label><textarea id="f-report.intro" data-bind="report.intro" placeholder="${esc(M.intro.join('\n\n'))}">${esc(S.report.intro)}</textarea></div>
         <div class="field wide"><label for="f-report.notes">Further recommendations <span class="unit">(added to the list)</span></label><textarea id="f-report.notes" data-bind="report.notes" placeholder="For example: Material from BP-3 may be used for subgrade between ch. 6+000 and 7+500.">${esc(S.report.notes)}</textarea></div></div>
       <div class="btns"><button class="btn primary" data-act="copyreport">Copy report for Word</button><button class="btn" data-act="copyreporttext">Copy as plain text</button><button class="btn" data-act="printreport">Print or save as PDF</button></div>
@@ -1391,9 +1412,23 @@ async function reportForWord() {
     cl.querySelectorAll('h3').forEach((h) => h.setAttribute('style', 'font-family:Arial,sans-serif;font-size:13pt;color:#9c3d1b;margin-top:14pt'));
     cl.querySelectorAll('.result').forEach((r) => { r.outerHTML = `<p style="margin:2px 0">${[...r.children].map((c) => c.textContent.trim()).join(' ')}</p>`; });
     cl.querySelectorAll('.rsec.pb').forEach((s) => s.setAttribute('style', 'page-break-before:always'));
+    cl.querySelectorAll('.rcover, .rtoc').forEach((s) => { s.removeAttribute('class'); s.insertAdjacentHTML('afterend', '<br clear=all style="page-break-before:always">'); });
+    cl.querySelectorAll('h2').forEach((h) => h.setAttribute('style', 'font-family:Arial,sans-serif;font-size:22pt;margin:30pt 0 8pt'));
+    cl.querySelectorAll('table.rc-meta, table.rc-sign').forEach((t) => { t.setAttribute('width', '100%'); t.style.width = '100%'; t.style.fontSize = '10pt'; });
+    cl.querySelectorAll('table.rc-sign tbody td').forEach((td) => { td.setAttribute('height', '36'); td.style.height = '26pt'; td.style.width = '28%'; });
+    cl.querySelectorAll('.rc-org, .rc-kind').forEach((d) => d.setAttribute('style', 'font-family:Arial,sans-serif;font-size:11pt;font-weight:bold;letter-spacing:1pt;text-transform:uppercase;color:#555'));
     const html = `<html><head><meta charset="utf-8"></head><body style="font-family:Arial,sans-serif;font-size:10.5pt">${cl.innerHTML}</body></html>`;
     return html;
   } finally { if (prev === null) root.removeAttribute('data-theme'); else root.setAttribute('data-theme', prev); }
+}
+/* print the report with a running header (project, report no. and revision) and page numbers; none on the cover */
+function printReport() {
+  const q = (t) => `"${String(t || '').replace(/["\\]/g, ' ').replace(/[\r\n]+/g, ' ').slice(0, 90)}"`, Rp = S.report;
+  const head = [S.project.name, S.report.site].filter(Boolean).join(' · '), ref = [Rp.ref, `Rev. ${Rp.rev || '0'}`, Rp.status].filter(Boolean).join(' · ');
+  const st = document.createElement('style'); st.id = 'rpPage';
+  st.textContent = `@page { margin: 17mm 15mm 16mm; @top-left { content: ${q(head)}; font: 8.5pt Arial, sans-serif; color: #555; } @top-right { content: ${q(ref)}; font: 8.5pt Arial, sans-serif; color: #555; } @bottom-left { content: ${q(Rp.consultant)}; font: 8.5pt Arial, sans-serif; color: #555; } @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8.5pt Arial, sans-serif; color: #555; } } @page :first { @top-left { content: none; } @top-right { content: none; } @bottom-left { content: none; } @bottom-right { content: none; } }`;
+  document.head.appendChild(st); const done = () => { st.remove(); window.removeEventListener('afterprint', done); }; window.addEventListener('afterprint', done);
+  try { window.print(); } catch (_) { done(); toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); }
 }
 async function copyReport() {
   const text = reportText(buildReport());
@@ -2257,7 +2292,7 @@ document.addEventListener('click', (e) => {
     case 'addicl': { const P = S.stab.list[S.ui.stabi].iclPts; P.push({ pct: String((nn(P.length ? P[P.length - 1].pct : 1) ?? 1) + 1), pH: '' }); break; }
     case 'delicl': S.stab.list[S.ui.stabi].iclPts.splice(i, 1); break;
     case 'printcert': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
-    case 'printreport': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
+    case 'printreport': printReport(); return;
     default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i) && !mixClick(a, btn, i) && !rehabClick(a, btn, i) && !gravelClick(a, btn, i) && !slopeClick(a, btn, i) && !concClick(a, btn, i) && !feedbackClick(a, btn, i) && !drainClick(a, btn, i) && !wallClick(a, btn, i)) return;
   }
   render();
