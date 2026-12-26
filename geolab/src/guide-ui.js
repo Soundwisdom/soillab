@@ -125,5 +125,5 @@ document.addEventListener('toggle', (e) => { if (e.target.classList && e.target.
 function guideHtml(tab) {
   const g = GUIDE[tab]; if (!g) return '';
   const [what, steps, tip] = g;
-  return `<details class="share guide" style="margin:0 0 12px"${S.ui.guideOpen ? ' open' : ''}><summary>How to use this tab</summary><div style="margin-top:8px"><p>${what}</p><ol style="margin:6px 0 6px 20px;padding:0">${steps.map((s) => `<li style="margin:3px 0">${s}</li>`).join('')}</ol>${tip ? `<p class="sub">${tip}</p>` : ''}</div></details>`;
+  return `<details class="share guide" style="margin:0 0 12px"${S.ui.guideOpen ? ' open' : ''}><summary>How to use this tab</summary><div style="margin-top:8px"><p>${what}</p><ol style="margin:6px 0 6px 20px;padding:0">${steps.map((s) => `<li style="margin:3px 0">${s}</li>`).join('')}</ol>${tip ? `<p class="sub">${tip}</p>` : ''}<p class="sub"><b>From Excel:</b> copy a block of cells, click the first box to fill in a table here, and paste. The values fill down and across in the order of the boxes, and rows are added where the table has an Add button.</p></div></details>`;
 }
