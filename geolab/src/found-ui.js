@@ -380,61 +380,63 @@ function groundSummary(k) {
 }
 function foundMethods(meth) {
   paveMethods(meth);
-  rehabMethods(meth);
-  gravelMethods(meth);
-  drainMethods(meth);
-  labMethods(meth);
+  if (rp('rehab')) rehabMethods(meth);
+  if (rp('gravel')) gravelMethods(meth);
+  if (rp('drain')) drainMethods(meth);
+  if (rp('lab')) labMethods(meth);
   if (!R.bhHas) return;
-  meth.add('Boreholes: BS 5930:2015; SPT BS EN ISO 22476-3, N60 with energy, rod length and borehole diameter corrections');
-  meth.add(`Parameters: characteristic values as cautious estimates of the mean; sands ${GF.PHI_METHODS[S.fdn.phiMethod].label}; clays Stroud (1974) and Stroud & Butler (1975)`);
-  if (R.shalHas) meth.add(`Shallow foundations: BS EN 1997-1 Annex D, ${GF.METHODS[S.fdn.shallow.method]}; settlement ${R.settle && R.settle.ok ? R.settle.method : 'not calculated'}`);
-  if (R.pileHas) meth.add(`Piles: ${GF.PILE_TYPES[R.pile.type]}`);
+  if (rp('bh')) meth.add('Boreholes: BS 5930:2015; SPT BS EN ISO 22476-3, N60 with energy, rod length and borehole diameter corrections');
+  if (rp('bh') || rp('fdn')) meth.add(`Parameters: characteristic values as cautious estimates of the mean; sands ${GF.PHI_METHODS[S.fdn.phiMethod].label}; clays Stroud (1974) and Stroud & Butler (1975)`);
+  if (R.shalHas && rp('fdn')) meth.add(`Shallow foundations: BS EN 1997-1 Annex D, ${GF.METHODS[S.fdn.shallow.method]}; settlement ${R.settle && R.settle.ok ? R.settle.method : 'not calculated'}`);
+  if (R.pileHas && rp('fdn')) meth.add(`Piles: ${GF.PILE_TYPES[R.pile.type]}`);
 }
 function foundReport(add) {
   paveReport(add);
-  rehabReport(add);
-  gravelReport(add);
-  drainReport(add);
-  if (!R.bhHas) { labReport(add); return; }
+  if (rp('rehab')) rehabReport(add);
+  if (rp('gravel')) gravelReport(add);
+  if (rp('drain')) drainReport(add);
+  const lab = () => { if (rp('lab')) labReport(add); };
+  if (!R.bhHas) { lab(); return; }
   const bhs = S.bh.list.map((b, k) => ({ b, A: R.bhA[k], k })).filter((x) => x.A.strata.length);
-  add('Ground investigation', `<div class="tbl-wrap"><table>${thr(['<Borehole', '<Location', 'Ground level (m)', 'Depth (m)', '<Method', 'Water struck / standing (m)', 'SPT'])}<tbody>
+  if (rp('bh')) add('Ground investigation', `<div class="tbl-wrap"><table>${thr(['<Borehole', '<Location', 'Ground level (m)', 'Depth (m)', '<Method', 'Water struck / standing (m)', 'SPT'])}<tbody>
     ${bhs.map(({ b, A }) => `<tr><td style="text-align:left">${esc(b.id)}</td><td style="text-align:left">${esc(b.location)}</td><td class="num">${esc(b.gl || '—')}</td><td class="num">${f(A.depth, 2)}</td><td style="text-align:left">${esc(BH_METHODS[b.method] || '')}</td><td class="num">${esc(b.waterStruck || '—')} / ${esc(b.waterStanding || '—')}</td><td class="num">${A.tests.filter((t) => t.N !== null).length}</td></tr>`).join('')}</tbody></table></div>
     ${bhs.map(({ k }) => `<p>${esc(groundSummary(k))}</p>`).join('')}
     ${bhs.map(({ b, A }) => `<h4>Borehole log ${esc(b.id)}</h4>${bhLog(b, A, true)}${b.remarks ? `<p class="sub">${esc(b.remarks)}</p>` : ''}`).join('')}
     <h4>SPT N60 against depth</h4>${nDepthChart(true)}`);
-  labReport(add);
-  add('Geotechnical parameters', bhs.map(({ b, A }) => `<p><b>${esc(b.id)}</b></p><div class="tbl-wrap"><table>${thr(['Depth (m)', '<Stratum', 'N60 (char.)', `${gk('γ')} / ${gk('γ')}sat (kN/m³)`, 'cu (kPa)', `${gk("φ'")} (°)`, "c' (kPa)", 'mv (m²/MN)'])}<tbody>
+  lab();
+  if (rp('bh') || rp('fdn')) add('Geotechnical parameters', bhs.map(({ b, A }) => `<p><b>${esc(b.id)}</b></p><div class="tbl-wrap"><table>${thr(['Depth (m)', '<Stratum', 'N60 (char.)', `${gk('γ')} / ${gk('γ')}sat (kN/m³)`, 'cu (kPa)', `${gk("φ'")} (°)`, "c' (kPa)", 'mv (m²/MN)'])}<tbody>
     ${A.strata.map((L) => { const d = L.design, src = (key) => (L.from[key] === 'lab' ? '†' : L.from[key] === 'derived' ? '*' : '');
       return `<tr><td>${f(L.top, 1)}–${f(L.bottom, 1)}</td><td style="text-align:left;white-space:normal">${esc(L.desc || GF.SOILS[L.soil].label)}</td><td class="num">${f(L.nStats.k, 0)}</td><td class="num">${f(d.gamma, 1)} / ${f(d.gsat, 1)}</td>
         <td class="num">${d.cu !== null ? f(d.cu, 0) + src('cu') : '—'}</td><td class="num">${d.phi !== null ? f(d.phi, 1) + src('phi') : '—'}</td><td class="num">${d.c !== null ? f(d.c, 0) + src('c') : '—'}</td><td class="num">${d.mv !== null ? f(d.mv, 3) + src('mv') : '—'}</td></tr>`; }).join('')}</tbody></table></div>`).join('') + '<p class="sub">† from the laboratory tests in the stratum (Laboratory strength and consolidation tests); * derived from SPT correlations; other values entered by the engineer.</p>');
   const parts = [];
   if (R.shalHas) parts.push(`<h4>Shallow foundation (${esc(S.bh.list[bhIdx()].id)})</h4>${shallowOut()}${bearingChart(true)}`);
   if (R.pileHas) parts.push(`<h4>Piles (${esc(S.bh.list[bhIdx()].id)})</h4>${pileOut()}${pileChart(true)}`);
-  if (parts.length) add('Foundation design', parts.join(''));
+  if (parts.length && rp('fdn')) add('Foundation design', parts.join(''));
 }
 function foundConclusions(con, recs) {
   paveConclusions(con, recs);
-  rehabConclusions(con, recs);
-  gravelConclusions(con, recs);
-  drainConclusions(con, recs);
+  if (rp('rehab')) rehabConclusions(con, recs);
+  if (rp('gravel')) gravelConclusions(con, recs);
+  if (rp('drain')) drainConclusions(con, recs);
   if (!R.bhHas) return;
-  S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) con.push(`Ground conditions, ${t}`); });
-  if (R.shalHas) {
+  if (rp('bh')) S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) con.push(`Ground conditions, ${t}`); });
+  if (R.shalHas && rp('fdn')) {
     con.push(shallowVerdict());
     const lim = R.shalLim, g = R.shal.geom;
     if (lim && lim.value !== null) recs.push(`Pad and strip foundations ${g.Df ? `at ${f(g.Df, 2)} m depth ` : ''}on ${(R.shal.base.desc || GF.SOILS[R.shal.base.soil].label).replace(/\.$/, '')} may be designed for an allowable bearing pressure of ${Math.floor(lim.value / 5) * 5} kPa for a ${f(g.B, 2)} m base (governed by ${lim.governs}). Inspect each formation before concrete is placed; soft spots are to be removed and replaced with lean concrete.`);
     if (R.shal.zw !== null && R.shal.zw < g.Df + g.B) recs.push('Groundwater is close to the founding level: allow for dewatering of excavations.');
   }
-  if (R.pileHas) { con.push(pileVerdict()); recs.push('Confirm the pile design by a preliminary static load test (or working pile tests) before production piling, and record each pile against the borehole strata.'); }
+  if (R.pileHas && rp('fdn')) { con.push(pileVerdict()); recs.push('Confirm the pile design by a preliminary static load test (or working pile tests) before production piling, and record each pile against the borehole strata.'); }
 }
 function foundText(H, L) {
   paveText(H, L);
-  rehabText(H, L);
-  gravelText(H, L);
-  drainText(H, L);
-  if (!R.bhHas) { labText(H, L); return; }
-  H('Ground investigation'); S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) L.push(t); });
-  labText(H, L);
-  R.bhA.forEach((A, k) => { if (!A.strata.length) return; L.push('', `${S.bh.list[k].id} parameters:`); A.strata.forEach((x) => { const d = x.design; L.push(`  ${f(x.top, 1)}-${f(x.bottom, 1)} m ${GF.SOILS[x.soil].label}: N60 ${f(x.nStats.k, 0)}, cu ${d.cu !== null ? f(d.cu, 0) : '-'} kPa, phi' ${d.phi !== null ? f(d.phi, 1) : '-'}, mv ${d.mv !== null ? f(d.mv, 3) : '-'} m2/MN`); }); });
-  if (R.shalHas || R.pileHas) { H('Foundation design'); if (R.shalHas) L.push(shallowVerdict()); if (R.pileHas) L.push(pileVerdict()); }
+  if (rp('rehab')) rehabText(H, L);
+  if (rp('gravel')) gravelText(H, L);
+  if (rp('drain')) drainText(H, L);
+  const lab = () => { if (rp('lab')) labText(H, L); };
+  if (!R.bhHas) { lab(); return; }
+  if (rp('bh')) { H('Ground investigation'); S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) L.push(t); }); }
+  lab();
+  if (rp('bh') || rp('fdn')) R.bhA.forEach((A, k) => { if (!A.strata.length) return; L.push('', `${S.bh.list[k].id} parameters:`); A.strata.forEach((x) => { const d = x.design; L.push(`  ${f(x.top, 1)}-${f(x.bottom, 1)} m ${GF.SOILS[x.soil].label}: N60 ${f(x.nStats.k, 0)}, cu ${d.cu !== null ? f(d.cu, 0) : '-'} kPa, phi' ${d.phi !== null ? f(d.phi, 1) : '-'}, mv ${d.mv !== null ? f(d.mv, 3) : '-'} m2/MN`); }); });
+  if (rp('fdn') && (R.shalHas || R.pileHas)) { H('Foundation design'); if (R.shalHas) L.push(shallowVerdict()); if (R.pileHas) L.push(pileVerdict()); }
 }

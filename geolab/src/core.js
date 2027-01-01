@@ -725,6 +725,25 @@
     });
   }
 
+  /* The laboratory tests a check needs, from its kind and name: grading, limits, cbr */
+  function checkNeeds(k) {
+    if (k.kind === 'cbr' || k.kind === 'swell') return ['cbr'];
+    if (/^Plasticity modulus|^Shrinkage product/.test(k.name)) return ['grading', 'limits'];
+    return /^Liquid limit|^Plasticity index|^Linear shrinkage/.test(k.name) ? ['limits'] : ['grading'];
+  }
+  /* Compliance for a report that covers only some tests. on: { grading, limits, cbr } (true when the test is covered).
+     A check that needs a test which is not covered is taken out and listed in 'uncovered', and the status follows the rest:
+       FAIL when a covered check fails; INCOMPLETE when a covered check has no data; NOLIMIT as before; PASS only when every
+       check of the layer is covered; PARTIAL when the covered checks are met but others are not covered; NOTCOVERED when none is. */
+  function scopeCompliance(rows, on) {
+    return rows.map((r) => {
+      const out = (k) => checkNeeds(k).some((t) => !on[t]), checks = r.checks.filter((k) => !out(k)), uncovered = r.checks.filter(out);
+      if (!uncovered.length) return { ...r, uncovered };
+      const status = !checks.length ? 'NOTCOVERED' : checks.some((k) => k.pass === false) ? 'FAIL' : checks.some((k) => k.pass === null && !k.nolimit) ? 'INCOMPLETE' : checks.some((k) => k.nolimit) ? 'NOLIMIT' : 'PARTIAL';
+      return { ...r, checks, uncovered, status };
+    });
+  }
+
   /* Field compaction: relative compaction = field dry density / laboratory MDD.
      Layer: atPct = required average RC; minRc = lowest individual result allowed (e.g. GHA Table 12.2).
      A layer built in lifts (L.lifts, each L.liftMm thick, e.g. the top 300 mm to formation level in two 150 mm layers)
@@ -767,7 +786,7 @@
   const api = {
     COMPACTION_METHODS, CBR_METHODS, moistureFromTin, bulkDensity, dryDensity, airVoidsDensity,
     polyfit, polyval, analyseCompaction, originCorrection, analyseCbrFace, analyseCbrSpecimen,
-    cbrAtCompaction, checkCompliance, fieldCompaction, fieldLots, liftName, interp,
+    cbrAtCompaction, checkCompliance, checkNeeds, scopeCompliance, fieldCompaction, fieldLots, liftName, interp,
     waterViscosity, HYDROMETER_TYPES, analyseHydrometer,
     DCP_CORRELATIONS, dcpCbr, dcpProfile, blowsAtDepth, dcpLayers, analyseDcp, percentile, uniformSections, parseChainage, fmtChainage,
     SIEVE_SETS, LIMIT_METHODS, analyseGrading, passingAt, sizeAtPassing, analyseLimits, aLine, fineGroup, classifyUSCS, classifyAASHTO, bsPlasticity, checkEnvelope,

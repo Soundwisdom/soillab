@@ -120,6 +120,10 @@ td.idx { font: 500 12px var(--f-mono); color: var(--muted); padding-left: 10px; 
 .pill.INCOMPLETE { background: var(--warn-soft); color: var(--warn); }
 .pill.NOLIMIT { background: var(--sunk); color: var(--muted); border: 1px dashed var(--line-strong); }
 .pill.NOLIMIT::before { content: "–"; }
+.pill.PARTIAL, .pill.NOTCOVERED { background: var(--sunk); color: var(--muted); border: 1px solid var(--line-strong); } .pill.PARTIAL::before { content: "◐"; } .pill.NOTCOVERED::before { content: "–"; }
+.panel > .report, .panel > .sheet, .report > * { min-width: 0; max-width: 100%; }
+.rp-g { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 18px; } .rp-g fieldset { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 6px 0 0; min-width: 0; } .rp-g legend { font: 600 12px var(--f-body); color: var(--muted); padding: 0 8px 0 0; }
+.rp-i { display: flex; align-items: flex-start; gap: 8px; padding: 5px 0; min-height: 24px; } .rp-i.off { opacity: .55; } .rp-pick .btns { margin-top: 10px; }
 .spec-bar { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 12px 16px; align-items: end; }
 @media (max-width: 700px) { .spec-bar { grid-template-columns: minmax(0, 1fr); } }
 .spec-bar .ro { padding: 7px 0; font-weight: 600; }
@@ -970,6 +974,25 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
     });
   }
 
+  /* The laboratory tests a check needs, from its kind and name: grading, limits, cbr */
+  function checkNeeds(k) {
+    if (k.kind === 'cbr' || k.kind === 'swell') return ['cbr'];
+    if (/^Plasticity modulus|^Shrinkage product/.test(k.name)) return ['grading', 'limits'];
+    return /^Liquid limit|^Plasticity index|^Linear shrinkage/.test(k.name) ? ['limits'] : ['grading'];
+  }
+  /* Compliance for a report that covers only some tests. on: { grading, limits, cbr } (true when the test is covered).
+     A check that needs a test which is not covered is taken out and listed in 'uncovered', and the status follows the rest:
+       FAIL when a covered check fails; INCOMPLETE when a covered check has no data; NOLIMIT as before; PASS only when every
+       check of the layer is covered; PARTIAL when the covered checks are met but others are not covered; NOTCOVERED when none is. */
+  function scopeCompliance(rows, on) {
+    return rows.map((r) => {
+      const out = (k) => checkNeeds(k).some((t) => !on[t]), checks = r.checks.filter((k) => !out(k)), uncovered = r.checks.filter(out);
+      if (!uncovered.length) return { ...r, uncovered };
+      const status = !checks.length ? 'NOTCOVERED' : checks.some((k) => k.pass === false) ? 'FAIL' : checks.some((k) => k.pass === null && !k.nolimit) ? 'INCOMPLETE' : checks.some((k) => k.nolimit) ? 'NOLIMIT' : 'PARTIAL';
+      return { ...r, checks, uncovered, status };
+    });
+  }
+
   /* Field compaction: relative compaction = field dry density / laboratory MDD.
      Layer: atPct = required average RC; minRc = lowest individual result allowed (e.g. GHA Table 12.2).
      A layer built in lifts (L.lifts, each L.liftMm thick, e.g. the top 300 mm to formation level in two 150 mm layers)
@@ -1012,7 +1035,7 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
   const api = {
     COMPACTION_METHODS, CBR_METHODS, moistureFromTin, bulkDensity, dryDensity, airVoidsDensity,
     polyfit, polyval, analyseCompaction, originCorrection, analyseCbrFace, analyseCbrSpecimen,
-    cbrAtCompaction, checkCompliance, fieldCompaction, fieldLots, liftName, interp,
+    cbrAtCompaction, checkCompliance, checkNeeds, scopeCompliance, fieldCompaction, fieldLots, liftName, interp,
     waterViscosity, HYDROMETER_TYPES, analyseHydrometer,
     DCP_CORRELATIONS, dcpCbr, dcpProfile, blowsAtDepth, dcpLayers, analyseDcp, percentile, uniformSections, parseChainage, fmtChainage,
     SIEVE_SETS, LIMIT_METHODS, analyseGrading, passingAt, sizeAtPassing, analyseLimits, aLine, fineGroup, classifyUSCS, classifyAASHTO, bsPlasticity, checkEnvelope,
@@ -4726,7 +4749,7 @@ function curve(inp, Qmax) { const cells = Math.max(1, Math.round(num(inp.cells) 
       const st = Object.fromEntries(PROPS.map(([key]) => [key, stats(list.map((r) => num(r.props[key])))]));
       const layers = [...new Set(list.flatMap((r) => r.comply.map((c) => c.layer)))];
       const suit = layers.map((L) => { const s = list.map((r) => (r.comply.find((c) => c.layer === L) || {}).status).filter(Boolean), pass = s.filter((x) => x === 'PASS').length, fail = s.filter((x) => x === 'FAIL').length;
-        return { layer: L, n: s.length, pass, fail, verdict: !s.length ? null : fail === 0 && pass === s.length ? 'suitable' : pass === 0 ? 'not suitable' : fail === 0 ? 'incomplete' : 'variable' }; });
+        return { layer: L, n: s.length, pass, fail, verdict: !s.length ? null : fail === 0 ? (pass === s.length ? 'suitable' : 'incomplete') : pass === 0 ? 'not suitable' : 'variable' }; });
       const area = num(P.area), usable = num(P.depth), over = num(P.over), bulk = num(P.bulk) ?? 1.25;
       const vol = area !== null && usable !== null ? { usable: area * usable, over: over !== null ? area * over : null, loose: area * usable * bulk, ratio: over !== null && usable > 0 ? over / usable : null } : null;
       return { key: k, n: list.length, rows: list, st, suit, vol, P, classes: [...new Set(list.map((r) => r.uscs).filter(Boolean))] };
@@ -5374,7 +5397,7 @@ const EXAMPLE_SD = (() => { const d = blankSd(); Object.assign(d, { include: tru
 const SAMPLE_KEYS = ['project', 'grading', 'limits', 'compaction', 'cbr', 'hyd'];
 const pickSample = (o) => clone(Object.fromEntries(SAMPLE_KEYS.map((k) => [k, o[k]])));
 const sampleIdOf = (d) => ((d && d.project && d.project.sampleId) || '').trim();
-const blankReport = () => ({ title: '', ref: '', consultant: '', date: '', preparedBy: '', checkedBy: '', approvedBy: '', intro: '', notes: '', rev: '0', status: 'Draft for review', site: '', confidential: true });
+const blankReport = () => ({ title: '', ref: '', consultant: '', date: '', preparedBy: '', checkedBy: '', approvedBy: '', intro: '', notes: '', rev: '0', status: 'Draft for review', site: '', confidential: true, parts: {} });
 const HYD_TIMES = [0.5, 1, 2, 4, 8, 15, 30, 60, 120, 240, 480, 1440];
 const blankHyd = () => ({ on: false, type: 'BS', mass: '50', Gs: '', sievePassing: '', cm: '0.5', zero: '', cal: { r1: '', h1: '', r2: '', h2: '' }, readings: HYD_TIMES.map((t) => ({ t: String(t), R: '', T: '', zero: '' })) });
 const EXAMPLE_HYD = {"type":"BS","mass":"50","Gs":"2.72","sievePassing":"","cm":"0.5","zero":"2.5","cal":{"r1":"0","h1":"175","r2":"30","h2":"70"},"readings":[{"t":"0.5","R":"14.5","T":"26"},{"t":"1","R":"13.5","T":"26"},{"t":"2","R":"12.5","T":"26"},{"t":"4","R":"11.5","T":"26"},{"t":"8","R":"11.0","T":"26.5"},{"t":"15","R":"10.5","T":"26.5"},{"t":"30","R":"9.5","T":"27"},{"t":"60","R":"9.0","T":"27"},{"t":"120","R":"8.5","T":"27.5"},{"t":"240","R":"8.0","T":"27.5"},{"t":"480","R":"7.5","T":"27"},{"t":"1440","R":"6.5","T":"25.5"}],"on":true};
@@ -5703,7 +5726,7 @@ const field = (label, bind, opts = {}) => {
 };
 const cell = (bind, cls = 'n') => `<input id="f-${bind}" data-bind="${bind}" class="${cls}" ${cls === 'n' ? 'inputmode="decimal"' : ''} value="${esc(getPath(bind))}" aria-label="${bind}">`;
 const notes = (list, okText) => list.length ? `<ul class="notes">${list.map((w) => `<li class="note">${esc(w)}</li>`).join('')}</ul>` : okText ? `<ul class="notes"><li class="note ok">${esc(okText)}</li></ul>` : '';
-const STATUS_LABEL = { PASS: 'PASS', FAIL: 'FAIL', INCOMPLETE: 'NEEDS DATA', NOLIMIT: 'SET LIMITS' };
+const STATUS_LABEL = { PASS: 'PASS', FAIL: 'FAIL', INCOMPLETE: 'NEEDS DATA', NOLIMIT: 'SET LIMITS', PARTIAL: 'PARTLY CHECKED', NOTCOVERED: 'NOT CHECKED' };
 const pill = (st) => `<span class="pill ${st}">${STATUS_LABEL[st]}</span>`;
 const fmtCheck = (k) => k.value == null ? '—' : k.kind === 'envelope' ? esc(k.value) : f(k.value, k.kind === 'ratio' ? 2 : k.kind === 'swell' ? 2 : /shrinkage|coefficient Gc/.test(k.name) ? 1 : 0);
 const passCell = (k) => k.nolimit ? '<span class="unit">limit not set</span>' : k.pass === null ? '<span class="unit">no data</span>' : k.pass ? '<span style="color:var(--good)">✓ pass</span>' : '<span style="color:var(--crit)">✕ fail</span>';
@@ -6223,113 +6246,135 @@ const P_ = (t) => String(t || '').split(/\n\s*\n/).map((x) => x.trim()).filter(B
 function buildReport() {
   const Rp = S.report, proj = S.project, specName = spec().name;
   const jobLayers = layers().filter((_, k) => inJob(k)).map((L) => L.layer);
-  const samples = reportSamples().map((x) => withSample(x.data, (r) => {
-    const d = x.data, id = sampleIdOf(d) || 'Unnamed sample';
+  const read = (x, data) => withSample(data, (r) => {
+    const d = data, id = sampleIdOf(d) || 'Unnamed sample', has = rpLabHas(r);
     const targets = targetsOf().map((t) => ({ t, r: G.cbrAtCompaction(r.specs, t) }));
     const sw = r.specs.map((q) => q.swell).filter((v) => v != null);
     return { id, live: x.live, saved: x.saved, p: clone(d.project), gr: r.gr, lim: r.lim, PM: r.PM, comp: r.comp, specs: r.specs, uscs: r.uscs, aashto: r.aashto, bs: r.bs, comply: r.comply,
       hydOk: !!(r.hyd && r.hyd.ok), targets, swell: sw.length ? [Math.min(...sw), Math.max(...sw)] : null,
-      has: { grading: r.gr.ok, hyd: !!(r.hyd && r.hyd.ok), limits: r.lim.LL != null || r.lim.nonPlastic, comp: r.comp.mdd != null, cbr: r.specs.some((q) => q.cbr != null) },
+      has: { grading: has.grading, hyd: !!(r.hyd && r.hyd.ok), limits: has.limits, comp: has.compaction, cbr: has.cbr }, lab: has,
       methods: { grading: G.SIEVE_SETS[d.grading.set].label, hyd: r.hyd && r.hyd.ok ? G.HYDROMETER_TYPES[d.hyd.type].label : null, limits: G.LIMIT_METHODS[d.limits.method].label,
         comp: G.COMPACTION_METHODS[d.compaction.method].label, cbr: G.CBR_METHODS[d.cbr.method].label },
       charts: { grading: gradingChart(r.gr, true), plast: plasticityChart(r.lim, true), comp: compactionChart(r.comp, true), cbr: cbrDensityChart(r.specs, true) } };
-  }));
+  });
+  const list = reportSamples(); let all = list.map((x) => read(x, x.data));
+  const inPit = ptGroups(all.map(ptRow)).some((g) => g.key !== 'Unassigned');
+  RP = rpScope(Object.fromEntries(RP_LAB.map((k) => [k, all.some((x) => x.lab[k])])), inPit);
+  if (RP_LAB.some((k) => rpParts()[k] === false)) all = list.map((x) => read(x, rpMask(x.data)));
+  const samples = all.filter((x) => RP_LAB.some((k) => rp(k) && x.lab[k])).map((x) => ({ ...x, comply: G.scopeCompliance(x.comply, rpCovers()) }));
+  const leftOut = all.filter((x) => !samples.some((y) => y.id === x.id)).map((x) => x.id);
   const allTargets = [...new Set(samples.flatMap((x) => x.targets.map((t) => t.t)))].sort((a, b) => a - b);
   // conclusions
   const con = [], recs = [];
   samples.forEach((x) => {
-    const pass = x.comply.filter((c) => c.status === 'PASS').map((c) => c.layer);
     const cls = [x.uscs && x.uscs.symbol, x.aashto && x.aashto.group ? `${x.aashto.group} (${x.aashto.GI})` : null].filter(Boolean).join(' / ');
     let t = `${x.id}${x.p.location ? ` (${x.p.location})` : ''}: ${x.p.description || 'material'}${cls ? `, classified ${cls}` : ''}. `;
-    t += pass.length ? `Meets the requirements for ${pass.join(', ')}.` : 'Does not meet the requirements for any layer on this job.';
-    const best = pass.length ? x.comply.findIndex((c) => c.layer === pass[pass.length - 1]) : -1;
+    const fr = x.gr.fractions || {}, key = [rp('grading') && x.lab.grading ? `gravel ${f(fr.gravel, 0)}%, sand ${f(fr.sand, 0)}%, fines ${f(fr.fines, 0)}%` : '', rp('limits') && x.lab.limits ? (x.lim.nonPlastic ? 'non-plastic' : [x.lim.LL != null ? `liquid limit ${x.lim.LL}%` : '', x.lim.PI != null ? `plasticity index ${x.lim.PI}%` : '', x.lim.LS != null ? `linear shrinkage ${f(x.lim.LS, 1)}%` : ''].filter(Boolean).join(', ')) : '',
+      rp('compaction') && x.lab.compaction ? `MDD ${f(x.comp.mdd, 3)} Mg/m³ at OMC ${f(x.comp.omc, 1)}%` : '', rp('cbr') && x.lab.cbr ? x.targets.filter((q) => q.r).map((q) => `CBR ${fc(q.r.cbr)}% at ${q.t}% MDD`).join(', ') : ''].filter(Boolean);
+    if (!rp('spec')) { con.push(`${t}Results: ${key.join('; ')}.`); return; }
+    t += rpVerdict(x.comply);
+    const best = x.comply.reduce((b, c, k) => (c.status === 'PASS' || c.status === 'PARTIAL' ? k : b), -1);
     const next = x.comply.slice(best + 1).find((c) => c.status === 'FAIL');
     if (next) { const why = next.checks.filter((k) => k.pass === false).map((k) => `${k.name.replace(/ \(%\)$/, '')} ${fmtCheck(k)} against ${k.limit}`); if (why.length) t += ` For ${next.layer} it fails on ${why.join('; ')}.`; }
     if (x.comply.some((c) => c.status === 'INCOMPLETE')) t += ' Some checks could not be made because test data are missing.';
     con.push(t);
   });
-  jobLayers.forEach((L) => { if (!samples.some((x) => x.comply.some((c) => c.layer === L && c.status === 'PASS'))) recs.push(`No sample tested meets the requirements for ${L}. Further borrow sources should be investigated, or the material improved (for example by mechanical or chemical stabilisation) and retested.`); });
-  if (R.field.length) {
+  if (rp('spec')) { // a layer is ruled out only when every sample fails it; where tests are lacking the report says so
+    const rows = (L) => samples.map((x) => x.comply.find((c) => c.layer === L)).filter(Boolean), open = [];
+    jobLayers.forEach((L) => { const c = rows(L); if (!c.length || c.some((r) => r.status === 'PASS')) return;
+      if (c.every((r) => r.status === 'FAIL')) recs.push(`No sample tested meets the requirements for ${L}. Further borrow sources should be investigated, or the material improved (for example by mechanical or chemical stabilisation) and retested.`);
+      else open.push(L); });
+    const part = open.filter((L) => rows(L).some((r) => r.status === 'PARTIAL')), miss = open.filter((L) => !part.includes(L) && rows(L).some((r) => r.status === 'INCOMPLETE'));
+    if (part.length) recs.push(`Before the material is used for ${rpList(part)}, confirm ${rpList(rpUncovered(part.flatMap(rows).filter((r) => r.status === 'PARTIAL')))}, which this report does not cover.`);
+    if (miss.length) recs.push(`Complete the missing tests before the material is judged for ${rpList(miss)}.`);
+  }
+  if (rp('field')) {
     const f2 = R.field.filter((r) => r.pass !== null), bad = f2.filter((r) => !r.pass);
     con.push(`Field compaction: ${f2.length} density test${f2.length === 1 ? '' : 's'} assessed against MDD ${f(R.comp.mdd, 3)} Mg/m³ (sample ${sampleIdOf(S)}). ${bad.length ? `${bad.length} did not reach the required relative compaction (${bad.map((r) => `${r.id} ${f(r.rc, 1)}%`).join(', ')}).` : 'All reached the required relative compaction.'}`);
     if (bad.length) recs.push(`Rework and retest the areas represented by field tests ${bad.map((r) => r.id).join(', ')} before the next layer is placed.`);
     R.lots.filter((l) => l.pass === false).forEach((l) => recs.push(`${l.layer}: the lot mean relative compaction ${f(l.mean, 1)}% is below the ${l.required}% required. The lot should be rejected or reworked.`));
   }
-  if (R.dcpHas) {
+  if (rp('dcp')) {
     R.dcpStats.forEach((b) => { if (b.minCbr != null && b.n) con.push(`DCP survey, ${b.name} (${b.from}–${b.to} mm): ${b.n} points, mean in-situ CBR ${fcbr(b.mean)}, 10th percentile ${fcbr(b.p10)}${b.below ? `; ${b.below} point${b.below === 1 ? '' : 's'} below the minimum of ${b.minCbr}` : ''}.`); });
     const sb = R.dcpStats[Math.min(+S.dcp.sectionBand || 0, R.dcpStats.length - 1)];
     if (sb && R.dcpSec.sections.length > 1) con.push(`The ${sb.name.toLowerCase()} divides into ${R.dcpSec.sections.length} uniform sections: ${R.dcpSec.sections.map((x) => `${G.fmtChainage(x.from)}–${G.fmtChainage(x.to)} (10th percentile CBR ${fcbr(x.p10)})`).join(', ')}.`);
     if (sb && sb.minCbr != null) R.dcpSec.sections.filter((x) => x.p10 < sb.minCbr).forEach((x) => recs.push(`Between ${G.fmtChainage(x.from)} and ${G.fmtChainage(x.to)} the ${sb.name.toLowerCase()} 10th-percentile in-situ CBR (${fcbr(x.p10)}) is below the ${sb.minCbr} set for design. Design this section separately or improve the ${sb.name.toLowerCase()}.`));
   }
-  rmReportAgg().forEach(({ a, r }) => { if (r.spec && r.status !== 'NOLIMIT') con.push(`Aggregate ${a.id}${a.source ? ` (${a.source})` : ''}: ${r.status === 'PASS' ? 'meets' : r.status === 'FAIL' ? `does not meet (${r.checks.filter((c) => c.pass === false).map((c) => `${c.name} ${c.value}`).join(', ')})` : 'could not be fully assessed against'} the requirements for ${r.spec.name}.`); });
-  rmReportStab().forEach(({ d, D }) => { if (D.design !== null) recs.push(`Use ${D.design}% ${d.stabiliser} by dry mass for ${d.material || d.id}, confirmed on a site trial section.`); });
+  if (rp('agg')) rmReportAgg().forEach(({ a, r }) => { if (r.spec && r.status !== 'NOLIMIT') con.push(`Aggregate ${a.id}${a.source ? ` (${a.source})` : ''}: ${r.status === 'PASS' ? 'meets' : r.status === 'FAIL' ? `does not meet (${r.checks.filter((c) => c.pass === false).map((c) => `${c.name} ${c.value}`).join(', ')})` : 'could not be fully assessed against'} the requirements for ${r.spec.name}.`); });
+  if (rp('stab')) rmReportStab().forEach(({ d, D }) => { if (D.design !== null) recs.push(`Use ${D.design}% ${d.stabiliser} by dry mass for ${d.material || d.id}, confirmed on a site trial section.`); });
   foundConclusions(con, recs);
-  slopeConclusions(con, recs);
-  wallConclusions(con, recs);
-  concConclusions(con, recs);
-  if (S.sd.include) recs.push(sdSentence());
+  if (rp('slope')) slopeConclusions(con, recs);
+  if (rp('wall')) wallConclusions(con, recs);
+  if (rp('conc')) concConclusions(con, recs);
+  if (rp('seal')) recs.push(sdSentence());
   recs.push(...P_(Rp.notes));
-  return { Rp, proj, specName, jobLayers, samples, allTargets, con, recs,
-    title: Rp.title || `Materials investigation report: ${proj.name || 'project'}`,
-    intro: P_(Rp.intro).length ? P_(Rp.intro) : [`${Rp.consultant || 'The laboratory'} was engaged by ${proj.client || 'the client'} to test materials for ${proj.name || 'the project'}. This report presents the results of laboratory tests on ${samples.length} sample${samples.length === 1 ? '' : 's'}${R.field.length ? `, ${R.field.length} field density tests` : ''}${R.dcpHas ? ` and a DCP survey of ${S.dcp.points.length} points` : ''}. The materials are assessed against ${specName}, and conclusions and recommendations are given.`] };
+  const names = Object.fromEntries(RP_PARTS.flatMap(([, l]) => l.map(([k, n]) => [k, n.toLowerCase().replace('dcp', 'DCP')])));
+  const tests = [samples.length ? `${rpList(RP_LAB.filter(rp).map((k) => RP_TEST[k]))} tests on ${samples.length} sample${samples.length === 1 ? '' : 's'}` : '', rp('field') ? `${R.field.length} field density test${R.field.length === 1 ? '' : 's'}` : '', rp('dcp') ? `a DCP survey of ${S.dcp.points.length} points` : ''].filter(Boolean);
+  const more = ['lab', 'agg', 'stab', 'bh', ...RP_PARTS[3][1].map(([k]) => k)].filter(rp).map((k) => names[k]);
+  return { Rp, proj, specName, jobLayers, samples, leftOut, allTargets, con, recs,
+    title: Rp.title || `${samples.length || !more.length ? 'Materials investigation report' : 'Engineering report'}: ${proj.name || 'project'}`,
+    intro: P_(Rp.intro).length ? P_(Rp.intro) : [`${Rp.consultant || 'The laboratory'} was engaged by ${proj.client || 'the client'} ${tests.length ? 'to test materials' : 'to carry out engineering design'} for ${proj.name || 'the project'}. ${tests.length ? `This report presents the results of ${rpList(tests)}.${more.length ? ` It also covers ${rpList(more)}.` : ''}` : `This report covers ${rpList(more) || 'no results yet'}.`}${rp('spec') ? ` The materials are assessed against ${specName}, and conclusions and recommendations are given.` : ''}`] };
 }
 const yes = (b) => (b ? '✓' : '—');
 function reportHtml(M) {
   const secs = [];
   const add = (title, body, cls) => secs.push({ title, body, cls });
   add('Introduction', M.intro.map((t) => `<p>${esc(t)}</p>`).join(''));
-  add('Scope of testing', `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Sample</th><th style="text-align:left">Location</th><th>Depth (m)</th><th>Grading</th><th>Hydrometer</th><th>Limits</th><th>Compaction</th><th>CBR</th></tr></thead><tbody>
-    ${M.samples.map((x) => `<tr><td style="text-align:left">${esc(x.id)}</td><td style="text-align:left">${esc(x.p.location || '')}</td><td>${esc(x.p.depth || '')}</td><td>${yes(x.has.grading)}</td><td>${yes(x.has.hyd)}</td><td>${yes(x.has.limits)}</td><td>${yes(x.has.comp)}</td><td>${yes(x.has.cbr)}</td></tr>`).join('')}</tbody></table></div>
-    <p>${[R.field.length ? `${R.field.length} field density tests` : '', R.dcpHas ? `DCP survey of ${S.dcp.points.length} points` : '', S.sd.include ? 'surface dressing design' : ''].filter(Boolean).join('; ') || 'No field testing is reported.'}${R.field.length || R.dcpHas || S.sd.include ? '.' : ''}</p>`);
-  const meth = new Set(); M.samples.forEach((x) => Object.values(x.methods).forEach((v) => v && meth.add(v)));
-  ['Classification: ASTM D2487 (USCS), AASHTO M 145, BS 5930 plasticity', `Specification: ${M.specName}`].forEach((v) => meth.add(v));
-  if (R.field.length) meth.add('Field compaction: relative compaction = field dry density ÷ laboratory MDD');
-  if (R.dcpHas) meth.add(`DCP: ${G.DCP_CORRELATIONS[S.dcp.correlation].label}`);
-  [...new Set(S.field.map((t) => t.method).filter((m) => m && m !== 'direct'))].forEach((m) => meth.add(`Field density: ${RM.FD_METHODS[m].label}`));
-  if (rmReportAgg().length) meth.add('Aggregates: LAA AASHTO T 96 / ASTM C131; ACV BS 812-110; 10% fines BS 812-111; FI BS EN 933-3; density and absorption BS EN 1097-6 or ASTM C127; soundness ASTM C88');
-  if (rmReportStab().length) meth.add('Stabilisation: ICL GHA Specification cl. 2.9.3; UCS BS 1924-2 cl. 4.1; design to GHA Section 14');
-  if (S.sd.include) meth.add('Surface dressing: GHA Surface Dressing Manual (Ministry of Road Transport, 2005), Section 6');
+  const SC = [['grading', 'grading', 'Grading'], ['grading', 'hyd', 'Hydrometer'], ['limits', 'limits', 'Limits'], ['compaction', 'comp', 'Compaction'], ['cbr', 'cbr', 'CBR']].filter(([k, h]) => rp(k) && (h !== 'hyd' || M.samples.some((x) => x.has.hyd)));
+  const site = [rp('field') ? `${R.field.length} field density tests` : '', rp('dcp') ? `DCP survey of ${S.dcp.points.length} points` : '', rp('seal') ? 'surface dressing design' : ''].filter(Boolean).join('; ');
+  if (M.samples.length || site) add('Scope of testing', `${M.samples.length ? `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Sample</th><th style="text-align:left">Location</th><th>Depth (m)</th>${SC.map((c) => `<th>${c[2]}</th>`).join('')}</tr></thead><tbody>
+    ${M.samples.map((x) => `<tr><td style="text-align:left">${esc(x.id)}</td><td style="text-align:left">${esc(x.p.location || '')}</td><td>${esc(x.p.depth || '')}</td>${SC.map((c) => `<td>${yes(x.has[c[1]])}</td>`).join('')}</tr>`).join('')}</tbody></table></div>` : ''}${site ? `<p>${site}.</p>` : ''}`);
+  const meth = new Set(); M.samples.forEach((x) => SC.forEach(([, h]) => x.has[h] && x.methods[h] && meth.add(x.methods[h])));
+  const clsU = M.samples.some((x) => x.uscs && x.uscs.symbol), clsB = M.samples.some((x) => x.bs && x.bs.symbol);
+  if (clsU || clsB) meth.add(`Classification: ${[clsU ? 'ASTM D2487 (USCS), AASHTO M 145' : '', clsB ? 'BS 5930 plasticity' : ''].filter(Boolean).join(', ')}`);
+  if (rp('spec')) meth.add(`Specification: ${M.specName}`);
+  if (rp('field')) meth.add('Field compaction: relative compaction = field dry density ÷ laboratory MDD');
+  if (rp('dcp')) meth.add(`DCP: ${G.DCP_CORRELATIONS[S.dcp.correlation].label}`);
+  if (rp('field')) [...new Set(S.field.map((t) => t.method).filter((m) => m && m !== 'direct'))].forEach((m) => meth.add(`Field density: ${RM.FD_METHODS[m].label}`));
+  if (rp('agg')) meth.add('Aggregates: LAA AASHTO T 96 / ASTM C131; ACV BS 812-110; 10% fines BS 812-111; FI BS EN 933-3; density and absorption BS EN 1097-6 or ASTM C127; soundness ASTM C88');
+  if (rp('stab')) meth.add('Stabilisation: ICL GHA Specification cl. 2.9.3; UCS BS 1924-2 cl. 4.1; design to GHA Section 14');
+  if (rp('seal')) meth.add('Surface dressing: GHA Surface Dressing Manual (Ministry of Road Transport, 2005), Section 6');
   foundMethods(meth);
-  slopeMethods(meth);
-  wallMethods(meth);
-  concMethods(meth);
-  add('Test methods and standards', `<ul>${[...meth].map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`);
+  if (rp('slope')) slopeMethods(meth);
+  if (rp('wall')) wallMethods(meth);
+  if (rp('conc')) concMethods(meth);
+  if (meth.size) add('Test methods and standards', `<ul>${[...meth].map((m) => `<li>${esc(m)}</li>`).join('')}</ul>`);
   const row = (label, fn) => `<tr><td style="text-align:left">${label}</td>${M.samples.map((x) => `<td class="num">${fn(x)}</td>`).join('')}</tr>`;
   const fr = (x) => x.gr.fractions || {};
-  add('Laboratory test results', `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Property</th>${M.samples.map((x) => `<th>${esc(x.id)}</th>`).join('')}</tr></thead><tbody>
+  if (M.samples.length) add('Laboratory test results', `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Property</th>${M.samples.map((x) => `<th>${esc(x.id)}</th>`).join('')}</tr></thead><tbody>
     ${row('Description', (x) => `<span style="white-space:normal">${esc(x.p.description || '—')}</span>`)}
-    ${row('Gravel / sand / fines (%)', (x) => `${f(fr(x).gravel, 0)} / ${f(fr(x).sand, 0)} / ${f(fr(x).fines, 0)}`)}
+    ${rp('grading') ? row('Gravel / sand / fines (%)', (x) => `${f(fr(x).gravel, 0)} / ${f(fr(x).sand, 0)} / ${f(fr(x).fines, 0)}`) : ''}
     ${M.samples.some((x) => x.gr.hasFine) ? row('Silt / clay (%)', (x) => (x.gr.hasFine ? `${f(fr(x).silt, 0)} / ${f(fr(x).clay, 0)}` : '—')) : ''}
-    ${row('Liquid limit (%)', (x) => x.lim.LL ?? '—')}${row('Plastic limit (%)', (x) => (x.lim.nonPlastic ? 'NP' : x.lim.PL ?? '—'))}${row('Plasticity index (%)', (x) => (x.lim.nonPlastic ? 'NP' : x.lim.PI ?? '—'))}
-    ${row('Linear shrinkage (%)', (x) => f(x.lim.LS, 1))}${row('Plasticity modulus', (x) => x.PM ?? '—')}${row('Grading modulus', (x) => f(x.gr.GM, 2))}
-    ${row('USCS', (x) => esc((x.uscs && x.uscs.symbol) || '—'))}${row('AASHTO (group index)', (x) => (x.aashto && x.aashto.group ? `${x.aashto.group} (${x.aashto.GI})` : '—'))}
-    ${row('MDD (Mg/m³)', (x) => f(x.comp.mdd, 3))}${row('OMC (%)', (x) => f(x.comp.omc, 1))}
-    ${M.allTargets.map((t) => row(`CBR at ${t}% MDD (%)`, (x) => { const q = x.targets.find((y) => y.t === t); return q && q.r ? `${fc(q.r.cbr)}${q.r.extrapolated ? '*' : ''}` : '—'; })).join('')}
-    ${row('Swell, all specimens (%)', (x) => (x.swell ? `${f(x.swell[0], 2)} – ${f(x.swell[1], 2)}` : '—'))}
-  </tbody></table></div>${M.samples.some((x) => x.targets.some((q) => q.r && q.r.extrapolated)) ? '<p class="sub">* extrapolated beyond the tested densities</p>' : ''}`);
+    ${rp('limits') ? `${row('Liquid limit (%)', (x) => x.lim.LL ?? '—')}${row('Plastic limit (%)', (x) => (x.lim.nonPlastic ? 'NP' : x.lim.PL ?? '—'))}${row('Plasticity index (%)', (x) => (x.lim.nonPlastic ? 'NP' : x.lim.PI ?? '—'))}${row('Linear shrinkage (%)', (x) => f(x.lim.LS, 1))}` : ''}${rp('limits') && rp('grading') ? row('Plasticity modulus', (x) => x.PM ?? '—') : ''}${rp('grading') ? row('Grading modulus', (x) => f(x.gr.GM, 2)) : ''}
+    ${clsU ? `${row('USCS', (x) => esc((x.uscs && x.uscs.symbol) || '—'))}${row('AASHTO (group index)', (x) => (x.aashto && x.aashto.group ? `${x.aashto.group} (${x.aashto.GI})` : '—'))}` : clsB ? row('BS 5930 plasticity', (x) => esc((x.bs && x.bs.symbol) || '—')) : ''}
+    ${rp('compaction') ? `${row('MDD (Mg/m³)', (x) => f(x.comp.mdd, 3))}${row('OMC (%)', (x) => f(x.comp.omc, 1))}` : ''}
+    ${rp('cbr') ? M.allTargets.map((t) => row(`CBR at ${t}% MDD (%)`, (x) => { const q = x.targets.find((y) => y.t === t); return q && q.r ? `${fc(q.r.cbr)}${q.r.extrapolated ? '*' : ''}` : '—'; })).join('') : ''}
+    ${rp('cbr') ? row('Swell, all specimens (%)', (x) => (x.swell ? `${f(x.swell[0], 2)} – ${f(x.swell[1], 2)}` : '—')) : ''}
+  </tbody></table></div>${rp('cbr') && !rp('compaction') ? `<p class="sub">The densities for the CBR are relative to the laboratory MDD (${M.samples.filter((x) => x.comp.mdd != null).map((x) => `${esc(x.id)}: ${f(x.comp.mdd, 3)} Mg/m³`).join('; ')}).</p>` : ''}${rp('cbr') && M.samples.some((x) => x.targets.some((q) => q.r && q.r.extrapolated)) ? '<p class="sub">* extrapolated beyond the tested densities</p>' : ''}`);
   const jl = M.jobLayers;
-  add(`Assessment against ${esc(M.specName)}`, `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Sample</th>${jl.map((L) => `<th style="text-align:left;white-space:normal">${esc(L)}</th>`).join('')}</tr></thead><tbody>
+  if (rp('spec')) add(`Assessment against ${esc(M.specName)}`, `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Sample</th>${jl.map((L) => `<th style="text-align:left;white-space:normal">${esc(L)}</th>`).join('')}</tr></thead><tbody>
     ${M.samples.map((x) => `<tr><td style="text-align:left">${esc(x.id)}</td>${jl.map((L) => { const c = x.comply.find((y) => y.layer === L); return `<td style="text-align:left">${c ? pill(c.status) : '—'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
     <div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th style="text-align:left">Sample</th><th style="text-align:left">Layer</th><th style="text-align:left">Checks not met</th></tr></thead><tbody>
-    ${M.samples.flatMap((x) => x.comply.filter((c) => c.status === 'FAIL').map((c) => `<tr><td style="text-align:left">${esc(x.id)}</td><td style="text-align:left">${esc(c.layer)}</td><td style="text-align:left;white-space:normal">${c.checks.filter((k) => k.pass === false).map((k) => `${esc(k.name)} ${fmtCheck(k)} (${esc(k.limit)})`).join('; ')}</td></tr>`)).join('') || '<tr><td colspan="3" style="text-align:left">All checks met.</td></tr>'}</tbody></table></div>`);
-  pitsReport(add, M);
-  if (R.field.length) add('Field compaction control', `<p>Relative compaction against MDD ${f(R.comp.mdd, 3)} Mg/m³ from sample ${esc(sampleIdOf(S))}.</p><div class="tbl-wrap"><table><thead><tr><th>Test</th><th style="text-align:left">Location</th><th style="text-align:left">Layer</th><th>Dry density (Mg/m³)</th><th>RC (%)</th><th>Required (%)</th><th style="text-align:left">Result</th></tr></thead><tbody>
+    ${M.samples.flatMap((x) => x.comply.filter((c) => c.status === 'FAIL').map((c) => `<tr><td style="text-align:left">${esc(x.id)}</td><td style="text-align:left">${esc(c.layer)}</td><td style="text-align:left;white-space:normal">${c.checks.filter((k) => k.pass === false).map((k) => `${esc(k.name)} ${fmtCheck(k)} (${esc(k.limit)})`).join('; ')}</td></tr>`)).join('') || `<tr><td colspan="3" style="text-align:left">${rpUncovered(M.samples.flatMap((x) => x.comply)).length ? 'All the checks made are met.' : M.samples.some((x) => x.comply.some((c) => c.status === 'INCOMPLETE')) ? 'None of the checks made fails; some lack test data.' : 'All checks met.'}</td></tr>`}</tbody></table></div>${rpUncovNote(M.samples.flatMap((x) => x.comply)) ? `<p class="sub">${esc(rpUncovNote(M.samples.flatMap((x) => x.comply)))}</p>` : ''}`);
+  if (rp('pits')) pitsReport(add, M);
+  if (rp('field')) add('Field compaction control', `<p>Relative compaction against MDD ${f(R.comp.mdd, 3)} Mg/m³ from sample ${esc(sampleIdOf(S))}.</p><div class="tbl-wrap"><table><thead><tr><th>Test</th><th style="text-align:left">Location</th><th style="text-align:left">Layer</th><th>Dry density (Mg/m³)</th><th>RC (%)</th><th>Required (%)</th><th style="text-align:left">Result</th></tr></thead><tbody>
     ${R.field.map((r) => `<tr><td>${esc(r.id)}</td><td style="text-align:left">${esc(r.location)}</td><td style="text-align:left">${esc(r.layer)}</td><td class="num">${f(r.dry, 3)}</td><td class="num">${f(r.rc, 1)}</td><td class="num">${r.required ?? '—'}${r.minRc != null ? ` / ${r.minRc}` : ''}</td><td style="text-align:left">${fieldPass(r)}</td></tr>`).join('')}</tbody></table></div>
     ${R.lots.length ? `<div class="tbl-wrap" style="margin-top:10px"><table><thead><tr><th style="text-align:left">Layer (lot)</th><th>Tests</th><th>Mean RC (%)</th><th>Lowest (%)</th><th>Required mean / min (%)</th><th style="text-align:left">Result</th></tr></thead><tbody>
     ${R.lots.map((l) => `<tr><td style="text-align:left">${esc(l.layer)}</td><td class="num">${l.n}</td><td class="num">${f(l.mean, 1)}</td><td class="num">${f(l.low, 1)}</td><td class="num">${l.required ?? '—'} / ${l.minRc ?? '—'}</td><td style="text-align:left">${fieldPass(l)}</td></tr>`).join('')}</tbody></table></div>` : ''}`);
-  if (R.dcpHas) add('DCP survey', `<p>${S.dcp.points.length} test points. ${esc(G.DCP_CORRELATIONS[S.dcp.correlation].label)}. Values are in situ, at the moisture content on the day of testing.</p>${dcpLegend()}${dcpChainageChart()}${dcpStatsTable()}${dcpSectionsTable()}`);
-  const rmA = rmReportAgg(), rmS = rmReportStab();
+  if (rp('dcp')) add('DCP survey', `<p>${S.dcp.points.length} test points. ${esc(G.DCP_CORRELATIONS[S.dcp.correlation].label)}. Values are in situ, at the moisture content on the day of testing.</p>${dcpLegend()}${dcpChainageChart()}${dcpStatsTable()}${dcpSectionsTable()}`);
+  const rmA = rp('agg') ? rmReportAgg() : [], rmS = rp('stab') ? rmReportStab() : [];
   if (rmA.length) add('Aggregate tests', `<div class="tbl-wrap"><table>${thr(['<Sample', '<Requirement', 'LAA (%)', 'ACV (%)', '10% FACT dry / soaked (kN)', 'Wet/dry (%)', 'FI (%)', 'WA (%)', 'SSS (%)', '<Result'])}<tbody>
     ${rmA.map(({ a, r }) => `<tr><td style="text-align:left">${esc(a.id)}${a.size ? ` (${esc(a.size)})` : ''}</td><td style="text-align:left;white-space:normal">${esc(r.spec ? r.spec.name : '—')}</td><td class="num">${r.laa.value ?? '—'}</td><td class="num">${r.acv.value ?? '—'}</td><td class="num">${r.tfvDry.value ?? '—'} / ${r.tfvWet.value ?? '—'}</td><td class="num">${r.wetDry ?? '—'}</td><td class="num">${r.fi.value ?? '—'}</td><td class="num">${r.pd ? f(r.pd.WA, 1) : '—'}</td><td class="num">${f(r.sss.value, 1)}</td><td style="text-align:left">${r.spec ? pill(r.status) : '—'}</td></tr>`).join('')}</tbody></table></div>`);
   if (rmS.length) add('Stabilisation design', rmS.map(({ d, D, U }) => `<p><b>${esc(d.id)}</b> ${esc(d.material)}. Stabiliser: ${esc(d.stabiliser)}; use: ${esc(U.label || 'as specified')}. ICL ${D.icl ?? '—'}%; targets met at ${D.fromTests === null ? '—' : f(D.fromTests, 1)}%; <b>design content ${D.design ?? '—'}%</b>.</p>
     <div class="tbl-wrap"><table>${thr(['Content (%)', 'Mean UCS (MPa)', 'Soaked CBR (%)', 'Treated PI', 'Treated PM'])}<tbody>${D.rows.map((r) => `<tr><td class="num">${r.pct}</td><td class="num">${f(r.ucs, 2)}</td><td class="num">${r.cbr ?? '—'}</td><td class="num">${r.pi ?? '—'}</td><td class="num">${r.pm ?? '—'}</td></tr>`).join('')}</tbody></table></div>`).join(''));
-  if (S.sd.include) add('Surface dressing design', `<p>${esc(SD_TREAT[S.sd.treatment])} to the GHA Surface Dressing Manual (2005).</p>${sdOut()}`);
+  if (rp('seal')) add('Surface dressing design', `<p>${esc(SD_TREAT[S.sd.treatment])} to the GHA Surface Dressing Manual (2005).</p>${sdOut()}`);
   foundReport(add);
-  slopeReport(add);
-  wallReport(add);
-  concReport(add);
-  add('Conclusions', `<ol>${M.con.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>`);
-  add('Recommendations', `<ol>${M.recs.map((t) => `<li>${esc(t)}</li>`).join('')}</ol><p class="sub">Conclusions and recommendations are drafted from the test data. The responsible engineer must review and edit them before the report is issued.</p>`);
+  if (rp('slope')) slopeReport(add);
+  if (rp('wall')) wallReport(add);
+  if (rp('conc')) concReport(add);
+  const review = '<p class="sub">Conclusions and recommendations are drafted from the test data. The responsible engineer must review and edit them before the report is issued.</p>';
+  if (M.con.length) add('Conclusions', `<ol>${M.con.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>${M.recs.length ? '' : review}`);
+  if (M.recs.length) add('Recommendations', `<ol>${M.recs.map((t) => `<li>${esc(t)}</li>`).join('')}</ol>${review}`);
   const Rp = M.Rp;
   const v = (x, dash = '—') => esc(x || dash), apx = M.samples.map((x, i) => `A${i + 1}. Sample ${esc(x.id)}`);
   const cover = `<section class="rcover">
@@ -6337,7 +6382,7 @@ function reportHtml(M) {
     <div class="rc-main"><div class="rc-kind">${esc(M.Rp.status || 'Draft for review')}</div><h2 class="rc-title">${esc(M.title)}</h2><div class="rc-proj">${esc(M.proj.name)}</div>${Rp.site || M.proj.location ? `<div class="rc-site">${esc(Rp.site || M.proj.location)}</div>` : ''}</div>
     <table class="rc-meta"><tbody>
       <tr><th>Client</th><td>${v(M.proj.client)}</td><th>Report no.</th><td>${v(Rp.ref)}</td></tr>
-      <tr><th>Specification</th><td>${esc(M.specName)}</td><th>Revision</th><td>${v(Rp.rev, '0')}</td></tr>
+      <tr>${rp('spec') ? `<th>Specification</th><td>${esc(M.specName)}</td>` : `<th>Consultant</th><td>${v(Rp.consultant)}</td>`}<th>Revision</th><td>${v(Rp.rev, '0')}</td></tr>
       <tr><th>Samples</th><td>${M.samples.length ? M.samples.map((x) => esc(x.id)).join(', ') : '—'}</td><th>Date of issue</th><td>${v(Rp.date)}</td></tr></tbody></table>
     <table class="rc-sign"><thead><tr><th></th><th>Name</th><th>Signature</th><th>Date</th></tr></thead><tbody>
       ${[['Prepared by', Rp.preparedBy], ['Checked by', Rp.checkedBy], ['Approved by (engineer)', Rp.approvedBy]].map(([k, n]) => `<tr><th>${k}</th><td>${v(n, '')}</td><td></td><td></td></tr>`).join('')}</tbody></table>
@@ -6347,9 +6392,9 @@ function reportHtml(M) {
   const body = secs.map((x, i) => `<section class="rsec"><h3>${i + 1}. ${x.title}</h3>${x.body}</section>`).join('');
   const app = M.samples.map((x, i) => `<section class="rsec pb"><h3>${i ? '' : 'Appendix A: Test results for each sample<br>'}A${i + 1}. Sample ${esc(x.id)}</h3>
     <dl class="kv"><div><dt>Location</dt><dd>${esc(x.p.location || '')}</dd></div><div><dt>Depth (m)</dt><dd>${esc(x.p.depth || '')}</dd></div><div><dt>Description</dt><dd>${esc(x.p.description || '')}</dd></div><div><dt>Tested</dt><dd>${esc([x.p.testedBy, x.p.date].filter(Boolean).join(', ') || '—')}</dd></div></dl>
-    <div class="grid2"><div><h4>Particle size distribution</h4>${x.charts.grading}</div><div><h4>Plasticity chart</h4>${x.charts.plast}</div></div>
-    <div class="grid2"><div><h4>Compaction (${esc(x.methods.comp)})</h4>${x.charts.comp}</div><div><h4>CBR against density</h4>${x.charts.cbr}</div></div>
-    <div class="tbl-wrap"><table><thead><tr><th>CBR specimen</th><th>Blows</th><th>Dry density (Mg/m³)</th><th>% MDD</th><th>Swell (%)</th><th>CBR (%)</th></tr></thead><tbody>${x.specs.map((q) => `<tr><td>${esc(q.label)}</td><td class="num">${esc(q.blows)}</td><td class="num">${f(q.dry, 3)}</td><td class="num">${f(q.rel, 1)}</td><td class="num">${f(q.swell, 2)}</td><td class="num">${fc(q.cbr)}</td></tr>`).join('')}</tbody></table></div>
+    ${(() => { const c = [rp('grading') && x.lab.grading ? `<h4>Particle size distribution</h4>${x.charts.grading}` : '', rp('limits') && x.lab.limits ? `<h4>Plasticity chart</h4>${x.charts.plast}` : '', rp('compaction') && x.lab.compaction ? `<h4>Compaction (${esc(x.methods.comp)})</h4>${x.charts.comp}` : '', rp('cbr') && x.lab.cbr ? `<h4>CBR against density</h4>${x.charts.cbr}` : ''].filter(Boolean);
+      return c.reduce((h, t, k) => (k % 2 ? h : `${h}<div class="grid2"><div>${t}</div><div>${c[k + 1] || ''}</div></div>`), ''); })()}
+    ${rp('cbr') && x.lab.cbr ? `<div class="tbl-wrap"><table><thead><tr><th>CBR specimen</th><th>Blows</th><th>Dry density (Mg/m³)</th><th>% MDD</th><th>Swell (%)</th><th>CBR (%)</th></tr></thead><tbody>${x.specs.map((q) => `<tr><td>${esc(q.label)}</td><td class="num">${esc(q.blows)}</td><td class="num">${f(q.dry, 3)}</td><td class="num">${f(q.rel, 1)}</td><td class="num">${f(q.swell, 2)}</td><td class="num">${fc(q.cbr)}</td></tr>`).join('')}</tbody></table></div>` : ''}
     ${x.gr.ok ? `<p class="sub" style="margin-top:8px">Percentage passing: ${x.gr.rows.filter((r) => !r.hydro).map((r) => `${r.size} mm ${f(r.passing, 0)}`).join(', ')}${x.gr.hasFine ? `. Hydrometer: ${x.gr.rows.filter((r) => r.hydro).map((r) => `${f(r.size, 4)} mm ${f(r.passing, 1)}`).join(', ')}` : ''}.</p>` : ''}
   </section>`).join('');
   return `${cover}${body}${app}<p class="foot">Results are computed from the entered readings. The responsible engineer must check all results, conclusions and recommendations before the report is issued.</p>`;
@@ -6358,31 +6403,37 @@ function reportText(M) {
   const L = [M.title.toUpperCase(), M.proj.name, ...(M.Rp.site ? [M.Rp.site] : []), `Client: ${M.proj.client}`, `Prepared by: ${M.Rp.consultant}`, `Reference: ${M.Rp.ref}   Revision: ${M.Rp.rev || '0'} (${M.Rp.status || 'Draft for review'})   Date: ${M.Rp.date}`, `Prepared by ${M.Rp.preparedBy || '-'}; checked by ${M.Rp.checkedBy || '-'}; approved by ${M.Rp.approvedBy || '-'}`, ''];
   let n = 0; const H = (t) => L.push('', `${++n}. ${t.toUpperCase()}`);
   H('Introduction'); M.intro.forEach((t) => L.push(t));
-  H('Scope of testing'); M.samples.forEach((x) => L.push(`${x.id}, ${x.p.location || ''}, depth ${x.p.depth || '-'} m: ${['grading', 'hyd', 'limits', 'comp', 'cbr'].filter((k) => x.has[k]).map((k) => ({ grading: 'grading', hyd: 'hydrometer', limits: 'Atterberg limits', comp: 'compaction', cbr: 'CBR' })[k]).join(', ')}`));
-  H('Laboratory test results');
-  M.samples.forEach((x) => { const fr = x.gr.fractions || {};
-    L.push(`${x.id}: ${x.p.description || ''}`, `  Gravel/sand/fines ${f(fr.gravel, 0)}/${f(fr.sand, 0)}/${f(fr.fines, 0)}%${x.gr.hasFine ? `, silt ${f(fr.silt, 0)}%, clay ${f(fr.clay, 0)}%` : ''}; LL ${x.lim.LL ?? '-'}, PI ${x.lim.nonPlastic ? 'NP' : x.lim.PI ?? '-'}, LS ${f(x.lim.LS, 1)}, PM ${x.PM ?? '-'}, GM ${f(x.gr.GM, 2)}`,
-      `  USCS ${(x.uscs && x.uscs.symbol) || '-'}, AASHTO ${x.aashto && x.aashto.group ? `${x.aashto.group} (${x.aashto.GI})` : '-'}; MDD ${f(x.comp.mdd, 3)} Mg/m3, OMC ${f(x.comp.omc, 1)}%; ${x.targets.map((q) => `CBR at ${q.t}% ${q.r ? fc(q.r.cbr) : '-'}`).join(', ')}`); });
-  H(`Assessment against ${M.specName}`); M.samples.forEach((x) => L.push(`${x.id}: ${x.comply.map((c) => `${c.layer} ${STATUS_LABEL[c.status]}`).join('; ')}`));
-  if (R.field.length) { H('Field compaction control'); R.field.forEach((r) => L.push(`${r.id} ${r.location} (${r.layer}): RC ${f(r.rc, 1)}% (required ${r.required ?? '-'}%) ${r.pass === null ? '' : r.pass ? 'PASS' : 'FAIL'}`)); }
-  if (R.dcpHas) { H('DCP survey'); R.dcpStats.forEach((b) => L.push(`${b.name} (${b.from}-${b.to} mm): mean CBR ${fcbr(b.mean)}, 10th percentile ${fcbr(b.p10)}, lowest ${fcbr(b.min)}`)); }
-  const rmA = rmReportAgg(), rmS = rmReportStab();
+  const LN = [['grading', 'grading', 'grading'], ['grading', 'hyd', 'hydrometer'], ['limits', 'limits', 'Atterberg limits'], ['compaction', 'comp', 'compaction'], ['cbr', 'cbr', 'CBR']].filter(([k]) => rp(k));
+  if (M.samples.length) H('Scope of testing'); M.samples.forEach((x) => L.push(`${x.id}, ${x.p.location || ''}, depth ${x.p.depth || '-'} m: ${LN.filter((c) => x.has[c[1]]).map((c) => c[2]).join(', ')}`));
+  if (M.samples.length) H('Laboratory test results');
+  M.samples.forEach((x) => { const fr = x.gr.fractions || {}, cls = [x.uscs && x.uscs.symbol ? `USCS ${x.uscs.symbol}` : '', x.aashto && x.aashto.group ? `AASHTO ${x.aashto.group} (${x.aashto.GI})` : ''].filter(Boolean).join(', ');
+    L.push(`${x.id}: ${x.p.description || ''}`);
+    if (rp('grading')) L.push(`  Gravel/sand/fines ${f(fr.gravel, 0)}/${f(fr.sand, 0)}/${f(fr.fines, 0)}%${x.gr.hasFine ? `, silt ${f(fr.silt, 0)}%, clay ${f(fr.clay, 0)}%` : ''}; GM ${f(x.gr.GM, 2)}`);
+    if (rp('limits')) L.push(`  LL ${x.lim.LL ?? '-'}, PI ${x.lim.nonPlastic ? 'NP' : x.lim.PI ?? '-'}, LS ${f(x.lim.LS, 1)}${rp('grading') ? `, PM ${x.PM ?? '-'}` : ''}`);
+    if (cls) L.push(`  ${cls}`);
+    if (rp('compaction')) L.push(`  MDD ${f(x.comp.mdd, 3)} Mg/m3, OMC ${f(x.comp.omc, 1)}%`);
+    if (rp('cbr')) L.push(`  ${x.targets.map((q) => `CBR at ${q.t}% ${q.r ? fc(q.r.cbr) : '-'}`).join(', ')}`); });
+  if (rp('spec')) { H(`Assessment against ${M.specName}`); M.samples.forEach((x) => L.push(`${x.id}: ${x.comply.map((c) => `${c.layer} ${STATUS_LABEL[c.status]}`).join('; ')}`)); const u = rpUncovNote(M.samples.flatMap((x) => x.comply)); if (u) L.push(u); }
+  if (rp('field')) { H('Field compaction control'); R.field.forEach((r) => L.push(`${r.id} ${r.location} (${r.layer}): RC ${f(r.rc, 1)}% (required ${r.required ?? '-'}%) ${r.pass === null ? '' : r.pass ? 'PASS' : 'FAIL'}`)); }
+  if (rp('dcp')) { H('DCP survey'); R.dcpStats.forEach((b) => L.push(`${b.name} (${b.from}-${b.to} mm): mean CBR ${fcbr(b.mean)}, 10th percentile ${fcbr(b.p10)}, lowest ${fcbr(b.min)}`)); }
+  const rmA = rp('agg') ? rmReportAgg() : [], rmS = rp('stab') ? rmReportStab() : [];
   if (rmA.length) { H('Aggregate tests'); rmA.forEach(({ a, r }) => L.push(`${a.id} ${a.size || ''}: LAA ${r.laa.value ?? '-'}%, ACV ${r.acv.value ?? '-'}%, 10% FACT ${r.tfvDry.value ?? '-'}/${r.tfvWet.value ?? '-'} kN, FI ${r.fi.value ?? '-'}%${r.spec ? `; ${r.spec.name}: ${STATUS_LABEL[r.status]}` : ''}`)); }
   if (rmS.length) { H('Stabilisation design'); rmS.forEach(({ d, D }) => L.push(`${d.id} ${d.material}: ${d.stabiliser}, ICL ${D.icl ?? '-'}%, design content ${D.design ?? '-'}%`)); }
-  if (S.sd.include) { H('Surface dressing design'); sdSummaryText().forEach((l) => L.push(l.trim())); }
+  if (rp('seal')) { H('Surface dressing design'); sdSummaryText().forEach((l) => L.push(l.trim())); }
   foundText(H, L);
-  slopeText(H, L);
-  wallText(H, L);
-  concText(H, L);
-  H('Conclusions'); M.con.forEach((t, i) => L.push(`${i + 1}. ${t}`));
-  H('Recommendations'); M.recs.forEach((t, i) => L.push(`${i + 1}. ${t}`));
+  if (rp('slope')) slopeText(H, L);
+  if (rp('wall')) wallText(H, L);
+  if (rp('conc')) concText(H, L);
+  if (M.con.length) H('Conclusions'); M.con.forEach((t, i) => L.push(`${i + 1}. ${t}`));
+  if (M.recs.length) H('Recommendations'); M.recs.forEach((t, i) => L.push(`${i + 1}. ${t}`));
   L.push('', `Prepared by: ${M.Rp.preparedBy}   Checked by: ${M.Rp.checkedBy}   Approved by: ${M.Rp.approvedBy}`);
   return L.join('\n');
 }
 function renderReport() {
   const M = buildReport();
   return `<section class="panel">
-    <div class="sheet noprint"><h2>Report details</h2><p class="sub">The report draws on every sample saved to the project (Sample tab), the field compaction tests, the DCP survey and the surface dressing design. ${M.samples.length} sample${M.samples.length === 1 ? '' : 's'} included: ${M.samples.map((x) => esc(x.id) + (x.saved ? '' : ' (not saved)')).join(', ')}.</p>
+    ${rpPicker()}
+    <div class="sheet noprint"><h2>Report details</h2><p class="sub">${M.samples.length ? `${M.samples.length} sample${M.samples.length === 1 ? '' : 's'} included: ${M.samples.map((x) => esc(x.id) + (x.saved ? '' : ' (not saved)')).join(', ')}.` : 'No sample is included.'}${M.leftOut.length ? ` Left out, with no results among the tests ticked: ${M.leftOut.map(esc).join(', ')}.` : ''}${!sampleIdOf(S) && Object.values(rpLabHas(R)).some(Boolean) ? ' <b>The open sample has no Sample ID, so it is not in the report: enter one on the Sample tab.</b>' : ''}</p>
       <div class="fields">${field('Report title', 'report.title', { wide: true, ph: M.title })}${field('Reference no.', 'report.ref')}${field('Revision', 'report.rev', { ph: '0' })}${sel('report.status', { 'Draft for review': 'Draft for review', 'For comment': 'For comment', Final: 'Final', 'Final (revised)': 'Final (revised)' }, S.report.status, 'Status')}${field('Date of issue', 'report.date', { ph: 'dd/mm/yyyy' })}${field('Road or site', 'report.site', { wide: true, ph: S.project.location || 'for example: Feeder road km 4+200 to 9+800' })}
         ${field('Consultant / laboratory', 'report.consultant', { wide: true })}${field('Prepared by', 'report.preparedBy')}${field('Checked by', 'report.checkedBy')}${field('Approved by', 'report.approvedBy')}</div><div class="fields">${chk('report.confidential', 'Mark the report as confidential to the client')}</div>
       <div class="fields" style="margin-top:12px"><div class="field wide"><label for="f-report.intro">Introduction <span class="unit">(leave blank for the standard text; blank line between paragraphs)</span></label><textarea id="f-report.intro" data-bind="report.intro" placeholder="${esc(M.intro.join('\n\n'))}">${esc(S.report.intro)}</textarea></div>
@@ -6673,58 +6724,74 @@ function specOut() {
     <table><tbody>${r.checks.map((k) => `<tr><td>${esc(k.name)}${k.note ? ` <span class="unit">(${k.note})</span>` : ''}</td><td class="num">${fmtCheck(k)}</td><td class="num">${k.nolimit ? '—' : esc(k.limit)}</td><td>${passCell(k)}</td></tr>`).join('') || '<tr><td>No checks set for this layer</td></tr>'}</tbody></table></div>`).join('')}</div>`;
 }
 
-function renderSummary() {
+// the open sample as the Summary shows it: fn runs with the tests that are left out taken away, and is given the scoped checks
+function summaryScope(fn) {
+  const lab = rpLabHas(R); RP = rpScope(lab, false);
+  const run = () => { RP.rows = G.scopeCompliance(R.comply, rpCovers()); return fn(); };
+  return RP_LAB.some((k) => rpParts()[k] === false) ? withSample(rpMask(pickSample(S), rp('field')), run) : run();
+}
+function renderSummary() { return summaryScope(summaryHtml); }
+function summaryHtml() {
   const p = S.project, comp = R.comp, cm = G.COMPACTION_METHODS[S.compaction.method], bm = G.CBR_METHODS[S.cbr.method];
-  const targets = targetsOf();
-  const allWarn = [...(R.gr.warnings || []).map((w) => `Grading: ${w}`), ...R.lim.warnings.map((w) => `Limits: ${w}`), ...comp.warnings, ...R.specs.flatMap((s) => s.warnings.map((w) => `Specimen ${s.label}: ${w}`))];
-  return `<section class="panel"><article class="report">
-    <div class="report-head"><div><h2>Laboratory test results</h2><div style="color:var(--muted)">${esc(p.name)}</div></div>
+  const targets = targetsOf(), any = RP_SUMMARY.some(rp);
+  const allWarn = [...(rp('grading') ? R.gr.warnings || [] : []).map((w) => `Grading: ${w}`), ...(rp('limits') ? R.lim.warnings : []).map((w) => `Limits: ${w}`), ...(rp('compaction') ? comp.warnings : []), ...(rp('cbr') ? R.specs : []).flatMap((s) => s.warnings.map((w) => `Specimen ${s.label}: ${w}`))];
+  return `<section class="panel">${rpPicker(RP_SUMMARY)}<article class="report">
+    <div class="report-head"><div><h2>${rpAnyLab() || !any ? 'Laboratory test results' : 'Summary of results'}</h2><div style="color:var(--muted)">${esc(p.name)}</div></div>
       <div class="doc">Sample ${esc(p.sampleId)}<br>${esc(p.date || 'Date not entered')}</div></div>
     <dl class="kv"><div><dt>Client</dt><dd>${esc(p.client)}</dd></div><div><dt>Location</dt><dd>${esc(p.location)}</dd></div><div><dt>Depth (m)</dt><dd>${esc(p.depth)}</dd></div>
-      <div><dt>Description</dt><dd>${esc(p.description)}</dd></div><div><dt>Grading</dt><dd>${esc(G.SIEVE_SETS[S.grading.set].label)}${R.gr.hasFine ? `, hydrometer ${S.hyd.type === 'ASTM' ? 'ASTM D7928' : 'BS 1377-2 cl. 9.5'}` : ''}</dd></div><div><dt>Limits</dt><dd>${esc(G.LIMIT_METHODS[S.limits.method].label)}</dd></div><div><dt>Compaction</dt><dd>${esc(cm.label)}</dd></div><div><dt>CBR</dt><dd>${esc(bm.label)}, soaked</dd></div><div><dt>Specification</dt><dd>${esc(spec().name)}</dd></div></dl>
-    <div><h3>Key results</h3><div class="results">
-      <div class="result key"><span class="lbl">MDD</span><span class="v">${f(comp.mdd, 3)}<small>Mg/m³</small></span></div>
-      <div class="result key"><span class="lbl">OMC</span><span class="v">${f(comp.omc, 1)}<small>%</small></span></div>
-      ${targets.map((t) => { const r = G.cbrAtCompaction(R.specs, t); return `<div class="result"><span class="lbl">CBR at ${t}% MDD</span><span class="v">${r ? fc(r.cbr) : '—'}<small>%</small></span>${r && r.extrapolated ? '<span class="s">extrapolated</span>' : ''}</div>`; }).join('')}
-      <div class="result"><span class="lbl">LL / PL / PI</span><span class="v" style="font-size:18px">${R.lim.LL ?? '—'} / ${R.lim.nonPlastic ? 'NP' : R.lim.PL ?? '—'} / ${R.lim.nonPlastic ? 'NP' : R.lim.PI ?? '—'}</span></div>
-      <div class="result"><span class="lbl">Gravel / sand / fines</span><span class="v" style="font-size:18px">${f(R.gr.fractions && R.gr.fractions.gravel, 0)} / ${f(R.gr.fractions && R.gr.fractions.sand, 0)} / ${f(R.gr.fractions && R.gr.fractions.fines, 0)}</span><span class="s">%${R.gr.hasFine ? ` · silt ${f(R.gr.fractions.silt, 0)}, clay ${f(R.gr.fractions.clay, 0)}` : ''}</span></div>
-      <div class="result"><span class="lbl">PM / LS / GM</span><span class="v" style="font-size:18px">${R.PM ?? '—'} / ${f(R.lim.LS, 1)} / ${f(R.gr.GM, 2)}</span></div>
-    </div></div>
-    <div><h3>Classification</h3>${classCard()}</div>
-    <div class="grid2"><div><h3>Particle size distribution</h3>${envLegend()}${gradingChart(R.gr, true)}</div><div><h3>Plasticity chart</h3>${plasticityChart(R.lim, true)}</div></div>
-    <div class="grid2"><div><h3>Compaction curve</h3>${compactionChart(comp, true)}</div><div><h3>CBR against density</h3>${cbrDensityChart(R.specs, true)}</div></div>
-    <div><h3>CBR specimens</h3>${cbrDenOut().replace(/^<div class="grid2"><div>[\s\S]*?<\/div><div class="tbl-wrap">/, '<div class="tbl-wrap">').replace(/<\/div><\/div>$/, '</div>')}</div>
-    <div><h3>Specification check: ${esc(spec().name)}</h3>${jobSel().length ? `<p class="sub" style="margin:0 0 8px">Layers on this job: ${jobSel().map(esc).join(', ')}</p>` : ''}<div class="verdict">${verdictText()}</div>
-      <div class="tbl-wrap"><table><thead><tr><th>Layer</th><th>Result</th><th>Checks</th></tr></thead><tbody>${R.comply.map((r) => `<tr><td>${esc(r.layer)}</td><td style="text-align:left">${pill(r.status)}</td><td style="text-align:left;white-space:normal">${r.checks.map((k) => `${esc(k.name)} ${fmtCheck(k)} (${k.nolimit ? 'limit not set' : esc(k.limit)})${k.note ? ` ${esc(k.note)}` : ''}`).join('; ')}</td></tr>`).join('')}</tbody></table></div></div>
-    ${R.field.length ? `<div><h3>Field compaction</h3><div class="tbl-wrap"><table><thead><tr><th>Test no.</th><th style="text-align:left">Location</th><th style="text-align:left">Layer</th><th>Dry density (Mg/m³)</th><th>RC (%)</th><th>Required (%)</th><th style="text-align:left">Result</th></tr></thead><tbody>${R.field.map((r) => `<tr><td>${esc(r.id)}</td><td style="text-align:left">${esc(r.location)}</td><td style="text-align:left">${esc(r.layer)}</td><td class="num">${f(r.dry, 3)}</td><td class="num">${f(r.rc, 1)}</td><td class="num">${r.required ?? '—'}</td><td style="text-align:left">${fieldPass(r)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
-    ${S.sd.include ? `<div><h3>Surface dressing design</h3><p class="sub" style="margin:0 0 8px">${esc(SD_TREAT[S.sd.treatment])}. GHA Surface Dressing Manual (2005).</p>${sdOut()}</div>` : ''}
-    ${R.dcpHas ? `<div><h3>DCP survey</h3><p class="sub" style="margin:0 0 8px">${S.dcp.points.length} test points. ${esc(G.DCP_CORRELATIONS[S.dcp.correlation].label)}. In-situ values at field moisture.</p>${dcpLegend()}${dcpChainageChart()}${dcpStatsTable()}${dcpSectionsTable()}</div>` : ''}
+      <div><dt>Description</dt><dd>${esc(p.description)}</dd></div>${rp('grading') ? `<div><dt>Grading</dt><dd>${esc(G.SIEVE_SETS[S.grading.set].label)}${R.gr.hasFine ? `, hydrometer ${S.hyd.type === 'ASTM' ? 'ASTM D7928' : 'BS 1377-2 cl. 9.5'}` : ''}</dd></div>` : ''}${rp('limits') ? `<div><dt>Limits</dt><dd>${esc(G.LIMIT_METHODS[S.limits.method].label)}</dd></div>` : ''}${rp('compaction') ? `<div><dt>Compaction</dt><dd>${esc(cm.label)}</dd></div>` : ''}${rp('cbr') ? `<div><dt>CBR</dt><dd>${esc(bm.label)}, soaked</dd></div>` : ''}${rp('spec') ? `<div><dt>Specification</dt><dd>${esc(spec().name)}</dd></div>` : ''}</dl>
+    ${any ? '' : '<p>Nothing is included yet. Enter results on the test tabs, or tick what you need above.</p>'}
+    ${rpAnyLab() ? `<div><h3>Key results</h3><div class="results">
+      ${rp('compaction') ? `<div class="result key"><span class="lbl">MDD</span><span class="v">${f(comp.mdd, 3)}<small>Mg/m³</small></span></div>
+      <div class="result key"><span class="lbl">OMC</span><span class="v">${f(comp.omc, 1)}<small>%</small></span></div>` : ''}
+      ${(rp('cbr') ? targets : []).map((t) => { const r = G.cbrAtCompaction(R.specs, t); return `<div class="result"><span class="lbl">CBR at ${t}% MDD</span><span class="v">${r ? fc(r.cbr) : '—'}<small>%</small></span>${r && r.extrapolated ? '<span class="s">extrapolated</span>' : ''}</div>`; }).join('')}
+      ${rp('limits') ? `<div class="result"><span class="lbl">LL / PL / PI</span><span class="v" style="font-size:18px">${R.lim.LL ?? '—'} / ${R.lim.nonPlastic ? 'NP' : R.lim.PL ?? '—'} / ${R.lim.nonPlastic ? 'NP' : R.lim.PI ?? '—'}</span></div>` : ''}
+      ${rp('grading') ? `<div class="result"><span class="lbl">Gravel / sand / fines</span><span class="v" style="font-size:18px">${f(R.gr.fractions && R.gr.fractions.gravel, 0)} / ${f(R.gr.fractions && R.gr.fractions.sand, 0)} / ${f(R.gr.fractions && R.gr.fractions.fines, 0)}</span><span class="s">%${R.gr.hasFine ? ` · silt ${f(R.gr.fractions.silt, 0)}, clay ${f(R.gr.fractions.clay, 0)}` : ''}</span></div>` : ''}
+      ${(() => { const q = [rp('grading') && rp('limits') ? ['PM', R.PM ?? '—'] : null, rp('limits') ? ['LS', f(R.lim.LS, 1)] : null, rp('grading') ? ['GM', f(R.gr.GM, 2)] : null].filter(Boolean); return q.length ? `<div class="result"><span class="lbl">${q.map((x) => x[0]).join(' / ')}</span><span class="v" style="font-size:18px">${q.map((x) => x[1]).join(' / ')}</span></div>` : ''; })()}
+    </div></div>` : ''}
+    ${rp('limits') || rp('grading') ? `<div><h3>Classification</h3>${classCard()}</div>` : ''}
+    ${(() => { const c = [rp('grading') ? `<h3>Particle size distribution</h3>${rp('spec') ? envLegend() : ''}${gradingChart(R.gr, true)}` : '', rp('limits') ? `<h3>Plasticity chart</h3>${plasticityChart(R.lim, true)}` : '', rp('compaction') ? `<h3>Compaction curve</h3>${compactionChart(comp, true)}` : '', rp('cbr') ? `<h3>CBR against density</h3>${cbrDensityChart(R.specs, true)}` : ''].filter(Boolean);
+      return c.reduce((h, t, k) => (k % 2 ? h : `${h}<div class="grid2"><div>${t}</div><div>${c[k + 1] || ''}</div></div>`), ''); })()}
+    ${rp('cbr') ? `<div><h3>CBR specimens</h3>${cbrDenOut().replace(/^<div class="grid2"><div>[\s\S]*?<\/div><div class="tbl-wrap">/, '<div class="tbl-wrap">').replace(/<\/div><\/div>$/, '</div>')}</div>` : ''}
+    ${rp('spec') ? `<div><h3>Specification check: ${esc(spec().name)}</h3>${jobSel().length ? `<p class="sub" style="margin:0 0 8px">Layers on this job: ${jobSel().map(esc).join(', ')}</p>` : ''}<div class="verdict">${RP.rows.some((r) => r.uncovered.length) ? esc(rpVerdict(RP.rows)) : verdictText()}</div>
+      <div class="tbl-wrap"><table><thead><tr><th>Layer</th><th>Result</th><th>Checks</th></tr></thead><tbody>${RP.rows.map((r) => `<tr><td>${esc(r.layer)}</td><td style="text-align:left">${pill(r.status)}</td><td style="text-align:left;white-space:normal">${r.checks.map((k) => `${esc(k.name)} ${fmtCheck(k)} (${k.nolimit ? 'limit not set' : esc(k.limit)})${k.note ? ` ${esc(k.note)}` : ''}`).join('; ') || 'None covered'}</td></tr>`).join('')}</tbody></table></div>${rpUncovNote(RP.rows) ? `<p class="sub">${esc(rpUncovNote(RP.rows))}</p>` : ''}</div>` : ''}
+    ${rp('field') ? `<div><h3>Field compaction</h3><div class="tbl-wrap"><table><thead><tr><th>Test no.</th><th style="text-align:left">Location</th><th style="text-align:left">Layer</th><th>Dry density (Mg/m³)</th><th>RC (%)</th><th>Required (%)</th><th style="text-align:left">Result</th></tr></thead><tbody>${R.field.map((r) => `<tr><td>${esc(r.id)}</td><td style="text-align:left">${esc(r.location)}</td><td style="text-align:left">${esc(r.layer)}</td><td class="num">${f(r.dry, 3)}</td><td class="num">${f(r.rc, 1)}</td><td class="num">${r.required ?? '—'}</td><td style="text-align:left">${fieldPass(r)}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+    ${rp('seal') ? `<div><h3>Surface dressing design</h3><p class="sub" style="margin:0 0 8px">${esc(SD_TREAT[S.sd.treatment])}. GHA Surface Dressing Manual (2005).</p>${sdOut()}</div>` : ''}
+    ${rp('dcp') ? `<div><h3>DCP survey</h3><p class="sub" style="margin:0 0 8px">${S.dcp.points.length} test points. ${esc(G.DCP_CORRELATIONS[S.dcp.correlation].label)}. In-situ values at field moisture.</p>${dcpLegend()}${dcpChainageChart()}${dcpStatsTable()}${dcpSectionsTable()}</div>` : ''}
     ${allWarn.length ? `<div><h3>Remarks</h3>${notes(allWarn)}</div>` : ''}
     <div class="signoff"><div><b>${esc(p.testedBy)}</b>Tested by</div><div><b>${esc(p.checkedBy)}</b>Checked by</div><div><b></b>Approved (engineer)</div></div>
-    <p class="foot">Results are computed from the entered readings and must be checked by a competent engineer before issue. MDD and OMC are taken from a least-squares fit of the test points.</p>
+    <p class="foot">Results are computed from the entered readings and must be checked by a competent engineer before issue.${rp('compaction') ? ' MDD and OMC are taken from a least-squares fit of the test points.' : ''}</p>
   </article>
   <div class="sheet"><h2>Use in your report</h2><p class="sub">Copy the results as plain text to paste into a Word report.</p><div class="btns" style="margin-top:0"><button class="btn primary" data-act="copytext">Copy results as text</button></div></div>
   </section>`;
 }
 
-function summaryText() {
+function summaryText() { return summaryScope(summaryLines); }
+function summaryLines() {
   const p = S.project, comp = R.comp;
-  const lines = [`LABORATORY TEST RESULTS`, `Project: ${p.name}`, `Sample: ${p.sampleId}   Location: ${p.location}   Depth: ${p.depth} m`, `Description: ${p.description}`, '',
-    `Compaction (${G.COMPACTION_METHODS[S.compaction.method].label}): MDD = ${f(comp.mdd, 3)} Mg/m3, OMC = ${f(comp.omc, 1)} %`, '',
-    `CBR (${G.CBR_METHODS[S.cbr.method].label}, soaked):`];
+  const lines = [rpAnyLab() ? `LABORATORY TEST RESULTS` : 'SUMMARY OF RESULTS', `Project: ${p.name}`, `Sample: ${p.sampleId}   Location: ${p.location}   Depth: ${p.depth} m`, `Description: ${p.description}`];
+  if (rp('compaction')) lines.push('', `Compaction (${G.COMPACTION_METHODS[S.compaction.method].label}): MDD = ${f(comp.mdd, 3)} Mg/m3, OMC = ${f(comp.omc, 1)} %`);
+  if (rp('cbr')) {
+  lines.push('', `CBR (${G.CBR_METHODS[S.cbr.method].label}, soaked):`);
   R.specs.forEach((s) => lines.push(`  Specimen ${s.label} (${s.blows} blows): dry density ${f(s.dry, 3)} Mg/m3 (${f(s.rel, 1)}% MDD), swell ${f(s.swell, 2)}%, CBR ${fc(s.cbr)}%`));
   targetsOf().forEach((t) => { const r = G.cbrAtCompaction(R.specs, t); lines.push(`  CBR at ${t}% MDD: ${r ? fc(r.cbr) : '-'}%${r && r.extrapolated ? ' (extrapolated)' : ''}`); });
+  }
   const fr = R.gr.fractions || {};
+  if (rp('grading')) {
   lines.push('', `Grading: gravel ${f(fr.gravel, 0)}%, sand ${f(fr.sand, 0)}%, fines ${f(fr.fines, 0)}%; Cu ${f(R.gr.Cu, 1)}, Cc ${f(R.gr.Cc, 2)}, grading modulus ${f(R.gr.GM, 2)}`);
   if (R.gr.ok) lines.push('  % passing: ' + R.gr.rows.filter((r) => !r.hydro).map((r) => `${r.size} mm ${f(r.passing, 0)}`).join(', '));
   if (R.gr.hasFine) lines.push(`  Hydrometer (${S.hyd.type === 'ASTM' ? 'ASTM D7928' : 'BS 1377-2 cl. 9.5'}): silt ${f(R.gr.fractions.silt, 0)}%, clay ${f(R.gr.fractions.clay, 0)}%; ` + R.gr.rows.filter((r) => r.hydro).map((r) => `${f(r.size, 4)} mm ${f(r.passing, 1)}`).join(', '));
-  lines.push(`Atterberg limits: LL ${R.lim.LL ?? '-'}%, PL ${R.lim.nonPlastic ? 'NP' : (R.lim.PL ?? '-') + '%'}, PI ${R.lim.nonPlastic ? 'NP' : (R.lim.PI ?? '-') + '%'}, linear shrinkage ${f(R.lim.LS, 1)}%, plasticity modulus ${R.PM ?? '-'}`);
-  lines.push(`Classification: USCS ${(R.uscs && R.uscs.symbol) || '-'}${R.uscs && R.uscs.name ? ' (' + R.uscs.name + ')' : ''}; AASHTO ${(R.aashto && R.aashto.group) ? R.aashto.group + ' (' + R.aashto.GI + ')' : '-'}; BS 5930 ${(R.bs && R.bs.symbol) || '-'}`, '', 'Specification check:');
-  lines.splice(lines.length - 1, 1, `Specification check (${spec().name}):`);
-  R.comply.forEach((r) => { lines.push(`  ${r.layer}: ${STATUS_LABEL[r.status]}`); const env = r.checks.find((k) => k.kind === 'envelope'); if (env && env.note) lines.push(`    Grading ${env.note}`); });
-  if (R.field.length) { lines.push('', 'Field compaction:'); R.field.forEach((r) => lines.push(`  ${r.id} ${r.location} (${r.layer}): dry density ${f(r.dry, 3)} Mg/m3, RC ${f(r.rc, 1)}% (required ${r.required ?? '-'}%) ${r.pass === null ? '' : r.pass ? 'PASS' : 'FAIL'}`)); }
-  if (S.sd.include) lines.push('', ...sdSummaryText());
-  if (R.dcpHas) {
+  }
+  if (rp('limits')) lines.push(`Atterberg limits: LL ${R.lim.LL ?? '-'}%, PL ${R.lim.nonPlastic ? 'NP' : (R.lim.PL ?? '-') + '%'}, PI ${R.lim.nonPlastic ? 'NP' : (R.lim.PI ?? '-') + '%'}, linear shrinkage ${f(R.lim.LS, 1)}%, ${rp('grading') ? `plasticity modulus ${R.PM ?? '-'}` : ''}`);
+  if (rp('limits') || rp('grading')) lines.push(`Classification: USCS ${(R.uscs && R.uscs.symbol) || '-'}${R.uscs && R.uscs.name ? ' (' + R.uscs.name + ')' : ''}; AASHTO ${(R.aashto && R.aashto.group) ? R.aashto.group + ' (' + R.aashto.GI + ')' : '-'}; BS 5930 ${(R.bs && R.bs.symbol) || '-'}`);
+  if (rp('spec')) {
+  lines.push('', `Specification check (${spec().name}):`);
+  RP.rows.forEach((r) => { lines.push(`  ${r.layer}: ${STATUS_LABEL[r.status]}`); const env = r.checks.find((k) => k.kind === 'envelope'); if (env && env.note) lines.push(`    Grading ${env.note}`); });
+  if (rpUncovNote(RP.rows)) lines.push(`  ${rpUncovNote(RP.rows)}`);
+  }
+  if (rp('field')) { lines.push('', 'Field compaction:'); R.field.forEach((r) => lines.push(`  ${r.id} ${r.location} (${r.layer}): dry density ${f(r.dry, 3)} Mg/m3, RC ${f(r.rc, 1)}% (required ${r.required ?? '-'}%) ${r.pass === null ? '' : r.pass ? 'PASS' : 'FAIL'}`)); }
+  if (rp('seal')) lines.push('', ...sdSummaryText());
+  if (rp('dcp')) {
     lines.push('', `DCP survey (${G.DCP_CORRELATIONS[S.dcp.correlation].label}; in-situ CBR at field moisture):`);
     R.dcp.forEach((a, i) => { const p = S.dcp.points[i]; lines.push(`  ${p.id} ${p.chainage} ${p.offset}: ${a.bands.map((b) => `${b.name} ${fcbr(b.cbr)}`).join(', ')}; DSN800 ${a.dsn800 === null ? '-' : Math.round(a.dsn800)}`); });
     R.dcpStats.forEach((b) => lines.push(`  ${b.name} (${b.from}-${b.to} mm): mean CBR ${fcbr(b.mean)}, 10th percentile ${fcbr(b.p10)}, lowest ${fcbr(b.min)}${b.minCbr !== null ? `, ${b.below} of ${b.n} points below ${b.minCbr}` : ''}`));
@@ -7438,63 +7505,65 @@ function groundSummary(k) {
 }
 function foundMethods(meth) {
   paveMethods(meth);
-  rehabMethods(meth);
-  gravelMethods(meth);
-  drainMethods(meth);
-  labMethods(meth);
+  if (rp('rehab')) rehabMethods(meth);
+  if (rp('gravel')) gravelMethods(meth);
+  if (rp('drain')) drainMethods(meth);
+  if (rp('lab')) labMethods(meth);
   if (!R.bhHas) return;
-  meth.add('Boreholes: BS 5930:2015; SPT BS EN ISO 22476-3, N60 with energy, rod length and borehole diameter corrections');
-  meth.add(`Parameters: characteristic values as cautious estimates of the mean; sands ${GF.PHI_METHODS[S.fdn.phiMethod].label}; clays Stroud (1974) and Stroud & Butler (1975)`);
-  if (R.shalHas) meth.add(`Shallow foundations: BS EN 1997-1 Annex D, ${GF.METHODS[S.fdn.shallow.method]}; settlement ${R.settle && R.settle.ok ? R.settle.method : 'not calculated'}`);
-  if (R.pileHas) meth.add(`Piles: ${GF.PILE_TYPES[R.pile.type]}`);
+  if (rp('bh')) meth.add('Boreholes: BS 5930:2015; SPT BS EN ISO 22476-3, N60 with energy, rod length and borehole diameter corrections');
+  if (rp('bh') || rp('fdn')) meth.add(`Parameters: characteristic values as cautious estimates of the mean; sands ${GF.PHI_METHODS[S.fdn.phiMethod].label}; clays Stroud (1974) and Stroud & Butler (1975)`);
+  if (R.shalHas && rp('fdn')) meth.add(`Shallow foundations: BS EN 1997-1 Annex D, ${GF.METHODS[S.fdn.shallow.method]}; settlement ${R.settle && R.settle.ok ? R.settle.method : 'not calculated'}`);
+  if (R.pileHas && rp('fdn')) meth.add(`Piles: ${GF.PILE_TYPES[R.pile.type]}`);
 }
 function foundReport(add) {
   paveReport(add);
-  rehabReport(add);
-  gravelReport(add);
-  drainReport(add);
-  if (!R.bhHas) { labReport(add); return; }
+  if (rp('rehab')) rehabReport(add);
+  if (rp('gravel')) gravelReport(add);
+  if (rp('drain')) drainReport(add);
+  const lab = () => { if (rp('lab')) labReport(add); };
+  if (!R.bhHas) { lab(); return; }
   const bhs = S.bh.list.map((b, k) => ({ b, A: R.bhA[k], k })).filter((x) => x.A.strata.length);
-  add('Ground investigation', `<div class="tbl-wrap"><table>${thr(['<Borehole', '<Location', 'Ground level (m)', 'Depth (m)', '<Method', 'Water struck / standing (m)', 'SPT'])}<tbody>
+  if (rp('bh')) add('Ground investigation', `<div class="tbl-wrap"><table>${thr(['<Borehole', '<Location', 'Ground level (m)', 'Depth (m)', '<Method', 'Water struck / standing (m)', 'SPT'])}<tbody>
     ${bhs.map(({ b, A }) => `<tr><td style="text-align:left">${esc(b.id)}</td><td style="text-align:left">${esc(b.location)}</td><td class="num">${esc(b.gl || '—')}</td><td class="num">${f(A.depth, 2)}</td><td style="text-align:left">${esc(BH_METHODS[b.method] || '')}</td><td class="num">${esc(b.waterStruck || '—')} / ${esc(b.waterStanding || '—')}</td><td class="num">${A.tests.filter((t) => t.N !== null).length}</td></tr>`).join('')}</tbody></table></div>
     ${bhs.map(({ k }) => `<p>${esc(groundSummary(k))}</p>`).join('')}
     ${bhs.map(({ b, A }) => `<h4>Borehole log ${esc(b.id)}</h4>${bhLog(b, A, true)}${b.remarks ? `<p class="sub">${esc(b.remarks)}</p>` : ''}`).join('')}
     <h4>SPT N60 against depth</h4>${nDepthChart(true)}`);
-  labReport(add);
-  add('Geotechnical parameters', bhs.map(({ b, A }) => `<p><b>${esc(b.id)}</b></p><div class="tbl-wrap"><table>${thr(['Depth (m)', '<Stratum', 'N60 (char.)', `${gk('γ')} / ${gk('γ')}sat (kN/m³)`, 'cu (kPa)', `${gk("φ'")} (°)`, "c' (kPa)", 'mv (m²/MN)'])}<tbody>
+  lab();
+  if (rp('bh') || rp('fdn')) add('Geotechnical parameters', bhs.map(({ b, A }) => `<p><b>${esc(b.id)}</b></p><div class="tbl-wrap"><table>${thr(['Depth (m)', '<Stratum', 'N60 (char.)', `${gk('γ')} / ${gk('γ')}sat (kN/m³)`, 'cu (kPa)', `${gk("φ'")} (°)`, "c' (kPa)", 'mv (m²/MN)'])}<tbody>
     ${A.strata.map((L) => { const d = L.design, src = (key) => (L.from[key] === 'lab' ? '†' : L.from[key] === 'derived' ? '*' : '');
       return `<tr><td>${f(L.top, 1)}–${f(L.bottom, 1)}</td><td style="text-align:left;white-space:normal">${esc(L.desc || GF.SOILS[L.soil].label)}</td><td class="num">${f(L.nStats.k, 0)}</td><td class="num">${f(d.gamma, 1)} / ${f(d.gsat, 1)}</td>
         <td class="num">${d.cu !== null ? f(d.cu, 0) + src('cu') : '—'}</td><td class="num">${d.phi !== null ? f(d.phi, 1) + src('phi') : '—'}</td><td class="num">${d.c !== null ? f(d.c, 0) + src('c') : '—'}</td><td class="num">${d.mv !== null ? f(d.mv, 3) + src('mv') : '—'}</td></tr>`; }).join('')}</tbody></table></div>`).join('') + '<p class="sub">† from the laboratory tests in the stratum (Laboratory strength and consolidation tests); * derived from SPT correlations; other values entered by the engineer.</p>');
   const parts = [];
   if (R.shalHas) parts.push(`<h4>Shallow foundation (${esc(S.bh.list[bhIdx()].id)})</h4>${shallowOut()}${bearingChart(true)}`);
   if (R.pileHas) parts.push(`<h4>Piles (${esc(S.bh.list[bhIdx()].id)})</h4>${pileOut()}${pileChart(true)}`);
-  if (parts.length) add('Foundation design', parts.join(''));
+  if (parts.length && rp('fdn')) add('Foundation design', parts.join(''));
 }
 function foundConclusions(con, recs) {
   paveConclusions(con, recs);
-  rehabConclusions(con, recs);
-  gravelConclusions(con, recs);
-  drainConclusions(con, recs);
+  if (rp('rehab')) rehabConclusions(con, recs);
+  if (rp('gravel')) gravelConclusions(con, recs);
+  if (rp('drain')) drainConclusions(con, recs);
   if (!R.bhHas) return;
-  S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) con.push(`Ground conditions, ${t}`); });
-  if (R.shalHas) {
+  if (rp('bh')) S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) con.push(`Ground conditions, ${t}`); });
+  if (R.shalHas && rp('fdn')) {
     con.push(shallowVerdict());
     const lim = R.shalLim, g = R.shal.geom;
     if (lim && lim.value !== null) recs.push(`Pad and strip foundations ${g.Df ? `at ${f(g.Df, 2)} m depth ` : ''}on ${(R.shal.base.desc || GF.SOILS[R.shal.base.soil].label).replace(/\.$/, '')} may be designed for an allowable bearing pressure of ${Math.floor(lim.value / 5) * 5} kPa for a ${f(g.B, 2)} m base (governed by ${lim.governs}). Inspect each formation before concrete is placed; soft spots are to be removed and replaced with lean concrete.`);
     if (R.shal.zw !== null && R.shal.zw < g.Df + g.B) recs.push('Groundwater is close to the founding level: allow for dewatering of excavations.');
   }
-  if (R.pileHas) { con.push(pileVerdict()); recs.push('Confirm the pile design by a preliminary static load test (or working pile tests) before production piling, and record each pile against the borehole strata.'); }
+  if (R.pileHas && rp('fdn')) { con.push(pileVerdict()); recs.push('Confirm the pile design by a preliminary static load test (or working pile tests) before production piling, and record each pile against the borehole strata.'); }
 }
 function foundText(H, L) {
   paveText(H, L);
-  rehabText(H, L);
-  gravelText(H, L);
-  drainText(H, L);
-  if (!R.bhHas) { labText(H, L); return; }
-  H('Ground investigation'); S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) L.push(t); });
-  labText(H, L);
-  R.bhA.forEach((A, k) => { if (!A.strata.length) return; L.push('', `${S.bh.list[k].id} parameters:`); A.strata.forEach((x) => { const d = x.design; L.push(`  ${f(x.top, 1)}-${f(x.bottom, 1)} m ${GF.SOILS[x.soil].label}: N60 ${f(x.nStats.k, 0)}, cu ${d.cu !== null ? f(d.cu, 0) : '-'} kPa, phi' ${d.phi !== null ? f(d.phi, 1) : '-'}, mv ${d.mv !== null ? f(d.mv, 3) : '-'} m2/MN`); }); });
-  if (R.shalHas || R.pileHas) { H('Foundation design'); if (R.shalHas) L.push(shallowVerdict()); if (R.pileHas) L.push(pileVerdict()); }
+  if (rp('rehab')) rehabText(H, L);
+  if (rp('gravel')) gravelText(H, L);
+  if (rp('drain')) drainText(H, L);
+  const lab = () => { if (rp('lab')) labText(H, L); };
+  if (!R.bhHas) { lab(); return; }
+  if (rp('bh')) { H('Ground investigation'); S.bh.list.forEach((_, k) => { const t = groundSummary(k); if (t) L.push(t); }); }
+  lab();
+  if (rp('bh') || rp('fdn')) R.bhA.forEach((A, k) => { if (!A.strata.length) return; L.push('', `${S.bh.list[k].id} parameters:`); A.strata.forEach((x) => { const d = x.design; L.push(`  ${f(x.top, 1)}-${f(x.bottom, 1)} m ${GF.SOILS[x.soil].label}: N60 ${f(x.nStats.k, 0)}, cu ${d.cu !== null ? f(d.cu, 0) : '-'} kPa, phi' ${d.phi !== null ? f(d.phi, 1) : '-'}, mv ${d.mv !== null ? f(d.mv, 3) : '-'} m2/MN`); }); });
+  if (rp('fdn') && (R.shalHas || R.pileHas)) { H('Foundation design'); if (R.shalHas) L.push(shallowVerdict()); if (R.pileHas) L.push(pileVerdict()); }
 }
 
 /* ---------- Lab strength and consolidation tab ----------
@@ -8126,15 +8195,15 @@ function paveClick(a, btn, i) {
 
 /* ---------- report ---------- */
 function paveMethods(meth) {
-  mixMethods(meth);
-  if (!R.paveHas) return;
+  if (rp('mix')) mixMethods(meth);
+  if (!R.paveHas || !rp('pave')) return;
   meth.add('Design traffic: TRL Overseas Road Note 40, equivalence factors (P/8.16)^4.5 (ORN 31 Table 2.1); traffic classes ORN 31 Table 2.2, subgrade classes Table 3.1');
   if (R.paveOrn) meth.add(`Pavement design: TRL Overseas Road Note 31 (4th edition, 1993), structure catalogue Chart ${R.orn.chart}, Table 10.1 and Chapters 6–8; checked by the AASHTO Guide for Design of Pavement Structures (1993)`);
   else meth.add(`Pavement design: AASHTO Guide for Design of Pavement Structures (1993), ${GP.METHODS[S.pave.design.method].toLowerCase()}`);
 }
 function paveReport(add) {
-  mixReport(add);
-  if (!R.paveHas) return;
+  if (rp('mix')) mixReport(add);
+  if (!R.paveHas || !rp('pave')) return;
   const t = R.paveT, d = R.pave, c = R.paveCbr;
   const tr = t.ok ? `<div class="tbl-wrap"><table>${thr(['<Vehicle class', 'AADT', 'EF', 'AADT at opening', 'Cumulative (msa)'])}<tbody>${t.rows.filter((r) => r.aadt !== null).map((r) => `<tr><td style="text-align:left">${esc(r.name)}</td><td class="num">${f(r.aadt, 0)}</td><td class="num">${r.ef != null ? f(r.ef, 3) : '—'}</td><td class="num">${f(r.open, 0)}</td><td class="num">${r.cum != null ? msa(r.cum / 1e6) : '—'}</td></tr>`).join('')}
       <tr><td style="text-align:left"><b>Total</b></td><td></td><td></td><td></td><td class="num"><b>${msa(t.msa)}</b></td></tr></tbody></table></div>
@@ -8143,8 +8212,8 @@ function paveReport(add) {
     <h4>Pavement structure</h4>${R.paveOrn ? ornOut() : `<p>${esc(paveVerdict())}</p>${designOut()}`}${sectionsOut()}<h4>Quantities</h4>${quantOut()}`);
 }
 function paveConclusions(con, recs) {
-  mixConclusions(con, recs);
-  if (!R.paveHas) return;
+  if (rp('mix')) mixConclusions(con, recs);
+  if (!R.paveHas || !rp('pave')) return;
   con.push(paveVerdict());
   const d = R.pave, g = paveGov();
   recs.push(`Construct the pavement as designed: ${g.filter((L) => L.D > 0).map((L) => (L.code === 'SD' ? 'double surface dressing' : `${f(L.D, 0)} mm ${layName(L).toLowerCase()}${L.lifts > 1 ? ` in ${L.lifts} layers` : ''}`)).join(', ')}. Each material is to meet ${R.paveOrn ? 'Road Note 31 (Table 10.1, Chapters 6–8) and ' : ''}the specification for its layer, compacted to the required relative density.`);
@@ -8153,8 +8222,8 @@ function paveConclusions(con, recs) {
   if (!R.paveOrn && d.ok && R.paveSec.some((x) => x.d.ok && x.d.SN > d.SN + 0.05)) recs.push('Some uniform sections need a stronger pavement than the overall design CBR gives: check the section table and design those sections separately.');
 }
 function paveText(H, L) {
-  mixText(H, L);
-  if (!R.paveHas) return;
+  if (rp('mix')) mixText(H, L);
+  if (!R.paveHas || !rp('pave')) return;
   H('Pavement design');
   if (R.paveT.ok) L.push(`Design traffic ${msa(R.paveT.msa)} msa (${R.paveT.cls}) over ${R.paveT.N} years.`);
   L.push(`${R.paveCbr.note}: design CBR ${f(R.paveCbr.cbr, 1)}%.`, paveVerdict());
@@ -10434,12 +10503,14 @@ const GUIDE = {
     'Enter cube results to check conformity.'],
     ''],
   summary: ['A one-page summary of the laboratory results for the sample that is open.', [
-    'Check every result is there; empty boxes mean a test is not entered.',
+    'Under <b>What to include</b>, tick the tests you need. Tests with no data are left out by themselves.',
+    'Check every result is there.',
     'Copy the summary as text, or print it.'],
     'For the full project report use the Report tab.'],
-  report: ['The materials investigation report for the whole project.', [
+  report: ['The report for the whole project, with only the parts you choose.', [
+    'Under <b>What to include</b>, tick the tests and designs you need, for example only Grading and Atterberg limits. The choice is shared with the Summary and can be changed at any time; no data is deleted.',
     'Fill in the report details (prepared for, by, reference) and any further recommendations.',
-    'Read through the report: it covers every saved sample and every design entered on the other tabs.',
+    'Read through the report: it covers every saved sample that has results among the tests ticked.',
     'Press <b>Copy report for Word</b> and paste it into Word, or <b>Print or save as PDF</b>.'],
     'Charts and maps are included as sharp images when copied to Word.'],
 };
@@ -10448,6 +10519,77 @@ function guideHtml(tab) {
   const g = GUIDE[tab]; if (!g) return '';
   const [what, steps, tip] = g;
   return `<details class="share guide" style="margin:0 0 12px"${S.ui.guideOpen ? ' open' : ''}><summary>How to use this tab</summary><div style="margin-top:8px"><p>${what}</p><ol style="margin:6px 0 6px 20px;padding:0">${steps.map((s) => `<li style="margin:3px 0">${s}</li>`).join('')}</ol>${tip ? `<p class="sub">${tip}</p>` : ''}<p class="sub"><b>From Excel:</b> copy a block of cells, click the first box to fill in a table here, and paste. The values fill down and across in the order of the boxes, and rows are added where the table has an Add button.</p></div></details>`;
+}
+
+/* ---------- what the Summary and the Report include ----------
+   Inlined into the page script by build.js (at the SCOPEUI marker in app.html).
+   S.report.parts holds only the user's own choices: parts[key] = true or false. A part with no entry follows its data: it is
+   included as soon as something is entered on its tab. rp(key) says whether a part is printed.
+   A laboratory test that is left out is also taken out of the calculations of the report (rpMask), so that the
+   classification and the specification check rest only on the tests that the reader can see. */
+const RP_PARTS = [
+  ['Laboratory tests', [['grading', 'Grading', 'grading'], ['limits', 'Atterberg limits', 'limits'], ['compaction', 'Compaction', 'compaction'], ['cbr', 'CBR', 'cbr'], ['lab', 'Lab strength and consolidation', 'lab']]],
+  ['Assessment', [['spec', 'Specification check', 'spec'], ['pits', 'Borrow pits', 'pits']]],
+  ['Site and materials', [['field', 'Field density', 'road'], ['dcp', 'DCP survey', 'dcp'], ['agg', 'Aggregate tests', 'road'], ['stab', 'Stabilisation', 'road'], ['bh', 'Boreholes', 'bh']]],
+  ['Design', [['seal', 'Surface dressing', 'seal'], ['mix', 'Asphalt mix', 'mix'], ['pave', 'Pavement design', 'pave'], ['rehab', 'Rehabilitation', 'rehab'], ['gravel', 'Gravel roads', 'gravel'], ['drain', 'Drainage', 'drain'], ['fdn', 'Foundations', 'fdn'], ['slope', 'Slopes', 'slope'], ['wall', 'Retaining walls', 'wall'], ['conc', 'Concrete', 'conc']]],
+];
+const RP_LAB = ['grading', 'limits', 'compaction', 'cbr'], RP_SUMMARY = ['grading', 'limits', 'compaction', 'cbr', 'spec', 'field', 'dcp', 'seal'];
+const RP_TEST = { grading: 'grading', limits: 'Atterberg limits', compaction: 'compaction', cbr: 'CBR' };
+var RP = null; // { avail, auto, on } of the page being drawn
+const rpParts = () => (S.report.parts = S.report.parts || {});
+const rp = (key) => !RP || !!RP.on[key];
+/* which laboratory tests of a sample have results */
+const rpLabHas = (r) => ({ grading: !!r.gr.ok, limits: r.lim.LL != null || r.lim.PL != null || r.lim.LS != null || !!r.lim.nonPlastic, compaction: r.comp.mdd != null, cbr: r.specs.some((q) => q.cbr != null) });
+function rpMask(data, keepMdd) {
+  const P = rpParts(), d = { ...data }, off = (k) => P[k] === false;
+  if (off('grading')) { d.grading = blankGrading(d.grading.set); d.hyd = blankHyd(); }
+  if (off('limits')) d.limits = { ...blankLimits(), method: d.limits.method };
+  if (off('compaction') && off('cbr') && !keepMdd) d.compaction = { ...d.compaction, points: [] }; // the CBR and the field density need the MDD
+  if (off('cbr')) d.cbr = { ...d.cbr, specimens: [] };
+  return d;
+}
+/* lab: union of rpLabHas over the samples; pits: whether any sample belongs to a pit */
+function rpScope(lab, pits) {
+  const P = rpParts(), anyLab = RP_LAB.some((k) => lab[k]);
+  const avail = { ...lab, lab: labHas(), spec: anyLab, pits: !!pits, field: R.field.length > 0, dcp: !!R.dcpHas, agg: rmReportAgg().length > 0, stab: rmReportStab().length > 0, bh: !!R.bhHas, seal: !!S.sd.include,
+    mix: !!R.mix.ok, pave: !!R.paveHas, rehab: !!R.rehabHas, gravel: !!R.gravelHas, drain: !!R.drainHas, fdn: !!(R.shalHas || R.pileHas), slope: !!R.slopeHas, wall: !!R.wallHas, conc: !!R.concHas };
+  // the concrete tab opens with a complete mix, so it counts as used only when something on it has been changed
+  const auto = { ...avail, conc: avail.conc && JSON.stringify({ ...S.conc, sub: '' }) !== JSON.stringify({ ...blankConc(), sub: '' }) };
+  const on = {}; Object.keys(avail).forEach((k) => { on[k] = avail[k] && (P[k] === undefined ? auto[k] : !!P[k]); });
+  if (!RP_LAB.some((k) => on[k])) { on.spec = false; on.pits = false; } // nothing left to assess
+  return { avail, auto, on };
+}
+const rpAnyLab = () => RP_LAB.some(rp);
+const rpCovers = () => ({ grading: rp('grading'), limits: rp('limits'), cbr: rp('cbr') });
+const rpList = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+/* the names of the checks that are not covered, each once: "CBR at 95% MDD" and "CBR at 98% MDD" are both CBR */
+const rpUncovered = (rows) => [...new Set(rows.flatMap((c) => (c.uncovered || []).map((k) => (k.kind === 'cbr' ? 'CBR' : k.kind === 'swell' ? 'swell' : k.name.replace(/ \(%\)$/, '').replace(/^./, (x) => x.toLowerCase())))))];
+const rpUncovNote = (rows) => { const u = rpUncovered(rows); return u.length ? `Not covered here, so not assessed: ${u.join(', ')}. A layer shown as partly checked meets the checks listed, but full compliance is not confirmed.` : ''; };
+/* the specification result in words, for a set of scoped rows */
+function rpVerdict(rows) {
+  const by = (st) => rows.filter((r) => r.status === st).map((r) => r.layer), pass = by('PASS'), part = by('PARTIAL'), out = [];
+  if (pass.length) out.push(`Meets the requirements for ${rpList(pass)}.`);
+  if (part.length) out.push(`Meets the checks made for ${rpList(part)}, but ${rpList(rpUncovered(rows.filter((r) => r.status === 'PARTIAL')))} ${rpUncovered(rows.filter((r) => r.status === 'PARTIAL')).length > 1 ? 'are' : 'is'} not covered by this report, so compliance is not confirmed.`);
+  if (!pass.length && !part.length) out.push(rows.length && rows.every((r) => r.status === 'FAIL') ? 'Does not meet the requirements for any layer on this job.' : by('FAIL').length ? `Does not meet the requirements for ${rpList(by('FAIL'))}.` : 'More test data are needed before the material can be assessed.');
+  return out.join(' ');
+}
+
+/* the tick boxes, on the Summary (the parts it can show) and on the Report */
+function rpPicker(only) {
+  const box = ([k, name]) => { const need = RP.avail[k] && ['spec', 'pits'].includes(k) && !rpAnyLab(), has = RP.avail[k] && !need; return `<label class="check rp-i${has ? '' : ' off'}"><input type="checkbox" data-act="rppart" data-k="${k}" ${RP.on[k] ? 'checked' : ''} ${has ? '' : 'disabled'}> <span>${name}${has ? '' : ` <span class="unit">${need ? 'tick a test first' : 'no data'}</span>`}</span></label>`; };
+  const groups = RP_PARTS.map(([g, list]) => [g, list.filter(([k]) => !only || only.includes(k))]).filter(([, l]) => l.length);
+  const left = groups.flatMap(([, l]) => l).filter(([k]) => RP.avail[k] && !RP.on[k]).map(([, n]) => n);
+  return `<div class="sheet noprint rp-pick"><h2>What to include</h2><p class="sub">Tick the results you need. A tab with no data is left out by itself. Your choice applies to both the Summary and the Report, and nothing entered on the other tabs is deleted.</p>
+    <div class="rp-g">${groups.map(([g, l]) => `<fieldset><legend>${g}</legend>${l.map(box).join('')}</fieldset>`).join('')}</div>
+    <div class="btns"><button class="btn" data-act="rpall" data-scope="${only ? 'summary' : ''}">Include everything with data</button><button class="btn" data-act="rpnone" data-scope="${only ? 'summary' : ''}">Untick all</button></div>
+    ${left.length ? `<p class="sub" style="margin:8px 0 0">Entered but left out: ${left.map(esc).join(', ')}.</p>` : ''}</div>`;
+}
+/* a tick that agrees with the automatic choice is not stored, so the part keeps following its data */
+function rpSet(key, yes) { const P = rpParts(); if (RP && RP.auto[key] === yes) delete P[key]; else P[key] = yes; }
+/* only: the parts shown on the page that was clicked, so that the Summary never changes a part that it does not show */
+function rpClick(a, only) {
+  if (!RP) return;
+  Object.keys(RP.avail).filter((k) => RP.avail[k] && (!only || only.includes(k))).forEach((k) => rpSet(k, a === 'rpall'));
 }
 
 /* ---------- printable blank data sheets for site and laboratory ----------
@@ -10742,7 +10884,7 @@ function ptChart(groups, small) {
   return `<div class="legend">${groups.filter((g) => g.rows.some((r) => r.props.cbr95 !== null)).map((g, k) => `<span><i class="dot" style="background:${cols[groups.indexOf(g) % 4]}"></i>${esc(g.key)}</span>`).join('')}</div>${s}${F.close}<p class="sub">Dashed lines: CBR 15, 30, 60 and 80, the usual minimums for capping, sub-base and base materials.</p>`;
 }
 function ptVerdict(groups) {
-  return groups.filter((g) => g.key !== 'Unassigned').map((g) => { const b = GPT.best(g); return `${g.key} (${g.n} sample${g.n > 1 ? 's' : ''}${g.vol ? `, about ${f(g.vol.usable, 0)} m³ usable` : ''}): ${b.length ? `suitable for ${b.join('; ').toLowerCase()}` : 'not suitable for any of the layers checked'}${g.suit.some((s) => s.verdict === 'variable') ? `; variable for ${g.suit.filter((s) => s.verdict === 'variable').map((s) => s.layer).join('; ').toLowerCase()}` : ''}.`; });
+  return groups.filter((g) => g.key !== 'Unassigned').map((g) => { const b = GPT.best(g); return `${g.key} (${g.n} sample${g.n > 1 ? 's' : ''}${g.vol ? `, about ${f(g.vol.usable, 0)} m³ usable` : ''}): ${b.length ? `suitable for ${b.join('; ').toLowerCase()}` : g.suit.some((s) => s.verdict === 'incomplete') ? `not fully checked for ${g.suit.filter((s) => s.verdict === 'incomplete').map((s) => s.layer).join('; ').toLowerCase()}` : 'not suitable for any of the layers checked'}${g.suit.some((s) => s.verdict === 'variable') ? `; variable for ${g.suit.filter((s) => s.verdict === 'variable').map((s) => s.layer).join('; ').toLowerCase()}` : ''}.`; });
 }
 function renderPits() {
   const rows = ptCollect(), groups = ptGroups(rows);
@@ -10865,6 +11007,7 @@ document.addEventListener('change', (e) => {
   if (a === 'set') { const k = e.target.dataset.key; setPath(k, e.target.type === 'checkbox' ? e.target.checked : k === 'sd.climbing' ? !!v : v);
     if (/^stab\.list\.\d+\.shape$/.test(k)) getPath(k.replace(/\.shape$/, '')).rows.forEach((r) => r.specimens.forEach((x) => { x.d = v === 'cube' ? '150' : '100'; x.h = v === 'cube' ? '' : '200'; }));
     if (k === 'sd.binder' || k === 'sd.treatment' || k === 'sd.psBinder') { const b = S.sd.treatment === 'primerseal' ? S.sd.psBinder : S.sd.binder; S.sd.sprayTemp = b === 'emulsion' ? '60' : S.sd.treatment === 'primerseal' ? '135' : '165'; } }
+  if (a === 'rppart') rpSet(e.target.dataset.k, e.target.checked);
   if (a === 'dcpcorr') S.dcp.correlation = v;
   if (a === 'hydon') S.hyd.on = e.target.checked;
   if (a === 'hydtype') { S.hyd.type = v; S.hyd.cm = v === 'ASTM' ? '1' : '0.5'; toast('Meniscus correction reset to a typical value for this hydrometer. Enter your own.'); }
@@ -10990,6 +11133,7 @@ document.addEventListener('click', (e) => {
     case 'addicl': { const P = S.stab.list[S.ui.stabi].iclPts; P.push({ pct: String((nn(P.length ? P[P.length - 1].pct : 1) ?? 1) + 1), pH: '' }); break; }
     case 'delicl': S.stab.list[S.ui.stabi].iclPts.splice(i, 1); break;
     case 'printcert': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
+    case 'rpall': case 'rpnone': rpClick(a, btn.dataset.scope === 'summary' ? RP_SUMMARY : null); break;
     case 'printreport': printReport(); return;
     default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i) && !mixClick(a, btn, i) && !rehabClick(a, btn, i) && !gravelClick(a, btn, i) && !slopeClick(a, btn, i) && !concClick(a, btn, i) && !feedbackClick(a, btn, i) && !drainClick(a, btn, i) && !wallClick(a, btn, i)) return;
   }

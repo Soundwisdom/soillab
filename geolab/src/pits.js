@@ -32,7 +32,7 @@
       const st = Object.fromEntries(PROPS.map(([key]) => [key, stats(list.map((r) => num(r.props[key])))]));
       const layers = [...new Set(list.flatMap((r) => r.comply.map((c) => c.layer)))];
       const suit = layers.map((L) => { const s = list.map((r) => (r.comply.find((c) => c.layer === L) || {}).status).filter(Boolean), pass = s.filter((x) => x === 'PASS').length, fail = s.filter((x) => x === 'FAIL').length;
-        return { layer: L, n: s.length, pass, fail, verdict: !s.length ? null : fail === 0 && pass === s.length ? 'suitable' : pass === 0 ? 'not suitable' : fail === 0 ? 'incomplete' : 'variable' }; });
+        return { layer: L, n: s.length, pass, fail, verdict: !s.length ? null : fail === 0 ? (pass === s.length ? 'suitable' : 'incomplete') : pass === 0 ? 'not suitable' : 'variable' }; });
       const area = num(P.area), usable = num(P.depth), over = num(P.over), bulk = num(P.bulk) ?? 1.25;
       const vol = area !== null && usable !== null ? { usable: area * usable, over: over !== null ? area * over : null, loose: area * usable * bulk, ratio: over !== null && usable > 0 ? over / usable : null } : null;
       return { key: k, n: list.length, rows: list, st, suit, vol, P, classes: [...new Set(list.map((r) => r.uscs).filter(Boolean))] };
