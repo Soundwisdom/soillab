@@ -45,7 +45,7 @@ function ptChart(groups, small) {
   return `<div class="legend">${groups.filter((g) => g.rows.some((r) => r.props.cbr95 !== null)).map((g, k) => `<span><i class="dot" style="background:${cols[groups.indexOf(g) % 4]}"></i>${esc(g.key)}</span>`).join('')}</div>${s}${F.close}<p class="sub">Dashed lines: CBR 15, 30, 60 and 80, the usual minimums for capping, sub-base and base materials.</p>`;
 }
 function ptVerdict(groups) {
-  return groups.filter((g) => g.key !== 'Unassigned').map((g) => { const b = GPT.best(g); return `${g.key} (${g.n} sample${g.n > 1 ? 's' : ''}${g.vol ? `, about ${f(g.vol.usable, 0)} m³ usable` : ''}): ${b.length ? `suitable for ${b.join('; ').toLowerCase()}` : 'not suitable for any of the layers checked'}${g.suit.some((s) => s.verdict === 'variable') ? `; variable for ${g.suit.filter((s) => s.verdict === 'variable').map((s) => s.layer).join('; ').toLowerCase()}` : ''}.`; });
+  return groups.filter((g) => g.key !== 'Unassigned').map((g) => { const b = GPT.best(g); return `${g.key} (${g.n} sample${g.n > 1 ? 's' : ''}${g.vol ? `, about ${f(g.vol.usable, 0)} m³ usable` : ''}): ${b.length ? `suitable for ${b.join('; ').toLowerCase()}` : g.suit.some((s) => s.verdict === 'incomplete') ? `not fully checked for ${g.suit.filter((s) => s.verdict === 'incomplete').map((s) => s.layer).join('; ').toLowerCase()}` : 'not suitable for any of the layers checked'}${g.suit.some((s) => s.verdict === 'variable') ? `; variable for ${g.suit.filter((s) => s.verdict === 'variable').map((s) => s.layer).join('; ').toLowerCase()}` : ''}.`; });
 }
 function renderPits() {
   const rows = ptCollect(), groups = ptGroups(rows);

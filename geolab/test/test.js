@@ -125,4 +125,16 @@ near(grf.fractions.clay, 12, 1e-9, 'clay'); near(grf.fractions.silt, 28, 1e-9, '
   assert.strictEqual(G.liftName({ lifts: 3, liftMm: 150 }, 2), 'layer 2 of 3 (150 mm)');
   assert.strictEqual(G.liftName({ lifts: '' }, 1), '');                  // single layer: no name
 }
+// compliance for a report that covers only some of the tests
+{ const assert = require('assert'), K = (name, kind, pass) => ({ name, kind, pass, value: 1, limit: '' });
+  const rows = [
+    { layer: 'Fill', status: 'PASS', checks: [K('Liquid limit (%)', 'index', true), K('Passing 0.075 mm (%)', 'index', true)] },
+    { layer: 'Subgrade', status: 'INCOMPLETE', checks: [K('CBR at 95% MDD', 'cbr', null), K('Swell at 95% MDD (%)', 'swell', null), K('Plasticity index (%)', 'index', true)] },
+    { layer: 'Subbase', status: 'FAIL', checks: [K('CBR at 95% MDD', 'cbr', null), K('Plasticity modulus', 'index', false)] },
+    { layer: 'CBR only', status: 'FAIL', checks: [K('CBR at 95% MDD', 'cbr', false)] }];
+  const st = (on) => G.scopeCompliance(rows, on).map((r) => r.status);
+  assert.deepStrictEqual(st({ grading: true, limits: true, cbr: false }), ['PASS', 'PARTIAL', 'FAIL', 'NOTCOVERED'], 'grading and limits only: never PASS with CBR unchecked');
+  assert.deepStrictEqual(st({ grading: false, limits: true, cbr: false }), ['PARTIAL', 'PARTIAL', 'NOTCOVERED', 'NOTCOVERED'], 'plasticity modulus needs the grading too');
+  assert.deepStrictEqual(st({ grading: true, limits: true, cbr: true }), ['PASS', 'INCOMPLETE', 'FAIL', 'FAIL'], 'everything covered: unchanged');
+  assert.deepStrictEqual(G.scopeCompliance(rows, { grading: true, limits: true })[1].uncovered.map((k) => k.kind), ['cbr', 'swell']); }
 console.log('ALL TESTS PASSED');

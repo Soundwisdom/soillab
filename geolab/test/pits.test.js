@@ -16,4 +16,7 @@ const rows = [row('BP-3 / S-1', '', 60, 8, ['PASS', 'PASS']), row('BP-3 / S-2', 
 // assignment overrides the name; a lookup function can supply the pit data
 { const g = P.group(rows, { 'TP-1': 'BP-5' }, (k) => (k === 'BP-5' ? { area: '100', depth: '2' } : {})); assert.deepStrictEqual(g.map((x) => x.key), ['BP-3', 'BP-5']); assert.strictEqual(g[1].n, 2); near(g[1].vol.usable, 200, 1e-12, 'lookup'); }
 
+// a layer with no failure but missing tests is incomplete, not "not suitable"
+{ const r = (id, status) => ({ id, location: '', props: {}, comply: [{ layer: 'Subgrade', status }] }), v = (...st) => P.group(st.map((x, k) => r(`S${k}`, x)), Object.fromEntries(st.map((_, k) => [`S${k}`, 'BP-1'])), {})[0].suit[0].verdict;
+  require('assert').deepStrictEqual([v('INCOMPLETE'), v('PARTIAL', 'PARTIAL'), v('PASS', 'INCOMPLETE'), v('FAIL', 'INCOMPLETE'), v('PASS', 'PASS'), v('PASS', 'FAIL')], ['incomplete', 'incomplete', 'incomplete', 'not suitable', 'suitable', 'variable']); }
 console.log('PITS TESTS PASSED');

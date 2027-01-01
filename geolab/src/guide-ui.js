@@ -112,12 +112,14 @@ const GUIDE = {
     'Enter cube results to check conformity.'],
     ''],
   summary: ['A one-page summary of the laboratory results for the sample that is open.', [
-    'Check every result is there; empty boxes mean a test is not entered.',
+    'Under <b>What to include</b>, tick the tests you need. Tests with no data are left out by themselves.',
+    'Check every result is there.',
     'Copy the summary as text, or print it.'],
     'For the full project report use the Report tab.'],
-  report: ['The materials investigation report for the whole project.', [
+  report: ['The report for the whole project, with only the parts you choose.', [
+    'Under <b>What to include</b>, tick the tests and designs you need, for example only Grading and Atterberg limits. The choice is shared with the Summary and can be changed at any time; no data is deleted.',
     'Fill in the report details (prepared for, by, reference) and any further recommendations.',
-    'Read through the report: it covers every saved sample and every design entered on the other tabs.',
+    'Read through the report: it covers every saved sample that has results among the tests ticked.',
     'Press <b>Copy report for Word</b> and paste it into Word, or <b>Print or save as PDF</b>.'],
     'Charts and maps are included as sharp images when copied to Word.'],
 };

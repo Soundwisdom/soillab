@@ -271,15 +271,15 @@ function paveClick(a, btn, i) {
 
 /* ---------- report ---------- */
 function paveMethods(meth) {
-  mixMethods(meth);
-  if (!R.paveHas) return;
+  if (rp('mix')) mixMethods(meth);
+  if (!R.paveHas || !rp('pave')) return;
   meth.add('Design traffic: TRL Overseas Road Note 40, equivalence factors (P/8.16)^4.5 (ORN 31 Table 2.1); traffic classes ORN 31 Table 2.2, subgrade classes Table 3.1');
   if (R.paveOrn) meth.add(`Pavement design: TRL Overseas Road Note 31 (4th edition, 1993), structure catalogue Chart ${R.orn.chart}, Table 10.1 and Chapters 6–8; checked by the AASHTO Guide for Design of Pavement Structures (1993)`);
   else meth.add(`Pavement design: AASHTO Guide for Design of Pavement Structures (1993), ${GP.METHODS[S.pave.design.method].toLowerCase()}`);
 }
 function paveReport(add) {
-  mixReport(add);
-  if (!R.paveHas) return;
+  if (rp('mix')) mixReport(add);
+  if (!R.paveHas || !rp('pave')) return;
   const t = R.paveT, d = R.pave, c = R.paveCbr;
   const tr = t.ok ? `<div class="tbl-wrap"><table>${thr(['<Vehicle class', 'AADT', 'EF', 'AADT at opening', 'Cumulative (msa)'])}<tbody>${t.rows.filter((r) => r.aadt !== null).map((r) => `<tr><td style="text-align:left">${esc(r.name)}</td><td class="num">${f(r.aadt, 0)}</td><td class="num">${r.ef != null ? f(r.ef, 3) : '—'}</td><td class="num">${f(r.open, 0)}</td><td class="num">${r.cum != null ? msa(r.cum / 1e6) : '—'}</td></tr>`).join('')}
       <tr><td style="text-align:left"><b>Total</b></td><td></td><td></td><td></td><td class="num"><b>${msa(t.msa)}</b></td></tr></tbody></table></div>
@@ -288,8 +288,8 @@ function paveReport(add) {
     <h4>Pavement structure</h4>${R.paveOrn ? ornOut() : `<p>${esc(paveVerdict())}</p>${designOut()}`}${sectionsOut()}<h4>Quantities</h4>${quantOut()}`);
 }
 function paveConclusions(con, recs) {
-  mixConclusions(con, recs);
-  if (!R.paveHas) return;
+  if (rp('mix')) mixConclusions(con, recs);
+  if (!R.paveHas || !rp('pave')) return;
   con.push(paveVerdict());
   const d = R.pave, g = paveGov();
   recs.push(`Construct the pavement as designed: ${g.filter((L) => L.D > 0).map((L) => (L.code === 'SD' ? 'double surface dressing' : `${f(L.D, 0)} mm ${layName(L).toLowerCase()}${L.lifts > 1 ? ` in ${L.lifts} layers` : ''}`)).join(', ')}. Each material is to meet ${R.paveOrn ? 'Road Note 31 (Table 10.1, Chapters 6–8) and ' : ''}the specification for its layer, compacted to the required relative density.`);
@@ -298,8 +298,8 @@ function paveConclusions(con, recs) {
   if (!R.paveOrn && d.ok && R.paveSec.some((x) => x.d.ok && x.d.SN > d.SN + 0.05)) recs.push('Some uniform sections need a stronger pavement than the overall design CBR gives: check the section table and design those sections separately.');
 }
 function paveText(H, L) {
-  mixText(H, L);
-  if (!R.paveHas) return;
+  if (rp('mix')) mixText(H, L);
+  if (!R.paveHas || !rp('pave')) return;
   H('Pavement design');
   if (R.paveT.ok) L.push(`Design traffic ${msa(R.paveT.msa)} msa (${R.paveT.cls}) over ${R.paveT.N} years.`);
   L.push(`${R.paveCbr.note}: design CBR ${f(R.paveCbr.cbr, 1)}%.`, paveVerdict());
