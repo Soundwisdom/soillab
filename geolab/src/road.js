@@ -21,8 +21,9 @@
   /* ---------- field density ---------- */
   const FD_METHODS = {
     direct: { label: 'Bulk density and moisture entered', ref: '' },
-    sand: { label: 'Sand replacement, small pouring cylinder (BS 1377-9 cl. 2.1, GHA S5)', ref: 'BS 1377-9:1990 cl. 2.1; GHA S5' },
-    sandLarge: { label: 'Sand replacement, large pouring cylinder (BS 1377-9 cl. 2.2, GHA S5)', ref: 'BS 1377-9:1990 cl. 2.2; GHA S5' },
+    sand: { label: 'Sand replacement, small pouring cylinder (BS 1377-9 cl. 2.1)', ref: 'BS 1377-9:1990 cl. 2.1' },
+    sandLarge: { label: 'Sand replacement, large pouring cylinder (BS 1377-9 cl. 2.2)', ref: 'BS 1377-9:1990 cl. 2.2' },
+    ring: { label: 'Sand replacement, funnel and ring (GHA S5)', ref: 'GHA S5' },
     cone: { label: 'Sand cone (ASTM D1556)', ref: 'ASTM D1556' },
     core: { label: 'Core cutter (BS 1377-9 cl. 2.4)', ref: 'BS 1377-9:1990 cl. 2.4' },
     nuclear: { label: 'Nuclear gauge (BS 1377-9 cl. 2.5, ASTM D6938)', ref: 'BS 1377-9:1990 cl. 2.5; ASTM D6938' },
@@ -49,6 +50,15 @@
     if (sandInHole !== null && sandInHole <= 0) warnings.push('The sand in the hole works out at zero or less. Check the masses before and after pouring and the cone mass.');
     return { sandDensity: rs, cone, sandInHole, volume, bulk, warnings };
   }
+  /* GHA S5: sand is first poured on the surface through the funnel and ring (ringBefore, ringAfter), then again over the hole (before, after).
+     The first pour takes the place of the cone mass, so the roughness of the surface at each test point is allowed for. */
+  function ringReplacement(r) {
+    const a = num(r.ringBefore), b = num(r.ringAfter), ring = a !== null && b !== null ? a - b : null;
+    const out = sandReplacement({ ...r, cone: ring ?? '' , cal: { ...(r.cal || {}), cone: null }, sandDensity: num(r.sandDensity) ?? sandDensity(r.cal || {}) });
+    out.warnings = out.warnings.map((w) => (/fills the cone/.test(w) ? 'Enter the first pour: the small container before and after filling the funnel and ring on the surface.' : w));
+    if (ring !== null && ring <= 0) out.warnings.push('The first pour works out at zero or less. Check the small container masses.');
+    return { ...out, ring };
+  }
   /* Core cutter: cutter volume from its internal diameter and length unless the volume is entered. */
   function coreCutter(r) {
     const d = num(r.diameter), L = num(r.length);
@@ -71,6 +81,7 @@
     const m = (t && t.method) || 'direct';
     let out;
     if (m === 'sand' || m === 'sandLarge' || m === 'cone') out = sandReplacement(t.sand || {});
+    else if (m === 'ring') out = ringReplacement(t.sand || {});
     else if (m === 'core') out = coreCutter(t.core || {});
     else if (m === 'nuclear') out = nuclear(t.nuc || {});
     else out = { bulk: num(t.bulk), w: num(t.w), warnings: [] };

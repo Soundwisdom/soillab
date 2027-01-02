@@ -137,4 +137,33 @@ near(grf.fractions.clay, 12, 1e-9, 'clay'); near(grf.fractions.silt, 28, 1e-9, '
   assert.deepStrictEqual(st({ grading: false, limits: true, cbr: false }), ['PARTIAL', 'PARTIAL', 'NOTCOVERED', 'NOTCOVERED'], 'plasticity modulus needs the grading too');
   assert.deepStrictEqual(st({ grading: true, limits: true, cbr: true }), ['PASS', 'INCOMPLETE', 'FAIL', 'FAIL'], 'everything covered: unchanged');
   assert.deepStrictEqual(G.scopeCompliance(rows, { grading: true, limits: true })[1].uncovered.map((k) => k.kind), ['cbr', 'swell']); }
+// ---------- GHA test methods (draft 1996) ----------
+{ const assert = require('assert'), near = (a, b, t, m) => assert.ok(a !== null && Math.abs(a - b) <= t, `${m}: ${a} vs ${b}`);
+  // S1 cl. 3.4.3: two-phase check by volumes: 20 t of stone at 2.65 and 80 t of soil at 2.00
+  const o = G.oversizeCorrection({ mdd: 2.0, omc: 10, pct: 20, Gb: 2.65, abs: 1.5, rhoW: 1 });
+  near(o.mdd, 100 / (20 / 2.65 + 80 / 2.0), 1e-9, 'S1 corrected MDD'); near(o.omc, 8.3, 1e-9, 'S1 corrected OMC'); assert.ok(o.applied);
+  for (const [pct, applied, warn] of [[5, false, 0], [5.1, true, 1], [31, true, 2]]) { const x = G.oversizeCorrection({ mdd: 2, omc: 10, pct, Gb: 2.65 }); assert.strictEqual(x.applied, applied, `over ${pct}%`); assert.strictEqual(x.warnings.length, warn, `warnings ${pct}%`); }
+  const noG = G.oversizeCorrection({ mdd: 2, omc: 10, pct: 12 }); assert.ok(!noG.applied && noG.mdd === 2 && noG.warnings.length === 1, 'no stone density: MDD unchanged and a warning');
+  assert.ok(!G.oversizeCorrection({ mdd: 2, omc: 10, pct: 12, Gb: 26.5 }).applied, 'mistyped stone density is not used');
+  // S2: the 2.54 mm value is reported even when the 5.08 mm value is higher
+  const rd = [0, 0.508, 1.016, 1.524, 2.032, 2.54, 3.048, 4.064, 5.08, 6.604].map((p) => ({ pen: p, top: p * 13.344 * 0.4 / 2.54 })), sp = (blows, mould) => ({ label: 'x', blows, mouldMass: 0, mouldSoil: mould, mouldVol: 2124, w: 0, swellInitial: 1, swellFinal: 1.5, height: 116.4, readings: rd });
+  const a = G.analyseCbrSpecimen(sp(56, 4248), 'GHA', 2.0), b = G.analyseCbrSpecimen(sp(56, 4248), 'ASTM', 2.0);
+  near(a.cbr, 40, 1e-6, 'S2 CBR at 2.54 mm'); assert.ok(b.cbr > 50, 'ASTM takes the higher value'); near(a.swell, 0.5 / 1.164, 1e-6, 'S2 swell'); near(a.rel, 100, 1e-6, 'S2 density');
+  const q = (rel, cbr) => ({ rel, cbr, dry: rel / 50, swell: 0.2, replicate: true }), reps = [q(99.8, 50), q(100, 60), q(100.3, 55)];
+  near(G.cbrAtCompaction(reps, 100).cbr, 55, 1e-9, 'S2 mean of three'); assert.strictEqual(G.cbrAtCompaction(reps, 95), null, 'no CBR at 95% from specimens at 100%');
+  const c = G.checkCompliance([{ layer: 'Subbase', atPct: 95, minCbr: 60 }], reps, {})[0]; assert.strictEqual(c.status, 'INCOMPLETE'); assert.ok(/100% MDD/.test(c.checks[0].note));
+  near(G.cbrAtCompaction([q(90, 20), q(95, 40), q(100, 60)], 95).cbr, 40, 1e-9, 'three efforts still interpolate');
+  near(G.cbrAtCompaction([q(99, 20), q(100, 40)].map((s) => ({ ...s, replicate: false })), 99).cbr, 20, 1e-9, 'BS and ASTM specimens always interpolate');
+  // S7: coarse part air-dry at 2%, fine part at 4%; a tenth of the fine part is sieved
+  const g = G.analyseGrading({ set: 'GHA', split: true, airFine: 41600, wFine: 4, wCoarse: 2, subMass: 2080, rows: [{ size: 37.5, retained: 2040 }, { size: 19, retained: 8160 }, { size: 4.75, retained: 800 }, { size: 0.075, retained: 800 }] });
+  near(g.passingAt(37.5), 96, 1e-9, 'S7 37.5'); near(g.passingAt(19), 80, 1e-9, 'S7 19'); near(g.passingAt(4.75), 48, 1e-9, 'S7 4.75'); near(g.passingAt(0.075), 16, 1e-9, 'S7 0.075'); near(G.oversizePct(g), 20, 1e-9, 'stone over 19 mm');
+  assert.ok(!G.analyseGrading({ split: true, rows: [{ size: 19, retained: 5 }, { size: 2, retained: 5 }] }).ok, 'S7 without masses');
+  const mx = (p53) => G.checkCompliance([{ layer: 'x', maxSize: 50, envelope: [{ size: 50, min: 100, max: 100 }] }], [], { grading: G.analyseGrading({ set: 'GHA', totalDry: 100, rows: [{ size: 53, retained: 100 - p53 }, { size: 37.5, retained: 4 }, { size: 2, retained: 50 }] }) })[0].checks.map((k) => k.pass);
+  assert.deepStrictEqual(mx(100), [true, true], 'maximum size 50 mm from the 53 mm sieve'); assert.deepStrictEqual(mx(98), [false, false], 'stone over 53 mm still fails');
+  // S6: 150 mm trough, gap measured; wrong trough is caught
+  near(G.analyseLimits({ method: 'ghacone', lsInitial: 150, lsBy: 'gap', lsGap: 9 }).LS, 6, 1e-9, 'S6 shrinkage'); const bad = G.analyseLimits({ method: 'cone', lsInitial: 140, lsFinal: 141 }); assert.ok(bad.LS === null && bad.warnings.some((w) => /150 mm/.test(w)), 'trough length check');
+  // S5: two pours
+  const RM = require('../src/road.js'), fd = RM.fieldDensity({ method: 'ring', sand: { ringBefore: 2000, ringAfter: 1100, before: 6000, after: 1500, wetSoil: 5400, cal: { before: 6000, after: 1380, cone: 820, volume: 2758 } }, tins: [{ tin: 30, wet: 138, dry: 130 }] });
+  const dens = 3800 / 2758; near(fd.bulk, 5400 / (3600 / dens), 1e-9, 'S5 wet density'); near(fd.dry, fd.bulk / 1.08, 1e-9, 'S5 dry density');
+}
 console.log('ALL TESTS PASSED');

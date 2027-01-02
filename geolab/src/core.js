@@ -34,6 +34,15 @@
       specimenHeight: 116.4,
       mouldVol: 2124,
     },
+    // GHA S2 (draft 1996): the value at 2.54 mm is the result (cl. 4.3.2); three specimens at MDD and OMC are averaged (cl. 5.1). Standard forces from Form S2/2.
+    GHA: {
+      label: 'GHA S2 (value at 2.54 mm)',
+      pen: [2.54, 5.08],
+      stdForce: [13.344, 20.016],
+      specimenHeight: 116.4,
+      mouldVol: 2124,
+      firstOnly: true,
+    },
   };
 
   const num = (v) => (v === '' || v === null || v === undefined || isNaN(+v) ? null : +v);
@@ -156,6 +165,26 @@
     return out;
   }
 
+  /* Reference density for the field where the soil holds stone too large for the compaction mould (GHA S1 cl. 1.3, 3.4; as ASTM D4718).
+     mdd, omc: of the fraction finer than 19 mm; pct: dry mass retained on 19 mm, % of the whole sample; Gb: bulk specific gravity (oven-dry) of
+     the stone; abs: its water absorption, %; rhoW: density of water, Mg/m3.
+     cD = 100 D G W / (D Pc + G W Pf). Up to 5% needs no correction. Above 30% S1 says the method does not suit the soil. */
+  function oversizeCorrection(o) {
+    const D = num(o.mdd), w = num(o.omc), pct = num(o.pct), G = num(o.Gb), abs = num(o.abs), rw = num(o.rhoW) || 0.9971;
+    const out = { pct, Gb: G, abs, applied: false, mdd: D, omc: w, warnings: [] };
+    if (D === null || pct === null || pct <= 5) return out;
+    if (pct >= 100) { out.warnings.push('The stone over 19 mm must be less than 100%. Check the entry.'); return out; }
+    if (G === null) { out.warnings.push(`${pct.toFixed(0)}% of the sample is retained on 19 mm. Field densities will read high against the uncorrected MDD: enter the bulk specific gravity of the stone so that the MDD can be corrected (GHA S1 cl. 3.4).`); return out; }
+    if (G < 1.5 || G > 3.5) { out.warnings.push('The bulk specific gravity of the stone should be between 1.5 and 3.5 (usually 2.5 to 2.8). The MDD is not corrected until it is checked.'); return out; }
+    const Pf = 100 - pct;
+    out.mdd = (100 * D * G * rw) / (D * pct + G * rw * Pf);
+    out.omc = w === null ? null : (w * Pf + (abs || 0) * pct) / 100;
+    out.applied = true;
+    if (abs === null) out.warnings.push('No water absorption entered for the stone: the corrected OMC takes it as zero.');
+    if (pct > 30) out.warnings.push(`${pct.toFixed(0)}% is retained on 19 mm. GHA S1 (cl. 1.3) says this way of controlling compaction does not suit soil with more than 30%. Treat the corrected MDD as a guide and agree the control method with the engineer.`);
+    return out;
+  }
+
   // ---------- CBR ----------
   function interp(xs, ys, x) {
     if (x < xs[0] || x > xs[xs.length - 1]) return null;
@@ -202,7 +231,7 @@
       return f === null ? null : { pen: p, force: f, cbr: (f / m.stdForce[k]) * 100 };
     });
     if (vals.some((v) => v === null)) return { rows, corr, vals, cbr: null, error: `Readings must reach ${(m.pen[1] + corr.shift).toFixed(2)} mm penetration.` };
-    const governing = vals[1].cbr > vals[0].cbr ? 1 : 0;
+    const governing = !m.firstOnly && vals[1].cbr > vals[0].cbr ? 1 : 0;
     return { rows, corr, vals, governing, cbr: vals[governing].cbr };
   }
 
@@ -230,11 +259,24 @@
         ? 'The 5.08 mm value governs. ASTM D1883 asks for a repeat test; use the 5.08 mm value if the repeat agrees.'
         : 'The 5.0 mm value governs and is reported (BS 1377-4).');
     }
+    const replicate = !!m.firstOnly; // GHA S2 specimens are repeats of one another, not a density series
+    if (m.firstOnly) {
+      if ([top, bottom].some((f) => f && f.cbr !== null && f.vals[1].cbr > f.vals[0].cbr)) warnings.push('The 5.08 mm value is higher, but GHA S2 (cl. 4.3.2) reports the 2.54 mm value.');
+      if (corr && [top, bottom].some((f) => f && f.corr.anchor && f.corr.shift > 0 && f.corr.anchor.p > 2.54)) warnings.push('The curve is still bending upwards beyond 2.54 mm. GHA S2 (cl. 4.3.1) makes no zero correction for such collapsing materials: untick the origin correction.');
+    }
     const si = num(sp.swellInitial), sf = num(sp.swellFinal), h = num(sp.height) || m.specimenHeight;
     const swell = si !== null && sf !== null ? ((sf - si) / h) * 100 : null;
-    return { label: sp.label, blows: sp.blows, bulk: rb, dry: rd, rel, top, bottom, cbr, swell, warnings };
+    return { label: sp.label, blows: sp.blows, bulk: rb, dry: rd, rel, top, bottom, cbr, swell, replicate, warnings };
   }
 
+  /* Two or more specimens compacted to the same density (within 2% of MDD), as GHA S2 asks: their mean is the result at that density.
+     They say nothing about the CBR at a lower density. */
+  function cbrReplicates(specimens) {
+    const p = specimens.filter((s) => s.rel !== null && s.cbr !== null); if (p.length < 2 || !p.every((s) => s.replicate)) return null;
+    const r = p.map((s) => s.rel); if (Math.max(...r) - Math.min(...r) >= 2) return null;
+    const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length, sw = p.map((s) => s.swell).filter((v) => v !== null && v !== undefined);
+    return { n: p.length, rel: mean(r), cbr: mean(p.map((s) => s.cbr)), dry: mean(p.map((s) => s.dry)), swell: sw.length ? mean(sw) : null };
+  }
   /* CBR at a target % of MDD, interpolated from the specimens (linear CBR vs dry density) */
   function cbrAtCompaction(specimens, targetPct) {
     const pts = specimens.filter((s) => s.rel !== null && s.cbr !== null).map((s) => ({ x: s.rel, y: s.cbr, swell: s.swell }))
@@ -244,6 +286,8 @@
       const p = pts[0];
       return { cbr: p.y, swell: p.swell, extrapolated: Math.abs(p.x - targetPct) > 0.5, single: true };
     }
+    const rep = cbrReplicates(specimens);
+    if (rep) return Math.abs(rep.rel - targetPct) <= 1 ? { cbr: rep.cbr, swell: rep.swell, extrapolated: false, replicates: rep.n } : null;
     let i = pts.findIndex((p) => p.x >= targetPct);
     let extrapolated = false;
     if (i === -1) { i = pts.length - 1; extrapolated = true; }
@@ -262,18 +306,44 @@
       bounds: { cobble: 63, gravel: 2, fines: 0.063 } },
     ASTM: { label: 'ASTM D6913 / E11 sieves', sizes: [75, 50, 37.5, 25, 19, 12.5, 9.5, 4.75, 2, 0.85, 0.425, 0.25, 0.15, 0.106, 0.075],
       bounds: { cobble: 75, gravel: 4.75, fines: 0.075 } },
+    // GHA S7 (draft 1996) cl. 2.2; gravel, sand and fines as in GHA S10 (AASHTO M 145)
+    GHA: { label: 'GHA S7 sieves', sizes: [75, 53, 37.5, 26.5, 19, 13.2, 9.5, 6.7, 4.75, 2, 1, 0.425, 0.3, 0.15, 0.075],
+      bounds: { cobble: 75, gravel: 2, fines: 0.075 }, split: true },
   };
+
+  /* Sieving in two parts (GHA S7 cl. 5): everything coarser than the split sieve (19 mm) is weighed air-dry; only a part of the finer soil is
+     washed and sieved. airFine: air-dry mass of all the soil passing the split sieve; wCoarse, wFine: air-dry moisture contents, %;
+     subMass: air-dry mass of the part that is washed. Masses retained: air-dry above the split, oven-dry below it. */
+  function splitMasses(g) {
+    const size = num(g.splitSize) || 19, A = num(g.airFine), wc = num(g.wCoarse) ?? 0, wf = num(g.wFine) ?? 0, B = num(g.subMass), warnings = [];
+    if (!A || A <= 0) warnings.push(`Enter the air-dry mass of all the soil passing ${size} mm.`);
+    if (!B || B <= 0) warnings.push('Enter the air-dry mass of the part that was washed and sieved.');
+    if (A && B && B > A) warnings.push('The part sieved cannot be heavier than all the soil passing the split sieve. Check the masses.');
+    if (num(g.wCoarse) === null || num(g.wFine) === null) warnings.push('Moisture contents of the air-dry soil are taken as zero until they are entered.');
+    const coarse = (g.rows || []).reduce((s, r) => s + (num(r.size) >= size ? num(r.retained) || 0 : 0), 0) / (1 + wc / 100);
+    const fine = A > 0 ? A / (1 + wf / 100) : null, subDry = B > 0 ? B / (1 + wf / 100) : null, ok = fine !== null && subDry !== null && B <= A;
+    return { size, wc, wf, coarse, fine, subDry, total: ok ? coarse + fine : null, pass: ok ? (100 * fine) / (coarse + fine) : null, warnings };
+  }
+  /* Dry mass retained on 19 mm, % of the whole sample */
+  function oversizePct(gr) { const p = gr && gr.ok ? passingAt(gr.rows, 19) : null; return p === null ? null : 100 - p; }
 
   /* input: { set, totalDry, rows:[{size, retained}] } -> % passing by log-linear interpolation helpers */
   function analyseGrading(input) {
     const warnings = [];
-    const M = num(input.totalDry);
+    const split = input.split ? splitMasses(input) : null;
+    const M = split ? split.total : num(input.totalDry);
     const rows = (input.rows || []).map((r) => ({ size: num(r.size), retained: num(r.retained) }))
       .filter((r) => r.size !== null && r.size > 0).sort((a, b) => b.size - a.size);
     const out = { rows: [], warnings, ok: false };
+    if (split) { out.split = split; warnings.push(...split.warnings); if (!split.total) return out; }
     if (!M || M <= 0) { warnings.push('Enter the total dry mass of the sample.'); return out; }
     let cum = 0;
-    rows.forEach((r) => {
+    if (split) rows.forEach((r) => { // the two parts are sieved separately: see splitMasses
+      if (r.size >= split.size) { cum += r.retained || 0; out.rows.push({ size: r.size, retained: r.retained, cumRetained: cum, passing: 100 - (100 * cum) / (1 + split.wc / 100) / M }); return; }
+      split.cumFine = (split.cumFine || 0) + (r.retained || 0);
+      out.rows.push({ size: r.size, retained: r.retained, cumRetained: split.cumFine, passing: Math.max(0, split.pass * (1 - split.cumFine / split.subDry)) });
+    });
+    else rows.forEach((r) => {
       cum += r.retained || 0;
       out.rows.push({ size: r.size, retained: r.retained, cumRetained: cum, passing: Math.max(0, ((M - cum) / M) * 100) });
     });
@@ -284,7 +354,8 @@
         .forEach((p) => out.rows.push({ size: p.size, retained: null, cumRetained: null, passing: Math.max(0, Math.min(last.passing, p.passing)), hydro: true }));
       out.hasFine = out.rows.some((r) => r.hydro);
     }
-    if (cum > M + 0.5) warnings.push(`Masses retained add up to ${cum.toFixed(1)} g, more than the total dry mass (${M} g). Check the entries.`);
+    if (split && split.cumFine > split.subDry + 0.5) warnings.push(`Masses retained below ${split.size} mm add up to ${split.cumFine.toFixed(1)} g, more than the dry mass of the part sieved (${split.subDry.toFixed(1)} g). Check the entries.`);
+    if (!split && cum > M + 0.5) warnings.push(`Masses retained add up to ${cum.toFixed(1)} g, more than the total dry mass (${M} g). Check the entries.`);
     for (let i = 1; i < out.rows.length; i++) if (!out.rows[i].hydro && out.rows[i].passing > out.rows[i - 1].passing + 1e-9) warnings.push('Percentage passing increases at a smaller sieve. Check the masses.');
     out.ok = out.rows.length >= 2;
     out.passingAt = (d) => passingAt(out.rows, d);
@@ -335,6 +406,12 @@
     }
     return null; // finer than the smallest sieve
   }
+  /* For a limit of 100% passing. Where the specified size was not sieved, the line between two sieves always shows a little retained, which
+     would fail every sample. If the next sieve up is within 10% of the size (53 mm for 50 mm) and passes everything, that result is used. */
+  function passingAll(rows, d) {
+    const up = rows.filter((r) => r.size >= d).pop();
+    return up && up.size !== d && up.size <= d * 1.1 && up.passing >= 99.999 ? { passing: up.passing, sieve: up.size } : { passing: passingAt(rows, d), sieve: null };
+  }
   function sizeAtPassing(rows, p) {
     for (let i = 0; i < rows.length - 1; i++) {
       const a = rows[i], b = rows[i + 1];
@@ -349,13 +426,14 @@
   // ---------- Atterberg limits (BS 1377-2 cl. 4 & 5 / ASTM D4318) ----------
   const LIMIT_METHODS = {
     cone: { label: 'BS 1377-2 cone penetrometer (clause 4.3)', x: 'Cone penetration (mm)' },
-    casagrande: { label: 'ASTM D4318 / BS 1377-2 4.5 Casagrande, multipoint', x: 'Number of blows' },
+    ghacone: { label: 'GHA S6 cone penetrometer (three points)', x: 'Cone penetration (mm)' },
+    casagrande: { label: 'ASTM D4318 / BS 1377-2 4.5 / GHA S6 Casagrande, multipoint', x: 'Number of blows' },
   };
 
   /* input: { method, llPoints:[{x, tin, tinWet, tinDry}], plPoints:[{tin, tinWet, tinDry}], nonPlastic, lsInitial, lsFinal } */
   function analyseLimits(input) {
     const warnings = [];
-    const method = input.method === 'casagrande' ? 'casagrande' : 'cone';
+    const method = input.method === 'casagrande' ? 'casagrande' : 'cone', gha = input.method === 'ghacone', plTol = gha ? 2 : 1;
     const ll = (input.llPoints || []).map((p, i) => ({ i: i + 1, x: num(p.x), w: moistureFromTin(p.tin, p.tinWet, p.tinDry) }));
     const llv = ll.filter((p) => p.x !== null && p.w !== null && p.x > 0);
     const pl = (input.plPoints || []).map((p, i) => ({ i: i + 1, w: moistureFromTin(p.tin, p.tinWet, p.tinDry) }));
@@ -373,7 +451,7 @@
         if (method === 'cone' && c[1] < 0) warnings.push('Moisture content should rise with cone penetration. Check the points.');
       }
     }
-    if (llv.length < (method === 'cone' ? 4 : 3)) warnings.push(method === 'cone' ? 'BS 1377-2 asks for at least four cone points.' : 'ASTM D4318 multipoint asks for at least three points.');
+    if (llv.length < (method === 'cone' && !gha ? 4 : 3)) warnings.push(gha ? 'GHA S6 asks for three cone points: 15–18, 18–22 and 22–25 mm.' : method === 'cone' ? 'BS 1377-2 asks for at least four cone points.' : 'ASTM D4318 multipoint asks for at least three points.');
     if (method === 'cone' && llv.some((p) => p.x < 15 || p.x > 25)) warnings.push('Cone penetrations should lie between 15 mm and 25 mm.');
     if (method === 'casagrande' && llv.some((p) => p.x < 15 || p.x > 35)) warnings.push('Blow counts should lie between 15 and 35.');
 
@@ -381,15 +459,16 @@
       out.PLraw = plv.reduce((s, p) => s + p.w, 0) / plv.length;
       out.PL = Math.round(out.PLraw);
       const ws = plv.map((p) => p.w);
-      if (plv.length >= 2 && Math.max(...ws) - Math.min(...ws) > 1) warnings.push('Plastic limit determinations differ by more than 1 percentage point. Consider repeating them.');
+      if (plv.length >= 2 && Math.max(...ws) - Math.min(...ws) > plTol) warnings.push(gha ? 'Plastic limit determinations differ by more than 2 percentage points. GHA S6 (cl. 7.3.1) asks for a repeat.' : 'Plastic limit determinations differ by more than 1 percentage point. Consider repeating them.');
     }
     if (out.LL !== null && out.PL !== null) {
       if (out.PL >= out.LL) { out.nonPlastic = true; warnings.push('Plastic limit is equal to or above the liquid limit, so the soil is reported as non-plastic.'); }
       else out.PI = out.LL - out.PL;
     }
     if (out.nonPlastic) { out.PI = 0; out.PL = null; }
-    const li = num(input.lsInitial), lf = num(input.lsFinal);
-    out.LS = li && lf !== null ? Math.round((1 - lf / li) * 1000) / 10 : null; // reported to 0.1%
+    const li = num(input.lsInitial), byGap = input.lsBy === 'gap', gap = num(input.lsGap), lf = !byGap ? num(input.lsFinal) : gap !== null && li ? li - gap : null; // GHA S6 measures the gap itself
+    if (li && lf !== null && lf > li) warnings.push(`The dried length (${lf} mm) is more than the initial length (${li} mm). Check the trough: BS 1377 uses 140 mm, GHA S6 uses 150 mm.`);
+    out.LS = li && lf !== null && lf <= li ? (byGap ? Math.round((1 - lf / li) * 200) / 2 : Math.round((1 - lf / li) * 1000) / 10) : null; // to 0.1%; GHA S6 (cl. 6.2.1) to the nearest 0.5%
     return out;
   }
 
@@ -488,7 +567,7 @@
   function checkEnvelope(gr, envelope) {
     const rows = (envelope || []).filter((e) => num(e.size) !== null).map((e) => {
       const size = num(e.size), lo = num(e.min) ?? 0, hi = num(e.max) ?? 100;
-      const P = gr && gr.ok ? passingAt(gr.rows, size) : null;
+      const P = !gr || !gr.ok ? null : lo >= 100 ? passingAll(gr.rows, size).passing : passingAt(gr.rows, size);
       return { size, min: lo, max: hi, passing: P, pass: P === null ? null : P >= lo - 1e-9 && P <= hi + 1e-9 };
     });
     return rows;
@@ -677,7 +756,7 @@
           name: atPct !== null ? `CBR at ${atPct}% MDD` : 'CBR', kind: 'cbr', value: r ? r.cbr : null,
           limit: min === null ? 'not set' : `≥ ${min}`, nolimit: min === null,
           pass: r && min !== null ? r.cbr >= min - 1e-9 : null,
-          note: atPct === null ? 'set the density for the CBR' : r && r.extrapolated ? 'extrapolated' : '',
+          note: atPct === null ? 'set the density for the CBR' : !r && cbrReplicates(cbrSpecimens) ? `the specimens are all at about ${cbrReplicates(cbrSpecimens).rel.toFixed(0)}% MDD: test some at lower compaction` : r && r.extrapolated ? 'extrapolated' : '',
         });
       }
       if (num(c.maxSwell) !== null) {
@@ -701,8 +780,8 @@
       atLeast('Grading modulus', gr ? gr.GM : null, c.minGM, 'ratio');
       atLeast('Uniformity coefficient', gr ? gr.Cu : null, c.minCu, 'ratio');
       if (num(c.maxSize) !== null) {
-        const P = gr ? passingAt(gr.rows, num(c.maxSize)) : null;
-        checks.push({ name: `Passing ${c.maxSize} mm (max size)`, kind: 'index', value: P, limit: '100', pass: P === null ? null : P >= 99.5 });
+        const a = gr ? passingAll(gr.rows, num(c.maxSize)) : { passing: null, sieve: null }, P = a.passing;
+        checks.push({ name: `Passing ${c.maxSize} mm (max size)${a.sieve ? `, from the ${a.sieve} mm sieve` : ''}`, kind: 'index', value: P, limit: '100', pass: P === null ? null : P >= 99.5 });
       }
       range('Grading coefficient Gc', gr ? gr.Gc : null, c.gcMin, c.gcMax, 'index');
       range('Shrinkage product Sp', props.Sp ?? null, c.spMin, c.spMax, 'index');
@@ -786,7 +865,7 @@
   const api = {
     COMPACTION_METHODS, CBR_METHODS, moistureFromTin, bulkDensity, dryDensity, airVoidsDensity,
     polyfit, polyval, analyseCompaction, originCorrection, analyseCbrFace, analyseCbrSpecimen,
-    cbrAtCompaction, checkCompliance, checkNeeds, scopeCompliance, fieldCompaction, fieldLots, liftName, interp,
+    cbrAtCompaction, checkCompliance, checkNeeds, scopeCompliance, oversizeCorrection, oversizePct, cbrReplicates, fieldCompaction, fieldLots, liftName, interp,
     waterViscosity, HYDROMETER_TYPES, analyseHydrometer,
     DCP_CORRELATIONS, dcpCbr, dcpProfile, blowsAtDepth, dcpLayers, analyseDcp, percentile, uniformSections, parseChainage, fmtChainage,
     SIEVE_SETS, LIMIT_METHODS, analyseGrading, passingAt, sizeAtPassing, analyseLimits, aLine, fineGroup, classifyUSCS, classifyAASHTO, bsPlasticity, checkEnvelope,
