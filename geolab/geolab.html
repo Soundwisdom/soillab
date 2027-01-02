@@ -212,6 +212,12 @@ td select { padding: 5px 7px; min-width: 150px; }
   #sheetDoc footer { font-size: 7.5pt; margin-top: 2mm; color: #444; }
   body.print-sheet { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+.ph-list { display: grid; gap: 16px; margin-top: 12px; } .ph-card { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 16px; border-top: 1px solid var(--line); padding-top: 16px; } .ph-card.off .ph-pic img { opacity: .5; }
+.ph-pic { display: grid; gap: 8px; align-content: start; } .ph-pic img { display: block; max-width: 100%; max-height: 220px; width: auto; height: auto; margin: 0 auto; border-radius: 4px; } .ph-tools { display: flex; flex-wrap: wrap; gap: 6px; } .ph-tools .btn { padding: 6px 10px; } .ph-none { border: 1px dashed var(--line-strong); border-radius: 4px; padding: 24px 12px; font-size: 13px; color: var(--muted); }
+.ph-f { display: grid; gap: 10px; align-content: start; } @media (max-width: 640px) { .ph-card { grid-template-columns: minmax(0, 1fr); } }
+.ph-row { display: grid; gap: 16px; } .ph-row.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ph { margin: 0; break-inside: avoid; } .ph img { display: block; width: auto; height: auto; max-width: 100%; max-height: 420px; margin: 0 auto; } .ph figcaption { font-size: 12.5px; margin-top: 6px; overflow-wrap: anywhere; } .ph figcaption span { display: block; color: var(--muted); font-size: 11.5px; }
+@media (max-width: 520px) { .ph-row.c2 { grid-template-columns: minmax(0, 1fr); } }
+@media print { .ph-row { break-inside: avoid; } #reportDoc .ph-row.c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6mm; } #reportDoc .ph-row.c2 img { max-height: 66mm; } #reportDoc .ph-row.c1 img { max-height: 100mm; } .ph img { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 @page { size: A4; margin: 12mm; }
 /* report cover and contents */
 .rcover { border: 1px solid var(--line); border-radius: 8px; padding: 22px 24px; display: flex; flex-direction: column; gap: 18px; margin-bottom: 18px; }
@@ -5434,6 +5440,73 @@ function curve(inp, Qmax) { const cells = Math.max(1, Math.round(num(inp.cells) 
 })(typeof window !== 'undefined' ? window : this);
 </script>
 <script>
+/* GeoLab photographs: the parts without a page. Used by the page and the tests.
+   exif(buffer): date and position that the camera wrote in a JPEG; fit(w, h, max): size after reduction;
+   parseDataUrl(text): checks a picture that comes out of a backup file before it is used. */
+(function (root) {
+  'use strict';
+  const MAX_SIDE = 1600; // px: about 230 dots per inch across an A4 page, 470 when two stand side by side
+  const KINDS = { site: 'Site', pit: 'Borrow pit', trial: 'Trial pit or borehole', sample: 'Sample', field: 'Field test', lab: 'Laboratory test', defect: 'Defect or failure', structure: 'Structure or drainage', other: 'Other' };
+
+  function fit(w, h, max) {
+    const k = Math.min(1, (max || MAX_SIDE) / Math.max(w, h));
+    return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) };
+  }
+
+  /* -> { date: 'dd/mm/yyyy' | '', lat, lon } ; never throws */
+  function exif(buffer) {
+    const out = { date: '', lat: null, lon: null };
+    try {
+      const d = new DataView(buffer);
+      if (d.getUint16(0) !== 0xffd8) return out;
+      let p = 2;
+      while (p + 4 < d.byteLength) {
+        const marker = d.getUint16(p), len = d.getUint16(p + 2);
+        if (marker === 0xffe1 && d.getUint32(p + 4) === 0x45786966) return tiff(new DataView(buffer, p + 10, Math.min(len - 8, d.byteLength - p - 10)), out); // "Exif"
+        if ((marker & 0xff00) !== 0xff00 || marker === 0xffda || len < 2) return out;
+        p += 2 + len;
+      }
+    } catch (_) { /* damaged or unusual header */ }
+    return out;
+  }
+  function tiff(d, out) {
+    const le = d.getUint16(0) === 0x4949, u16 = (o) => d.getUint16(o, le), u32 = (o) => d.getUint32(o, le);
+    const dir = (o) => { const t = {}; const n = Math.min(u16(o), 200); for (let i = 0; i < n; i++) { const e = o + 2 + i * 12; t[u16(e)] = { type: u16(e + 2), n: u32(e + 4), at: e + 8 }; } return t; };
+    const text = (e) => { if (!e || e.type !== 2) return ''; const o = e.n > 4 ? u32(e.at) : e.at; let s = ''; for (let i = 0; i < Math.min(e.n, 40); i++) { const c = d.getUint8(o + i); if (!c) break; s += String.fromCharCode(c); } return s; };
+    const dms = (e) => { if (!e || e.type !== 5 || e.n < 3) return null; const o = u32(e.at), r = (i) => { const q = u32(o + i * 8 + 4); return q ? u32(o + i * 8) / q : i ? 0 : NaN; }; const v = r(0) + r(1) / 60 + r(2) / 3600; return Number.isFinite(v) ? v : null; };
+    try {
+      const a = dir(u32(4)), ex = a[0x8769] ? dir(u32(a[0x8769].at)) : {};
+      const m = (text(ex[0x9003]) || text(a[0x0132])).match(/^(\d{4})\D(\d\d)\D(\d\d)/);
+      if (m && +m[1] > 1990 && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31) out.date = `${m[3]}/${m[2]}/${m[1]}`;
+      if (a[0x8825]) {
+        const g = dir(u32(a[0x8825].at)), la = dms(g[2]), lo = dms(g[4]);
+        // 0, 0 is what a phone writes when it has no position
+        if (la !== null && lo !== null && la <= 90 && lo <= 180 && (la || lo)) { out.lat = text(g[1]) === 'S' ? -la : la; out.lon = text(g[3]) === 'W' ? -lo : lo; }
+      }
+    } catch (_) { /* keep what was read */ }
+    return out;
+  }
+
+  /* "data:image/jpeg;base64,..." -> { type, bytes } or null. Only plain pictures: an SVG can carry a script. */
+  function parseDataUrl(s) {
+    const m = typeof s === 'string' && s.match(/^data:(image\/(?:jpeg|png|webp));base64,/);
+    if (!m) return null;
+    try { const bin = atob(s.slice(m[0].length)), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); return bytes.length ? { type: m[1], bytes } : null; } catch (_) { return null; }
+  }
+  const goodId = (id) => typeof id === 'string' && /^[a-z0-9]{6,40}$/.test(id);
+  /* the list as read from storage or a backup: unknown entries dropped, every field present */
+  function cleanList(list) {
+    const seen = new Set(), t = (v, n) => (typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, n) : '');
+    return (Array.isArray(list) ? list : []).filter((x) => x && goodId(x.id) && !seen.has(x.id) && seen.add(x.id)).map((x) => ({ id: x.id, caption: t(x.caption, 600), kind: KINDS[x.kind] ? x.kind : 'site', link: t(x.link, 120), place: t(x.place, 200), coords: t(x.coords, 60), date: t(x.date, 30),
+      w: +x.w > 0 ? Math.round(+x.w) : 4, h: +x.h > 0 ? Math.round(+x.h) : 3, on: x.on !== false }));
+  }
+  const api = { MAX_SIDE, KINDS, fit, exif, parseDataUrl, goodId, cleanList };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  root.GeoPhotos = api;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
 (function () {
 'use strict';
 const G = window.GeoCore, SD = window.GeoSeal, RM = window.GeoRoad;
@@ -5628,7 +5701,7 @@ function normaliseRoad(o) {
   if (!o.stab || !Array.isArray(o.stab.list) || !o.stab.list.length) o.stab = { list: [o.isExample ? clone(EXAMPLE_STAB) : blankStab(1)] };
   o.cert = Object.assign(blankCert(), o.cert || {});
   (o.field || []).forEach(ensureFd);
-  normaliseFound(o);
+  normaliseFound(o); normalisePhotos(o);
 }
 S.lib.specs = S.lib.specs.filter((x) => x.id !== 'gha');
 /* Layer names changed in this version: rename them in saved data so nothing is duplicated or lost */
@@ -5671,9 +5744,9 @@ function restoreProject(raw) {
   if (raw.geolabBackup && Array.isArray(raw.specs)) raw.specs.forEach((sp) => { if (sp && sp.id && Array.isArray(sp.layers) && !S.lib.specs.some((x) => x.id === sp.id)) S.lib.specs.push({ ...sp, builtin: false }); });
   o.ui = { tab: 'project', specimen: 0 }; o.lib = S.lib; o.field = o.field || []; o.dcp = o.dcp || blankDcp(); o.hyd = o.hyd || blankHyd(); o.sd = o.sd || blankSd(); o.register = o.register || []; o.report = Object.assign(blankReport(), o.report || {}); o.job = o.job || S.job || {}; o.grading = o.grading || blankGrading('BS'); o.limits = o.limits || blankLimits(); delete o.criteria; delete o.index; normaliseRoad(o); S = o;
 }
-function backupFile() {
+async function backupFile() {
   const o = clone(S); delete o.ui; delete o.lib;
-  const payload = { geolabBackup: 1, saved: new Date().toISOString(), project: S.project.name || '', specs: S.lib.specs.filter((x) => !x.builtin), data: o };
+  const payload = { geolabBackup: 1, saved: new Date().toISOString(), project: S.project.name || '', specs: S.lib.specs.filter((x) => !x.builtin), data: o, photos: await phExport() };
   const name = `GeoLab ${(S.project.name || 'project').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)} ${new Date().toISOString().slice(0, 10)}.json`;
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload)], { type: 'application/json' })), a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 4000);
   S.job.lastBackup = new Date().toISOString(); save(); return name;
@@ -5698,7 +5771,7 @@ function ensureGha(o) {
   if (o.limits.lsBy === undefined) o.limits.lsBy = '';
 }
 function compute() {
-  ensureGha(S);
+  ensureGha(S); ensurePhotos(S);
   const comp = G.analyseCompaction(S.compaction);
   const factor = S.cbr.loadUnit === 'div' ? +S.cbr.ringFactor || 0 : 1;
   const toKn = (v) => (v === '' || v === null || v === undefined || isNaN(+v) ? null : +v * factor);
@@ -6149,8 +6222,9 @@ function renderProject() {
       <div id="registerOut">${registerOut()}</div>
       <div class="btns"><button class="btn primary" data-act="savesample">Save this sample to the project</button><button class="btn" data-act="new">Start a new sample</button>
         ${S.ui.confirmNewProject ? '<button class="btn" style="color:var(--crit)" data-act="newprojectok">Clear the whole project</button><button class="btn" data-act="newprojectno">Cancel</button>' : '<button class="btn" data-act="newproject">Start a new project</button>'}</div>
-      ${S.ui.confirmNewProject ? '<ul class="notes"><li class="note">This clears every saved sample, the field tests, DCP survey, surface dressing design and report details. Copy the project data first if you need to keep them. Your specifications are kept.</li></ul>' : ''}
+      ${S.ui.confirmNewProject ? '<ul class="notes"><li class="note">This clears every saved sample, the photos, the field tests, DCP survey, surface dressing design and report details. Copy the project data first if you need to keep them. Your specifications are kept.</li></ul>' : ''}
     </div>
+    ${phSection()}
     <div class="sheet"><h2>Save and share data</h2><p class="sub">Your entries are kept in this browser while you work. To move the project to another computer or keep a record, copy the data and paste it back in later. This includes every saved sample.</p>
       <textarea id="copybox" placeholder="Paste sample data here, then choose Load pasted data."></textarea>
       <div class="btns"><button class="btn" data-act="copyjson">Copy project data</button><button class="btn" data-act="loadjson">Load pasted data</button></div>
@@ -6517,7 +6591,7 @@ function buildReport() {
   const more = ['lab', 'agg', 'stab', 'bh', ...RP_PARTS[3][1].map(([k]) => k)].filter(rp).map((k) => names[k]);
   return { Rp, proj, specName, jobLayers, samples, leftOut, allTargets, con, recs,
     title: Rp.title || `${samples.length || !more.length ? 'Materials investigation report' : 'Engineering report'}: ${proj.name || 'project'}`,
-    intro: P_(Rp.intro).length ? P_(Rp.intro) : [`${Rp.consultant || 'The laboratory'} was engaged by ${proj.client || 'the client'} ${tests.length ? 'to test materials' : 'to carry out engineering design'} for ${proj.name || 'the project'}. ${tests.length ? `This report presents the results of ${rpList(tests)}.${more.length ? ` It also covers ${rpList(more)}.` : ''}` : `This report covers ${rpList(more) || 'no results yet'}.`}${rp('spec') ? ` The materials are assessed against ${specName}, and conclusions and recommendations are given.` : ''}`] };
+    intro: P_(Rp.intro).length ? P_(Rp.intro) : [`${Rp.consultant || 'The laboratory'} was engaged by ${proj.client || 'the client'} ${tests.length ? 'to test materials' : more.length || !rp('photos') ? 'to carry out engineering design' : 'to record the site and materials'} for ${proj.name || 'the project'}. ${tests.length ? `This report presents the results of ${rpList(tests)}.${more.length ? ` It also covers ${rpList(more)}.` : ''}` : `This report covers ${rpList(more) || (rp('photos') ? 'photographs of the site and materials' : 'no results yet')}.`}${rp('photos') && (tests.length || more.length) ? ' Photographs are given in an appendix.' : ''}${rp('spec') ? ` The materials are assessed against ${specName}, and conclusions and recommendations are given.` : ''}`] };
 }
 const yes = (b) => (b ? '✓' : '—');
 function reportHtml(M) {
@@ -6592,16 +6666,16 @@ function reportHtml(M) {
       ${[['Prepared by', Rp.preparedBy], ['Checked by', Rp.checkedBy], ['Approved by (engineer)', Rp.approvedBy]].map(([k, n]) => `<tr><th>${k}</th><td>${v(n, '')}</td><td></td><td></td></tr>`).join('')}</tbody></table>
     <p class="rc-note">${Rp.confidential !== false ? `This report is confidential to ${esc(M.proj.client || 'the client')} and may not be copied or passed on without their agreement. ` : ''}Results are computed from the readings entered in GeoLab; the engineer who approves the report is responsible for its content.</p>
   </section>
-  <section class="rtoc"><h3>Contents</h3><ol>${secs.map((x) => `<li>${x.title}</li>`).join('')}</ol>${apx.length ? `<p class="rtoc-app"><b>Appendix A: Test results for each sample</b></p><ul class="rtoc-a">${apx.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}</section>`;
+  <section class="rtoc"><h3>Contents</h3><ol>${secs.map((x) => `<li>${x.title}</li>`).join('')}</ol>${apx.length ? `<p class="rtoc-app"><b>Appendix A: Test results for each sample</b></p><ul class="rtoc-a">${apx.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}${rp('photos') ? `<p class="rtoc-app"><b>${phTitle(M)}</b> (${phShown().length})</p>` : ''}</section>`;
   const body = secs.map((x, i) => `<section class="rsec"><h3>${i + 1}. ${x.title}</h3>${x.body}</section>`).join('');
   const app = M.samples.map((x, i) => `<section class="rsec pb"><h3>${i ? '' : 'Appendix A: Test results for each sample<br>'}A${i + 1}. Sample ${esc(x.id)}</h3>
-    <dl class="kv"><div><dt>Location</dt><dd>${esc(x.p.location || '')}</dd></div><div><dt>Depth (m)</dt><dd>${esc(x.p.depth || '')}</dd></div><div><dt>Description</dt><dd>${esc(x.p.description || '')}</dd></div><div><dt>Tested</dt><dd>${esc([x.p.testedBy, x.p.date].filter(Boolean).join(', ') || '—')}</dd></div></dl>
+    <dl class="kv"><div><dt>Location</dt><dd>${esc(x.p.location || '')}</dd></div><div><dt>Depth (m)</dt><dd>${esc(x.p.depth || '')}</dd></div><div><dt>Description</dt><dd>${esc(x.p.description || '')}</dd></div><div><dt>Tested</dt><dd>${esc([x.p.testedBy, x.p.date].filter(Boolean).join(', ') || '—')}</dd></div>${phOf(x.id).length ? `<div><dt>Photographs</dt><dd>Photo ${phOf(x.id).join(', ')}</dd></div>` : ''}</dl>
     ${(() => { const c = [rp('grading') && x.lab.grading ? `<h4>Particle size distribution</h4>${x.charts.grading}` : '', rp('limits') && x.lab.limits ? `<h4>Plasticity chart</h4>${x.charts.plast}` : '', rp('compaction') && x.lab.compaction ? `<h4>Compaction (${esc(x.methods.comp)})</h4>${x.charts.comp}` : '', rp('cbr') && x.lab.cbr ? `<h4>CBR against density</h4>${x.charts.cbr}` : ''].filter(Boolean);
       return c.reduce((h, t, k) => (k % 2 ? h : `${h}<div class="grid2"><div>${t}</div><div>${c[k + 1] || ''}</div></div>`), ''); })()}
     ${rp('cbr') && x.lab.cbr ? `<div class="tbl-wrap"><table><thead><tr><th>CBR specimen</th><th>Blows</th><th>Dry density (Mg/m³)</th><th>% MDD</th><th>Swell (%)</th><th>CBR (%)</th></tr></thead><tbody>${x.specs.map((q) => `<tr><td>${esc(q.label)}</td><td class="num">${esc(q.blows)}</td><td class="num">${f(q.dry, 3)}</td><td class="num">${f(q.rel, 1)}</td><td class="num">${f(q.swell, 2)}</td><td class="num">${fc(q.cbr)}</td></tr>`).join('')}</tbody></table></div>` : ''}
     ${x.gr.ok ? `<p class="sub" style="margin-top:8px">Percentage passing: ${x.gr.rows.filter((r) => !r.hydro).map((r) => `${r.size} mm ${f(r.passing, 0)}`).join(', ')}${x.gr.hasFine ? `. Hydrometer: ${x.gr.rows.filter((r) => r.hydro).map((r) => `${f(r.size, 4)} mm ${f(r.passing, 1)}`).join(', ')}` : ''}.</p>` : ''}
   </section>`).join('');
-  return `${cover}${body}${app}<p class="foot">Results are computed from the entered readings. The responsible engineer must check all results, conclusions and recommendations before the report is issued.</p>`;
+  return `${cover}${body}${app}${photoReport(M)}<p class="foot">Results are computed from the entered readings. The responsible engineer must check all results, conclusions and recommendations before the report is issued.</p>`;
 }
 function reportText(M) {
   const L = [M.title.toUpperCase(), M.proj.name, ...(M.Rp.site ? [M.Rp.site] : []), `Client: ${M.proj.client}`, `Prepared by: ${M.Rp.consultant}`, `Reference: ${M.Rp.ref}   Revision: ${M.Rp.rev || '0'} (${M.Rp.status || 'Draft for review'})   Date: ${M.Rp.date}`, `Prepared by ${M.Rp.preparedBy || '-'}; checked by ${M.Rp.checkedBy || '-'}; approved by ${M.Rp.approvedBy || '-'}`, ''];
@@ -6630,6 +6704,7 @@ function reportText(M) {
   if (rp('conc')) concText(H, L);
   if (M.con.length) H('Conclusions'); M.con.forEach((t, i) => L.push(`${i + 1}. ${t}`));
   if (M.recs.length) H('Recommendations'); M.recs.forEach((t, i) => L.push(`${i + 1}. ${t}`));
+  photoText(M, L);
   L.push('', `Prepared by: ${M.Rp.preparedBy}   Checked by: ${M.Rp.checkedBy}   Approved by: ${M.Rp.approvedBy}`);
   return L.join('\n');
 }
@@ -6674,6 +6749,7 @@ async function reportForWord() {
     for (let i = 0; i < svgs.length; i++) { const p = await svgToPng(svgs[i]); if (p) { const im = document.createElement('img'); im.src = p.src; im.width = Math.min(p.w, 560); im.height = Math.round((im.width * p.h) / p.w); cls[i].replaceWith(im); } else cls[i].remove(); }
     cl.querySelectorAll('.legend').forEach((e) => { e.setAttribute('style', 'font-size:9pt;color:#555'); e.querySelectorAll('i').forEach((i) => i.remove()); e.innerHTML = 'Key: ' + [...e.children].map((c) => c.textContent).join(' · '); });
     cl.querySelectorAll('table').forEach((t) => { t.setAttribute('border', '1'); t.setAttribute('cellpadding', '4'); t.setAttribute('style', 'border-collapse:collapse;font-family:Arial,sans-serif;font-size:9pt'); });
+    await photosForWord(cl);
     cl.querySelectorAll('.pill').forEach((p) => { p.outerHTML = `<b style="color:${p.classList.contains('PASS') ? '#1d7a3a' : p.classList.contains('FAIL') ? '#c0302b' : '#8f5b00'}">${p.textContent}</b>`; });
     cl.querySelectorAll('.kv div').forEach((d) => { d.outerHTML = `<p style="margin:2px 0"><b>${d.querySelector('dt').textContent}:</b> ${d.querySelector('dd').textContent}</p>`; });
     cl.querySelectorAll('h3').forEach((h) => h.setAttribute('style', 'font-family:Arial,sans-serif;font-size:13pt;color:#9c3d1b;margin-top:14pt'));
@@ -6689,12 +6765,13 @@ async function reportForWord() {
   } finally { if (prev === null) root.removeAttribute('data-theme'); else root.setAttribute('data-theme', prev); }
 }
 /* print the report with a running header (project, report no. and revision) and page numbers; none on the cover */
-function printReport() {
+async function printReport() {
   const q = (t) => `"${String(t || '').replace(/["\\]/g, ' ').replace(/[\r\n]+/g, ' ').slice(0, 90)}"`, Rp = S.report;
   const head = [S.project.name, S.report.site].filter(Boolean).join(' · '), ref = [Rp.ref, `Rev. ${Rp.rev || '0'}`, Rp.status].filter(Boolean).join(' · ');
   const st = document.createElement('style'); st.id = 'rpPage';
   st.textContent = `@page { margin: 17mm 15mm 16mm; @top-left { content: ${q(head)}; font: 8.5pt Arial, sans-serif; color: #555; } @top-right { content: ${q(ref)}; font: 8.5pt Arial, sans-serif; color: #555; } @bottom-left { content: ${q(Rp.consultant)}; font: 8.5pt Arial, sans-serif; color: #555; } @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8.5pt Arial, sans-serif; color: #555; } } @page :first { @top-left { content: none; } @top-right { content: none; } @bottom-left { content: none; } @bottom-right { content: none; } }`;
   document.head.appendChild(st); const done = () => { st.remove(); window.removeEventListener('afterprint', done); }; window.addEventListener('afterprint', done);
+  await Promise.all([...document.querySelectorAll('#reportDoc img')].map((im) => im.decode().catch(() => {}))); // large photos must be ready before printing
   try { window.print(); } catch (_) { done(); toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); }
 }
 async function copyReport() {
@@ -10604,6 +10681,7 @@ const GUIDE = {
     'Fill in the project, client, sample ID, location and who tested and checked it. These head the summary sheet and the report.',
     'Enter the tests for the sample on the next tabs (Grading to CBR).',
     'Press <b>Save this sample to the project</b>, then <b>Start a new sample</b> for the next one. The report covers every saved sample.',
+    'Add photos of the site, pits, samples and tests under <b>Site and sample photos</b>, with a caption for each. They are printed at the end of the report.',
     'At the end of each day press <b>Download backup file</b> and keep the file off the phone (memory card, e-mail, computer).'],
     'Your work is kept in this browser only. Clearing the browser data or reinstalling it deletes it, so back up.'],
   grading: ['Particle size distribution by wet or dry sieving (BS 1377-2 / ASTM D6913 / GHA S7), with an optional hydrometer for the fines.', [
@@ -10738,7 +10816,7 @@ function guideHtml(tab) {
 const RP_PARTS = [
   ['Laboratory tests', [['grading', 'Grading', 'grading'], ['limits', 'Atterberg limits', 'limits'], ['compaction', 'Compaction', 'compaction'], ['cbr', 'CBR', 'cbr'], ['lab', 'Lab strength and consolidation', 'lab']]],
   ['Assessment', [['spec', 'Specification check', 'spec'], ['pits', 'Borrow pits', 'pits']]],
-  ['Site and materials', [['field', 'Field density', 'road'], ['dcp', 'DCP survey', 'dcp'], ['agg', 'Aggregate tests', 'road'], ['stab', 'Stabilisation', 'road'], ['bh', 'Boreholes', 'bh']]],
+  ['Site and materials', [['field', 'Field density', 'road'], ['dcp', 'DCP survey', 'dcp'], ['agg', 'Aggregate tests', 'road'], ['stab', 'Stabilisation', 'road'], ['bh', 'Boreholes', 'bh'], ['photos', 'Photographs', 'project']]],
   ['Design', [['seal', 'Surface dressing', 'seal'], ['mix', 'Asphalt mix', 'mix'], ['pave', 'Pavement design', 'pave'], ['rehab', 'Rehabilitation', 'rehab'], ['gravel', 'Gravel roads', 'gravel'], ['drain', 'Drainage', 'drain'], ['fdn', 'Foundations', 'fdn'], ['slope', 'Slopes', 'slope'], ['wall', 'Retaining walls', 'wall'], ['conc', 'Concrete', 'conc']]],
 ];
 const RP_LAB = ['grading', 'limits', 'compaction', 'cbr'], RP_SUMMARY = ['grading', 'limits', 'compaction', 'cbr', 'spec', 'field', 'dcp', 'seal'];
@@ -10759,7 +10837,7 @@ function rpMask(data, keepMdd) {
 /* lab: union of rpLabHas over the samples; pits: whether any sample belongs to a pit */
 function rpScope(lab, pits) {
   const P = rpParts(), anyLab = RP_LAB.some((k) => lab[k]);
-  const avail = { ...lab, lab: labHas(), spec: anyLab, pits: !!pits, field: R.field.length > 0, dcp: !!R.dcpHas, agg: rmReportAgg().length > 0, stab: rmReportStab().length > 0, bh: !!R.bhHas, seal: !!S.sd.include,
+  const avail = { ...lab, lab: labHas(), spec: anyLab, pits: !!pits, field: R.field.length > 0, dcp: !!R.dcpHas, agg: rmReportAgg().length > 0, stab: rmReportStab().length > 0, bh: !!R.bhHas, photos: phShown().length > 0, seal: !!S.sd.include,
     mix: !!R.mix.ok, pave: !!R.paveHas, rehab: !!R.rehabHas, gravel: !!R.gravelHas, drain: !!R.drainHas, fdn: !!(R.shalHas || R.pileHas), slope: !!R.slopeHas, wall: !!R.wallHas, conc: !!R.concHas };
   // the concrete tab opens with a complete mix, so it counts as used only when something on it has been changed
   const auto = { ...avail, conc: avail.conc && JSON.stringify({ ...S.conc, sub: '' }) !== JSON.stringify({ ...blankConc(), sub: '' }) };
@@ -10917,6 +10995,142 @@ document.addEventListener('paste', (e) => {
   const rowsIn = data.length - skipped;
   toast(`Pasted ${cells} value${cells === 1 ? '' : 's'} in ${rowsIn} row${rowsIn === 1 ? '' : 's'}${added ? ` (${added} row${added === 1 ? '' : 's'} added)` : ''}.${skipped ? ` ${skipped} row${skipped === 1 ? '' : 's'} did not fit in the table.` : ''}`);
 });
+
+/* ---------- site and sample photographs ----------
+   Inlined into the page script by build.js (at the PHOTOUI marker in app.html).
+   S.photos.list holds the captions, in the order of the report. The pictures are far too large for the storage that holds the
+   project (about 5 MB), so they are kept in the browser's database (IndexedDB), by the same id, and in PH while the page is open.
+   The backup file holds both. */
+const GPH = window.GeoPhotos;
+const PH = new Map(); // id -> { blob, url }
+var PH_MEMORY = false, PH_BUSY = '';
+function blankPhotos() { return { list: [], cols: '2' }; }
+function ensurePhotos(o) { if (!o.photos || !Array.isArray(o.photos.list)) o.photos = blankPhotos(); }
+function normalisePhotos(o) { const P = o.photos || {}; o.photos = { list: window.GeoPhotos.cleanList(P.list), cols: P.cols === '1' ? '1' : '2' }; }
+function phDb() {
+  return new Promise((ok, no) => { const q = indexedDB.open('geolab-photos', 1); q.onupgradeneeded = () => q.result.createObjectStore('img'); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); q.onblocked = () => no(new Error('blocked')); });
+}
+/* run fn(store) in one transaction; resolves with the result of the request fn returns, once the data are safely written */
+async function phTx(mode, fn) {
+  const db = await phDb();
+  try { return await new Promise((ok, no) => { const t = db.transaction('img', mode), r = fn(t.objectStore('img')); t.oncomplete = () => ok(r && r.result); t.onerror = t.onabort = () => no(t.error || new Error('not saved')); }); } finally { db.close(); }
+}
+function phSet(id, blob) { const old = PH.get(id); if (old) URL.revokeObjectURL(old.url); PH.set(id, { blob, url: URL.createObjectURL(blob) }); }
+async function phStore(id, blob) { await phTx('readwrite', (s) => s.put(blob, id)); }
+/* read the pictures of this project */
+async function phLoad() {
+  const want = S.photos.list.map((x) => x.id).filter((id) => !PH.has(id)); if (!want.length) return;
+  try { for (const id of want) { const b = await phTx('readonly', (s) => s.get(id)); if (b) phSet(id, b); } } catch (_) { PH_MEMORY = true; }
+  render();
+}
+/* delete the pictures that no longer belong to a photo of the project; only after the user has replaced or cleared it */
+async function phPrune() {
+  const keep = new Set(S.photos.list.map((x) => x.id));
+  [...PH.keys()].filter((id) => !keep.has(id)).forEach((id) => { URL.revokeObjectURL(PH.get(id).url); PH.delete(id); });
+  try { const keys = await phTx('readonly', (s) => s.getAllKeys()); const old = keys.filter((id) => !keep.has(id)); if (old.length) await phTx('readwrite', (s) => { old.forEach((id) => s.delete(id)); }); } catch (_) { /* no database */ }
+}
+const phDataUrl = (blob) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => no(r.error); r.readAsDataURL(blob); });
+/* the pictures for the backup file */
+async function phExport() { const out = {}; for (const x of S.photos.list) { const p = PH.get(x.id); if (p) out[x.id] = await phDataUrl(p.blob); } return out; }
+/* after a backup or pasted data has replaced the project */
+async function phAfterRestore(pics) {
+  let full = false;
+  for (const x of S.photos.list) { const q = pics && GPH.parseDataUrl(pics[x.id]); if (!q) continue; const b = new Blob([q.bytes], { type: q.type }); phSet(x.id, b); try { await phStore(x.id, b); } catch (_) { full = true; } }
+  if (full) { PH_MEMORY = true; toast('The photos are open but could not be stored in this browser. Keep the backup file.'); }
+  await phPrune(); await phLoad(); render();
+}
+function phDraw(img, w, h, turn) {
+  const c = document.createElement('canvas'), z = GPH.fit(w, h); c.width = turn ? z.h : z.w; c.height = turn ? z.w : z.h;
+  const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  if (turn) { g.translate(c.width, 0); g.rotate(Math.PI / 2); }
+  g.drawImage(img, 0, 0, z.w, z.h);
+  return new Promise((ok, no) => c.toBlob((b) => (b ? ok({ blob: b, w: c.width, h: c.height }) : no(new Error('not drawn'))), 'image/jpeg', 0.88));
+}
+function phImage(blob) { return new Promise((ok, no) => { const u = URL.createObjectURL(blob), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); ok(im); }; im.onerror = () => { URL.revokeObjectURL(u); no(new Error('not a picture')); }; im.src = u; }); }
+/* The picture is redrawn smaller, which also removes the hidden data that cameras add; the date and position are shown in the fields, where they can be cleared. */
+async function phAdd(files) {
+  const bad = [], list = S.photos.list; let n = 0, lost = 0;
+  for (const file of files) {
+    PH_BUSY = `Adding photo ${++n} of ${files.length}…`; const el = $('#phBusy'); if (el) el.textContent = PH_BUSY;
+    try {
+      const meta = GPH.exif(await file.slice(0, 262144).arrayBuffer()), im = await phImage(file), z = await phDraw(im, im.naturalWidth, im.naturalHeight);
+      const id = `p${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8).padEnd(6, '0')}`;
+      phSet(id, z.blob); try { await phStore(id, z.blob); } catch (_) { lost++; PH_MEMORY = true; }
+      if (S.photos.list !== list) { await phPrune(); break; } // the project was changed while the photos were being read
+      list.push({ id, caption: '', kind: S.ui.phKind || 'site', link: S.ui.phLink || '', place: '', coords: meta.lat === null ? '' : `${meta.lat.toFixed(5)}, ${meta.lon.toFixed(5)}`, date: meta.date, w: z.w, h: z.h, on: true }); save();
+    } catch (_) { bad.push(file.name); }
+  }
+  PH_BUSY = ''; render();
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) { /* not offered */ }
+  const ok = files.length - bad.length;
+  toast(bad.length ? `${ok ? `${ok} added. ` : ''}Could not read ${bad.join(', ')}. Save ${bad.length === 1 ? 'it' : 'them'} as JPG and try again.` : lost ? 'This browser has no room to keep the photos. Download the backup file before you close GeoLab.' : `${ok} photo${ok === 1 ? '' : 's'} added. Write a caption for each.`);
+}
+/* names already used in the project, offered for "Sample, pit or test" */
+function phNames() {
+  const ids = [...reportSamples().map((x) => sampleIdOf(x.data)), ...ptNames(), ...S.field.map((t) => t.id), ...S.bh.list.map((b) => b.id)];
+  return [...new Set(ids.map((x) => String(x || '').trim()).filter(Boolean))];
+}
+function ptNames() { return [...new Set(reportSamples().map((x) => window.GeoPits.pitKey(sampleIdOf(x.data), (x.data.project || {}).location)).filter(Boolean))]; }
+/* the photos that the report prints, numbered in order */
+const phShown = () => S.photos.list.filter((x) => x.on && PH.has(x.id)).map((x, i) => ({ ...x, n: i + 1, url: PH.get(x.id).url }));
+const phLine = (x) => [GPH.KINDS[x.kind], x.link, x.place, x.coords, x.date].map((t) => String(t || '').trim()).filter(Boolean).join(' · ');
+const phOf = (id) => (rp('photos') ? phShown().filter((x) => id && x.link.trim().toLowerCase() === String(id).trim().toLowerCase()).map((x) => x.n) : []);
+
+function phSection() {
+  const P = S.photos, size = P.list.reduce((s, x) => s + (PH.has(x.id) ? PH.get(x.id).blob.size : 0), 0) / 1048576, gone = P.list.filter((x) => !PH.has(x.id)).length;
+  const num = new Map(phShown().map((x) => [x.id, x.n]));
+  const cards = P.list.map((x, i) => { const p = PH.get(x.id), b = `photos.list.${i}`;
+    return `<div class="ph-card${x.on ? '' : ' off'}"><div class="ph-pic">${p ? `<a href="${p.url}" target="_blank" rel="noopener" title="Open the full picture"><img src="${p.url}" alt="${esc(x.caption || GPH.KINDS[x.kind])}"></a>` : '<div class="ph-none">The picture is not on this device. Open the backup file that holds it.</div>'}
+      <div class="ph-tools"><button class="btn" data-act="phup" data-i="${i}" aria-label="Move photo up" ${i ? '' : 'disabled'}>↑</button><button class="btn" data-act="phdown" data-i="${i}" aria-label="Move photo down" ${i < P.list.length - 1 ? '' : 'disabled'}>↓</button>${p ? `<button class="btn" data-act="phturn" data-i="${i}">Rotate</button>` : ''}
+        ${S.ui.phRm === x.id ? `<button class="btn" style="color:var(--crit)" data-act="phrmok" data-i="${i}">Delete photo</button><button class="btn" data-act="phrmno">Keep</button>` : `<button class="btn" data-act="phrm" data-i="${i}">Remove</button>`}</div></div>
+      <div class="ph-f"><div class="lbl">${num.has(x.id) ? `Photo ${num.get(x.id)}` : 'Not in the report'}</div><div class="fields">${field('Caption', `${b}.caption`, { wide: true, ph: 'What the photo shows' })}
+        ${sel(`${b}.kind`, GPH.KINDS, x.kind, 'Type of photo')}<div class="field"><label for="f-${b}.link">Sample, pit or test</label><input id="f-${b}.link" data-bind="${b}.link" list="phNames" value="${esc(x.link)}"></div>
+        ${field('Location / chainage', `${b}.place`)}${field('Coordinates', `${b}.coords`, { ph: 'latitude, longitude' })}${field('Date taken', `${b}.date`, { ph: 'dd/mm/yyyy' })}</div>${chk(`${b}.on`, 'Include in the report')}</div></div>`; }).join('');
+  return `<div class="sheet" id="phSheet"><h2>Site and sample photos</h2><p class="sub">Borrow pits, trial pits, samples, test locations, defects. They are printed with their captions at the end of the report. Photos stay on this device and work without internet.</p>
+    <datalist id="phNames">${phNames().map((n) => `<option value="${esc(n)}"></option>`).join('')}</datalist>
+    <div class="fields"><div class="field"><label for="f-phkind">New photos show</label><select id="f-phkind" data-act="phkind">${Object.entries(GPH.KINDS).map(([k, v]) => `<option value="${k}" ${k === (S.ui.phKind || 'site') ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="field"><label for="f-phlink">Sample, pit or test <span class="unit">(optional)</span></label><input id="f-phlink" data-bind="ui.phLink" list="phNames" value="${esc(S.ui.phLink || '')}"></div>
+      ${P.list.length ? sel('photos.cols', { 2: 'Two across the page', 1: 'One across the page, larger' }, P.cols, 'Size in the report') : ''}</div>
+    <div class="btns"><button class="btn primary" data-act="phcam">Take a photo</button><button class="btn" data-act="phpick">Choose photos</button><input type="file" id="phCam" data-act="phadd" accept="image/*" capture="environment" hidden><input type="file" id="phPick" data-act="phadd" accept="image/*" multiple hidden></div>
+    <p class="sub" id="phBusy" role="status">${PH_BUSY}</p>
+    ${notes([...(gone && PH.size + gone ? [`${gone} photo${gone === 1 ? '' : 's'} without a picture on this device will not be printed.`] : []), ...(PH_MEMORY ? ['This browser is not keeping the photos. Download the backup file before you close GeoLab.'] : [])])}
+    ${cards ? `<div class="ph-list">${cards}</div><p class="sub" style="margin-top:16px">${P.list.length} photo${P.list.length === 1 ? '' : 's'}, ${f(size, 1)} MB. "Download backup file" below saves the photos with the project. "Copy project data" copies only the captions.</p>` : ''}</div>`;
+}
+function phClick(a, btn, i) {
+  const L = S.photos.list;
+  switch (a) {
+    case 'phcam': $('#phCam').click(); return false;
+    case 'phpick': $('#phPick').click(); return false;
+    case 'phup': if (i > 0) L.splice(i - 1, 0, L.splice(i, 1)[0]); return true;
+    case 'phdown': if (i < L.length - 1) L.splice(i + 1, 0, L.splice(i, 1)[0]); return true;
+    case 'phrm': S.ui.phRm = L[i].id; return true;
+    case 'phrmno': S.ui.phRm = null; return true;
+    case 'phrmok': { const [x] = L.splice(i, 1); S.ui.phRm = null; const p = PH.get(x.id); if (p) URL.revokeObjectURL(p.url); PH.delete(x.id); phTx('readwrite', (s) => s.delete(x.id)).catch(() => {}); toast('Photo deleted.'); return true; }
+    case 'phturn': { const x = L[i], p = PH.get(x.id); if (!p) return false;
+      phImage(p.blob).then((im) => phDraw(im, im.naturalWidth, im.naturalHeight, true)).then(async (z) => { if (!PH.has(x.id)) return; phSet(x.id, z.blob); x.w = z.w; x.h = z.h; save(); render(); try { await phStore(x.id, z.blob); } catch (_) { PH_MEMORY = true; render(); } }).catch(() => toast('The photo could not be rotated.')); return false; }
+    default: return false;
+  }
+}
+
+/* ---- report ---- */
+const phTitle = (M) => `Appendix ${M.samples.length ? 'B' : 'A'}: Photographs`;
+function photoReport(M) {
+  if (!rp('photos')) return '';
+  const L = phShown(), n = S.photos.cols === '1' ? 1 : 2, rows = [];
+  for (let i = 0; i < L.length; i += n) rows.push(L.slice(i, i + n));
+  return `<section class="rsec pb"><h3>${phTitle(M)}</h3>${rows.map((r) => `<div class="ph-row c${n}">${r.map((x) => `<figure class="ph"><img src="${x.url}" data-ph="${x.id}" width="${x.w}" height="${x.h}" alt="${esc(x.caption || GPH.KINDS[x.kind])}"><figcaption><b>Photo ${x.n}.</b> ${esc(x.caption)}<span>${esc(phLine(x))}</span></figcaption></figure>`).join('')}</div>`).join('')}</section>`;
+}
+function photoText(M, L) { if (!rp('photos')) return; L.push('', phTitle(M).toUpperCase()); phShown().forEach((x) => L.push(`Photo ${x.n}. ${[x.caption, phLine(x)].filter(Boolean).join('. ')}`)); }
+/* Word keeps neither the page's own picture addresses nor its grid: real pictures in a table, sized to fit the page */
+async function photosForWord(cl) {
+  for (const row of cl.querySelectorAll('.ph-row')) {
+    const one = row.classList.contains('c1'), W = one ? 560 : 285, H = one ? 400 : 270, cells = [];
+    for (const fig of row.querySelectorAll('figure')) { const im = fig.querySelector('img'), p = PH.get(im.dataset.ph); if (!p) continue;
+      const w = +im.getAttribute('width'), h = +im.getAttribute('height'), k = Math.min(W / w, H / h);
+      cells.push(`<td width="${one ? '100%' : '50%'}" valign="top" align="center" style="padding:4pt;border:none"><img src="${await phDataUrl(p.blob)}" width="${Math.round(w * k)}" height="${Math.round(h * k)}"><p style="font-size:9pt;margin:3pt 0 8pt;text-align:left">${fig.querySelector('figcaption').innerHTML.replace('<span>', '<br><span style="color:#555">')}</p></td>`); }
+    row.outerHTML = `<table border="0" width="100%" style="border-collapse:collapse;width:100%;font-family:Arial,sans-serif"><tr style="page-break-inside:avoid">${cells.join('')}${!one && cells.length < 2 ? '<td width="50%" style="border:none"></td>' : ''}</tr></table>`;
+  }
+}
 
 /* ---------- Retaining walls and culvert headwalls ----------
    Inlined into the page script by build.js (at the WALLUI marker in app.html). Calculations in wall.js (window.GeoWall).
@@ -11229,8 +11443,10 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const a = e.target.dataset && e.target.dataset.act; if (!a) return;
   if (a === 'backupin') { const file = e.target.files && e.target.files[0]; if (!file) return;
-    file.text().then((t) => { try { restoreProject(JSON.parse(t)); S.ui.tab = 'project'; save(); render(); toast(`Opened ${file.name}.`); } catch (_) { toast('That file is not a GeoLab backup.'); } }); return; }
+    file.text().then((t) => { try { const raw = JSON.parse(t); restoreProject(raw); S.ui.tab = 'project'; save(); render(); toast(`Opened ${file.name}.`); phAfterRestore(raw.photos); } catch (_) { toast('That file is not a GeoLab backup.'); } }); return; }
+  if (a === 'phadd') { const fs = [...(e.target.files || [])]; e.target.value = ''; if (fs.length) phAdd(fs); return; }
   const v = e.target.value;
+  if (a === 'phkind') S.ui.phKind = v;
   if (a === 'cmethod') { S.compaction.method = v; S.compaction.mouldVol = G.COMPACTION_METHODS[v].mouldVol; toast(G.COMPACTION_METHODS[v].hammer ? 'Vibrating hammer: enter the height of each specimen, and the mould calibration if you have it.' : `Mould volume set to ${G.COMPACTION_METHODS[v].mouldVol} cm³ for this method. Edit it if your mould differs.`); }
   if (a === 'fit') S.compaction.fitOrder = +v;
   if (a === 'bmethod') { S.cbr.method = v; S.cbr.specimens.forEach((s) => { s.height = G.CBR_METHODS[v].specimenHeight; s.mouldVol = G.CBR_METHODS[v].mouldVol;
@@ -11347,18 +11563,18 @@ document.addEventListener('click', (e) => {
         compaction: { method: 'GHA-S1', mouldMass: '', mouldVol: 2124, Gs: 2.65, fitOrder: 2, points: Array.from({ length: 5 }, () => ({ mouldSoil: '', tinNo: '', tin: '', tinWet: '', tinDry: '' })) },
         cbr: { method: 'BS', loadUnit: 'kN', ringFactor: '', specimens: [] }, grading: blankGrading('BS'), limits: blankLimits(), lib: keepLib, job: S.job, field: [], dcp: blankDcp(), hyd: blankHyd(), sd: blankSd(), ui: { tab: 'project', specimen: 0 }, isExample: false,
         fdCal: blankFdCal(), agg: { list: [blankAgg(1)] }, stab: { list: [blankStab(1)] }, bh: { list: [blankBh(1)] }, lab: { list: [] }, pave: blankPave(), mix: blankMix(), rehab: blankRehab(), gravel: blankGravel(), drain: blankDrain(), slope: blankSlope(), wall: blankWall(), pitsTab: Object.assign(blankPits(), { pits: (S.pitsTab || {}).pits || {}, assign: (S.pitsTab || {}).assign || {} }), conc: blankConc(), feedback: Object.assign(blankFeedback(), { name: (S.feedback || {}).name || '' }), fdn: blankFdn(), cert: Object.assign(blankCert(), { lab: S.cert.lab, address: S.cert.address }) };
-      S.register = []; S.report = blankReport();
+      S.register = []; S.report = blankReport(); S.photos = blankPhotos();
       ['A', 'B', 'C'].forEach((l) => S.cbr.specimens.push(blankSpecimen(l)));
       if (S.job.gha) useGha();
-      toast('New project started. Your specifications were kept.'); break;
+      phPrune(); toast('New project started. Your specifications were kept.'); break;
     }
-    case 'example': S = freshState(); S.ui.tab = 'project'; toast('Example data reloaded.'); break;
-    case 'backupfile': toast(`Saved ${backupFile()}.`); break;
+    case 'example': S = freshState(); S.ui.tab = 'project'; ensurePhotos(S); phPrune(); toast('Example data reloaded.'); break;
+    case 'backupfile': backupFile().then((n) => { toast(`Saved ${n}.`); render(); }).catch(() => toast('The backup file could not be made. Try again with fewer photos.')); return;
     case 'printsheet': printSheet(btn.dataset.k); return;
     case 'openbackup': { const el = $('#backupIn'); if (el) el.click(); return; }
-    case 'copyjson': { const o = clone(S); delete o.ui; delete o.lib; copy(JSON.stringify(o), 'Sample data copied. Paste it into a text file to keep it.'); return; }
+    case 'copyjson': { const o = clone(S); delete o.ui; delete o.lib; copy(JSON.stringify(o), `Sample data copied. Paste it into a text file to keep it.${S.photos.list.length ? ' The photos are not in it: use the backup file for them.' : ''}`); return; }
     case 'loadjson': {
-      try { restoreProject(JSON.parse($('#copybox').value)); toast('Project data loaded.'); }
+      try { restoreProject(JSON.parse($('#copybox').value)); toast('Project data loaded.'); phAfterRestore(null); }
       catch (_) { toast('That text is not GeoLab sample data. Copy it again from "Copy sample data".'); return; }
       break;
     }
@@ -11383,7 +11599,7 @@ document.addEventListener('click', (e) => {
     case 'printcert': try { window.print(); } catch (_) { toast('Printing is not available here. Open GeoLab from the file on your computer to print.'); } return;
     case 'rpall': case 'rpnone': rpClick(a, btn.dataset.scope === 'summary' ? RP_SUMMARY : null); break;
     case 'printreport': printReport(); return;
-    default: if (!foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i) && !mixClick(a, btn, i) && !rehabClick(a, btn, i) && !gravelClick(a, btn, i) && !slopeClick(a, btn, i) && !concClick(a, btn, i) && !feedbackClick(a, btn, i) && !drainClick(a, btn, i) && !wallClick(a, btn, i)) return;
+    default: if (!phClick(a, btn, i) && !foundClick(a, btn, i) && !labClick(a, btn, i) && !paveClick(a, btn, i) && !mixClick(a, btn, i) && !rehabClick(a, btn, i) && !gravelClick(a, btn, i) && !slopeClick(a, btn, i) && !concClick(a, btn, i) && !feedbackClick(a, btn, i) && !drainClick(a, btn, i) && !wallClick(a, btn, i)) return;
   }
   render();
 });
@@ -11396,6 +11612,6 @@ document.addEventListener('focusin', (e) => { const el = e.target.closest && e.t
 window.addEventListener('scroll', () => { tip.hidden = true; }, { passive: true });
 window.addEventListener('hashchange', () => { const h = location.hash.slice(1); if (TABS.some((t) => t[0] === h) && h !== S.ui.tab) { S.ui.tab = h; render(); } });
 
-render();
+render(); phLoad();
 })();
 </script>

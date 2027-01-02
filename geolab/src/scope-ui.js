@@ -7,7 +7,7 @@
 const RP_PARTS = [
   ['Laboratory tests', [['grading', 'Grading', 'grading'], ['limits', 'Atterberg limits', 'limits'], ['compaction', 'Compaction', 'compaction'], ['cbr', 'CBR', 'cbr'], ['lab', 'Lab strength and consolidation', 'lab']]],
   ['Assessment', [['spec', 'Specification check', 'spec'], ['pits', 'Borrow pits', 'pits']]],
-  ['Site and materials', [['field', 'Field density', 'road'], ['dcp', 'DCP survey', 'dcp'], ['agg', 'Aggregate tests', 'road'], ['stab', 'Stabilisation', 'road'], ['bh', 'Boreholes', 'bh']]],
+  ['Site and materials', [['field', 'Field density', 'road'], ['dcp', 'DCP survey', 'dcp'], ['agg', 'Aggregate tests', 'road'], ['stab', 'Stabilisation', 'road'], ['bh', 'Boreholes', 'bh'], ['photos', 'Photographs', 'project']]],
   ['Design', [['seal', 'Surface dressing', 'seal'], ['mix', 'Asphalt mix', 'mix'], ['pave', 'Pavement design', 'pave'], ['rehab', 'Rehabilitation', 'rehab'], ['gravel', 'Gravel roads', 'gravel'], ['drain', 'Drainage', 'drain'], ['fdn', 'Foundations', 'fdn'], ['slope', 'Slopes', 'slope'], ['wall', 'Retaining walls', 'wall'], ['conc', 'Concrete', 'conc']]],
 ];
 const RP_LAB = ['grading', 'limits', 'compaction', 'cbr'], RP_SUMMARY = ['grading', 'limits', 'compaction', 'cbr', 'spec', 'field', 'dcp', 'seal'];
@@ -28,7 +28,7 @@ function rpMask(data, keepMdd) {
 /* lab: union of rpLabHas over the samples; pits: whether any sample belongs to a pit */
 function rpScope(lab, pits) {
   const P = rpParts(), anyLab = RP_LAB.some((k) => lab[k]);
-  const avail = { ...lab, lab: labHas(), spec: anyLab, pits: !!pits, field: R.field.length > 0, dcp: !!R.dcpHas, agg: rmReportAgg().length > 0, stab: rmReportStab().length > 0, bh: !!R.bhHas, seal: !!S.sd.include,
+  const avail = { ...lab, lab: labHas(), spec: anyLab, pits: !!pits, field: R.field.length > 0, dcp: !!R.dcpHas, agg: rmReportAgg().length > 0, stab: rmReportStab().length > 0, bh: !!R.bhHas, photos: phShown().length > 0, seal: !!S.sd.include,
     mix: !!R.mix.ok, pave: !!R.paveHas, rehab: !!R.rehabHas, gravel: !!R.gravelHas, drain: !!R.drainHas, fdn: !!(R.shalHas || R.pileHas), slope: !!R.slopeHas, wall: !!R.wallHas, conc: !!R.concHas };
   // the concrete tab opens with a complete mix, so it counts as used only when something on it has been changed
   const auto = { ...avail, conc: avail.conc && JSON.stringify({ ...S.conc, sub: '' }) !== JSON.stringify({ ...blankConc(), sub: '' }) };
