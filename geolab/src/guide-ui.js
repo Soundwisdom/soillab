@@ -11,7 +11,7 @@ const GUIDE = {
   grading: ['Particle size distribution by wet or dry sieving (BS 1377-2 / ASTM D6913 / GHA S7), with an optional hydrometer for the fines.', [
     'Choose the sieve set, then enter the total dry mass and the mass retained on each sieve.',
     'Read the percentage passing, the grading curve and the coefficients (D10, D30, D60, Cu, Cc).',
-    'For fine soils tick the hydrometer and enter its readings to extend the curve below 63 µm.'],
+    'For fine soils tick the hydrometer and enter its readings to extend the curve to silt and clay sizes. GHA S9 needs only three readings.'],
     'The classification at the bottom needs the Atterberg limits from the next tab.'],
   limits: ['Liquid limit, plastic limit, plasticity index and linear shrinkage (BS 1377-2 / ASTM D4318 / GHA S6).', [
     'Choose the cone penetrometer or the Casagrande cup.',
@@ -19,7 +19,7 @@ const GUIDE = {
     'Enter the linear shrinkage mould readings if you ran it. Tick non-plastic if the soil could not be rolled.'],
     'The flow line is drawn as you type; points far from the line are worth repeating.'],
   compaction: ['Maximum dry density and optimum moisture content (BS 1377-4 / AASHTO T 180 / GHA).', [
-    'Choose the method (it sets the mould volume) and enter the mould mass.',
+    'Choose the method (it sets the mould volume) and enter the mould mass. For the vibrating hammer (GHA S4) also enter the height of each specimen.',
     'For each point enter the mould + wet soil mass and the moisture tin masses.',
     'Read the MDD and OMC from the fitted curve; check the points sit below the zero-air-voids line.',
     'If more than 5% of the sample is over 19 mm, enter the specific gravity of the stone. Field densities are then compared with the corrected MDD.'],

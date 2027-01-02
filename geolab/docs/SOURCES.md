@@ -16,7 +16,7 @@ each value can be checked against the original.
 | Classification | ASTM D2487 (USCS); AASHTO M 145 |
 | Field density | BS 1377-9:1990 cl. 2.1, 2.2 (sand replacement), 2.4 (core cutter), 2.5 (nuclear); ASTM D1556, D6938 |
 | Aggregate tests | BS 812-110 (ACV), BS 812-111 (10% fines); AASHTO T 96 / ASTM C131, C535 (LAA); BS EN 933-3 (flakiness); BS EN 1097-6, ASTM C127 (density, absorption); ASTM C88 (soundness) |
-| GHA test methods | GHA Standard Methods of Test for Soils, draft March 1996: S1 (compaction, cl. 1.3 and 3.4 stone correction), S2 (CBR, cl. 4.3, 5.1), S5 (sand replacement with funnel and ring), S6 (limits, cl. 6.2, 7.3), S7 (sieving, cl. 2.2, 5) |
+| GHA test methods | GHA Standard Methods of Test for Soils, draft March 1996: S1 (compaction, cl. 1.3 and 3.4 stone correction), S2 (CBR, cl. 4.3, 5.1), S5 (sand replacement with funnel and ring), S6 (limits, cl. 6.2, 7.3), S7 (sieving, cl. 2.2, 5), S4 (vibrating hammer, cl. 3.4, 4.1, 4.2, 5.3), S9 (hydrometer, cl. 4, 5, Tables 4.1 and 4.2) |
 | Stabilised materials | BS 1924-2 cl. 4.1, 4.3, 4.5; GHA Specification cl. 2.9.3 (gravel ICL) |
 | Dynamic Cone Penetrometer | ASTM D6951; TRL Overseas Road Note 8 / Kleyn correlations; AASHTO 1993 cumulative-difference method for uniform sections |
 

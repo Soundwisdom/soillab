@@ -204,7 +204,7 @@ td select { padding: 5px 7px; min-width: 150px; }
   #sheetDoc header { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 2px solid #000; padding-bottom: 3mm; margin-bottom: 3mm; }
   #sheetDoc header .t { font-size: 15pt; font-weight: 700; } #sheetDoc header .s { font-size: 9pt; }
   #sheetDoc h3 { font-size: 10.5pt; margin: 4mm 0 1.5mm; }
-  #sheetDoc table { width: 100%; border-collapse: collapse; margin: 0 0 3mm; table-layout: auto; } #sheetDoc table.hd, #sheetDoc table.kv { table-layout: fixed; }
+  #sheetDoc table { width: 100%; border-collapse: collapse; margin: 0 0 3mm; table-layout: auto; } #sheetDoc table.hd, #sheetDoc table.kv { table-layout: fixed; } #sheetDoc table.kv { display: table; }
   #sheetDoc th, #sheetDoc td { border: 0.8pt solid #000; padding: 1mm 1.5mm; height: 7mm; text-align: left; vertical-align: middle; font-size: 9pt; }
   #sheetDoc th { background: #ececec; font-weight: 600; text-transform: none; letter-spacing: 0; color: #000; } #sheetDoc th, #sheetDoc td { white-space: normal; overflow-wrap: anywhere; } #sheetDoc td.lab { background: #f6f6f6; font-weight: 600; width: 26%; }
   #sheetDoc table.small th, #sheetDoc table.small td { height: 4.9mm; padding-top: 0.2mm; padding-bottom: 0.2mm; font-size: 8pt; line-height: 1.1; } #sheetDoc table.dcp td { height: 6.2mm; } #sheetDoc table.hd th { width: 18%; } #sheetDoc table.hd td { width: 32%; }
@@ -265,7 +265,20 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
     // Cl. 2.4.1(b): material retained on 19 mm is discarded and not replaced.
     'GHA-S1': { label: 'GHA S1 — 4.5 kg rammer (≡ AASHTO T 180)', std: 'GHA', mouldVol: 2124, layers: 5, blows: 56,
       note: 'GHA cl. 2.4.1(b): sieve over 19 mm, discard the retained fraction and do not replace it. Check the mould volume against your equipment.' },
+    // GHA S4 (draft 1996): cohesionless soil finer than 37.5 mm; the height of each specimen is measured (cl. 3.4.3, 4.2)
+    'GHA-S4': { label: 'GHA S4 — vibrating hammer (sands, fine gravels, crushed stone)', std: 'GHA', mouldVol: 2124, layers: 3, hammer: true, maxSize: 37.5,
+      note: 'GHA S4: soil finer than 37.5 mm in three layers, each vibrated for 60 seconds under 300 to 400 N. For clean sands and gravels and graded crushed stone that drain freely. Specimens must be 117 to 123 mm high.' },
   };
+  /* Cross-sectional area factor of the S4 mould, g / (kg/m3 x mm): mass of water that fills it / (water density x height) (cl. 5.3).
+     Without a calibration, the area of a true 152.4 mm mould. S4 cl. 4.2 prints 0.01815 for it, but pi/4 x 0.1524^2 = 0.01824. */
+  const CSA_TRUE = (Math.PI / 4) * 0.1524 * 0.1524;
+  const WATER_DENSITY = [999.13, 998.97, 998.80, 998.62, 998.43, 998.23, 998.02, 997.80, 997.56, 997.32, 997.07, 996.81, 996.54, 996.26, 995.97, 995.67]; // kg/m3, 15 to 30 C, Table 5.3
+  function csaFactor(c) {
+    const given = num(c.csa), m = num(c.csaWater), h = num(c.csaHeight), T = num(c.csaTemp) ?? 25;
+    if (given) return { value: given, from: 'entered' };
+    if (m > 0 && h > 0) { const t = Math.min(30, Math.max(15, T)) - 15, i = Math.min(14, Math.floor(t)), rho = WATER_DENSITY[i] + (t - i) * (WATER_DENSITY[i + 1] - WATER_DENSITY[i]); return { value: m / (rho * h), from: 'calibration' }; }
+    return { value: CSA_TRUE, from: 'true 152.4 mm mould' };
+  }
 
   const CBR_METHODS = {
     BS: {
@@ -356,16 +369,24 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
   /* input: { method, mouldMass, mouldVol, Gs, fitOrder, points:[{mouldSoil, tinNo, tin (tin mass), tinWet, tinDry}] } */
   function analyseCompaction(input) {
     const warnings = [];
-    const vol = num(input.mouldVol);
+    const vol = num(input.mouldVol), hammer = !!(COMPACTION_METHODS[input.method] || {}).hammer, csa = hammer ? csaFactor(input) : null;
     const Gs = num(input.Gs) || 2.65;
     const pts = (input.points || []).map((p, i) => {
       const w = moistureFromTin(p.tin, p.tinWet, p.tinDry);
-      const rb = bulkDensity(p.mouldSoil, input.mouldMass, vol);
+      const h = hammer ? num(p.h) : null;
+      const rb = bulkDensity(p.mouldSoil, input.mouldMass, hammer ? (h ? csa.value * h * 1000 : null) : vol);
       const rd = dryDensity(rb, w);
-      return { i: i + 1, w, bulk: rb, dry: rd };
+      const reject = h !== null && (h < 117 || h > 123);
+      if (reject) warnings.push(`Point ${i + 1}: the specimen is ${h} mm high. GHA S4 (cl. 3.4.3) rejects specimens outside 117 to 123 mm, so it is left out of the curve. Compact a new one.`);
+      return { i: i + 1, w, bulk: rb, dry: rd, reject };
     });
-    const valid = pts.filter((p) => p.w !== null && p.dry !== null);
-    const out = { points: pts, valid, Gs, warnings, mdd: null, omc: null, coeffs: null };
+    if (hammer) {
+      if (csa.value < 0.0175 || csa.value > 0.019) warnings.push(`The mould area factor is ${csa.value.toFixed(5)}. It should be close to 0.0182. Check the calibration.`);
+      const air = (input.points || []).map((p, i) => (num(p.added) !== null && pts[i].w !== null ? pts[i].w - num(p.added) : null)).filter((v) => v !== null);
+      if (air.length > 1 && Math.max(...air) - Math.min(...air) >= 0.4) warnings.push(`The air-dry moisture worked back from the points varies by ${(Math.max(...air) - Math.min(...air)).toFixed(1)}%. GHA S4 (cl. 4.1) expects less than 0.4%: check the weighings, the mixing and the sample splitting.`);
+    }
+    const valid = pts.filter((p) => p.w !== null && p.dry !== null && !p.reject);
+    const out = { points: pts, valid, Gs, csa, maxSize: (COMPACTION_METHODS[input.method] || {}).maxSize || 19, warnings, mdd: null, omc: null, coeffs: null };
 
     if (valid.length < 3) {
       warnings.push('Enter at least 3 complete points to fit the compaction curve. BS 1377-4 and ASTM both call for at least 5.');
@@ -419,18 +440,18 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
      the stone; abs: its water absorption, %; rhoW: density of water, Mg/m3.
      cD = 100 D G W / (D Pc + G W Pf). Up to 5% needs no correction. Above 30% S1 says the method does not suit the soil. */
   function oversizeCorrection(o) {
-    const D = num(o.mdd), w = num(o.omc), pct = num(o.pct), G = num(o.Gb), abs = num(o.abs), rw = num(o.rhoW) || 0.9971;
-    const out = { pct, Gb: G, abs, applied: false, mdd: D, omc: w, warnings: [] };
+    const D = num(o.mdd), w = num(o.omc), pct = num(o.pct), G = num(o.Gb), abs = num(o.abs), rw = num(o.rhoW) || 0.9971, size = num(o.size) || 19; // size: the largest the mould takes
+    const out = { pct, size, Gb: G, abs, applied: false, mdd: D, omc: w, warnings: [] };
     if (D === null || pct === null || pct <= 5) return out;
-    if (pct >= 100) { out.warnings.push('The stone over 19 mm must be less than 100%. Check the entry.'); return out; }
-    if (G === null) { out.warnings.push(`${pct.toFixed(0)}% of the sample is retained on 19 mm. Field densities will read high against the uncorrected MDD: enter the bulk specific gravity of the stone so that the MDD can be corrected (GHA S1 cl. 3.4).`); return out; }
+    if (pct >= 100) { out.warnings.push(`The stone over ${size} mm must be less than 100%. Check the entry.`); return out; }
+    if (G === null) { out.warnings.push(`${pct.toFixed(0)}% of the sample is retained on ${size} mm. Field densities will read high against the uncorrected MDD: enter the bulk specific gravity of the stone so that the MDD can be corrected (GHA S1 cl. 3.4).`); return out; }
     if (G < 1.5 || G > 3.5) { out.warnings.push('The bulk specific gravity of the stone should be between 1.5 and 3.5 (usually 2.5 to 2.8). The MDD is not corrected until it is checked.'); return out; }
     const Pf = 100 - pct;
     out.mdd = (100 * D * G * rw) / (D * pct + G * rw * Pf);
     out.omc = w === null ? null : (w * Pf + (abs || 0) * pct) / 100;
     out.applied = true;
     if (abs === null) out.warnings.push('No water absorption entered for the stone: the corrected OMC takes it as zero.');
-    if (pct > 30) out.warnings.push(`${pct.toFixed(0)}% is retained on 19 mm. GHA S1 (cl. 1.3) says this way of controlling compaction does not suit soil with more than 30%. Treat the corrected MDD as a guide and agree the control method with the engineer.`);
+    if (pct > 30) out.warnings.push(`${pct.toFixed(0)}% is retained on ${size} mm. GHA S1 (cl. 1.3) says this way of controlling compaction does not suit soil with more than 30%. Treat the corrected MDD as a guide and agree the control method with the engineer.`);
     return out;
   }
 
@@ -573,8 +594,8 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
     const fine = A > 0 ? A / (1 + wf / 100) : null, subDry = B > 0 ? B / (1 + wf / 100) : null, ok = fine !== null && subDry !== null && B <= A;
     return { size, wc, wf, coarse, fine, subDry, total: ok ? coarse + fine : null, pass: ok ? (100 * fine) / (coarse + fine) : null, warnings };
   }
-  /* Dry mass retained on 19 mm, % of the whole sample */
-  function oversizePct(gr) { const p = gr && gr.ok ? passingAt(gr.rows, 19) : null; return p === null ? null : 100 - p; }
+  /* Dry mass retained on 19 mm (or the size given), % of the whole sample */
+  function oversizePct(gr, size) { const p = gr && gr.ok ? passingAt(gr.rows, size || 19) : null; return p === null ? null : 100 - p; }
 
   /* input: { set, totalDry, rows:[{size, retained}] } -> % passing by log-linear interpolation helpers */
   function analyseGrading(input) {
@@ -619,10 +640,11 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
       fines: pf,
     };
     if (out.hasFine) {
-      const pclay = P(0.002);
+      const pclay = P(num(input.claySize) || 0.002);
       out.fractions.clay = pclay;
       out.fractions.silt = pf !== null && pclay !== null ? pf - pclay : null;
     }
+    out.claySize = num(input.claySize) || 0.002;
     const D10 = sizeAtPassing(out.rows, 10), D30 = sizeAtPassing(out.rows, 30), D60 = sizeAtPassing(out.rows, 60);
     out.D = { D10, D30, D60 };
     out.Cu = D10 && D60 ? D60 / D10 : null;
@@ -830,11 +852,36 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
   const HYDROMETER_TYPES = {
     BS: { label: 'BS 1377-2 cl. 9.5 (density hydrometer, reading = (ρ − 1) × 1000)' },
     ASTM: { label: 'ASTM D7928 / D422 (152H hydrometer, reading in g/L)' },
+    GHA: { label: 'GHA S9 (Bouyoucos hydrometer, three readings)' },
   };
   /* h: { type, mass (g dry), Gs, sievePassing (% of the whole sample finer than the sieve the specimen came from),
           cm (meniscus correction), zero (dispersant/control reading), cal: {r1,h1,r2,h2} effective depth (mm) at two readings (BS),
           readings: [{t (min), R, T (°C), zero (optional, at that temperature)}] } */
+  /* GHA S9 (draft 1996): 100 g (or 50 g) of the soil passing 0.425 mm, read at 18 s (0.075 mm), 40 s (0.05 mm) and 1 hour (0.005 mm).
+     h.gha = { s18, s40, h1, T }; h.sievePassing: % of the whole sample passing 0.425 mm. */
+  const S9_TEMP = [[18.4, -0.6], [18.7, -0.5], [19.0, -0.4], [19.3, -0.3], [19.5, -0.2], [19.8, -0.1], [20.1, 0], [20.4, 0.1], [20.6, 0.2], [20.9, 0.3], [21.2, 0.4], [21.5, 0.5], [21.8, 0.6]]; // Table 4.2: upper end of each range
+  function analyseGhaHydrometer(h) {
+    const warnings = [], out = { type: 'GHA', points: [], warnings, ok: false, claySize: 0.005 }, g = h.gha || {}, m = num(h.mass), p = num(h.sievePassing), T = num(g.T);
+    if (!m || m <= 0) { warnings.push('Enter the dry mass of soil fines used: 100 g, or 50 g for silts and clays.'); return out; }
+    if (m !== 100 && m !== 50) warnings.push('GHA S9 uses 100 g, or 50 g for silts and clays. The readings are scaled to the mass entered.');
+    const R = { s18: num(g.s18), s40: num(g.s40), h1: num(g.h1) };
+    if (R.s40 === null) { warnings.push('Enter at least the 40-second reading.'); return out; }
+    if (T === null) { warnings.push('Enter the temperature of the suspension, taken with the 1-hour reading.'); return out; }
+    const t = Math.round(T * 10) / 10;
+    if (t < 18.2 || t > 21.8) { warnings.push(`The temperature is ${T} °C. GHA S9 corrects readings only between 18.2 and 21.8 °C. Bring the cylinder to 20 °C in the water bath and repeat, or use the BS 1377 or ASTM hydrometer method, which allow for other temperatures.`); return out; }
+    out.corr = S9_TEMP.find((x) => t <= x[0])[1];
+    const v = (r) => (r === null ? null : ((r + out.corr) * 100) / m), total = (x) => (x === null || p === null ? null : (x * p) / 100);
+    const F18 = v(R.s18), F = v(R.s40), cl = v(R.h1);
+    Object.assign(out, { F18, F, C: cl, fineSand: 100 - F, silt: cl === null ? null : F - cl, clay: cl, p425: p, total075: total(F18), total05: total(F) });
+    if (cl === null) warnings.push('No 1-hour reading: silt and clay cannot be separated. S9 (cl. 5.9) leaves it out when the suspension flocculates.');
+    if ([F18, F, cl].some((x) => x !== null && (x > 100.5 || x < 0)) || (F18 !== null && F18 < F) || (cl !== null && cl > F)) { warnings.push('The readings must fall with time and stay between 0 and 100%. Check the readings and the mass used.'); return out; }
+    if (p === null) { warnings.push('Enter the sieve grading, or the % of the whole sample passing 0.425 mm, to put these results on the grading curve.'); return out; }
+    [[0.075, F18], [0.05, F], [0.005, cl]].forEach(([size, x], i) => { if (x !== null) out.points.push({ i: i + 1, size, passingSpec: x, passing: total(x) }); });
+    out.ok = true;
+    return out;
+  }
   function analyseHydrometer(h) {
+    if (h.type === 'GHA') return analyseGhaHydrometer(h);
     const warnings = [], out = { points: [], warnings, ok: false };
     const m = num(h.mass), Gs = num(h.Gs), p = num(h.sievePassing) ?? 100, cm = num(h.cm) ?? 0, z0 = num(h.zero) ?? 0;
     if (!m || m <= 0) { warnings.push('Enter the dry mass of the hydrometer specimen.'); return out; }
@@ -1114,7 +1161,7 @@ textarea#copybox { width: 100%; min-height: 140px; font: 12px var(--f-mono); bac
   const api = {
     COMPACTION_METHODS, CBR_METHODS, moistureFromTin, bulkDensity, dryDensity, airVoidsDensity,
     polyfit, polyval, analyseCompaction, originCorrection, analyseCbrFace, analyseCbrSpecimen,
-    cbrAtCompaction, checkCompliance, checkNeeds, scopeCompliance, oversizeCorrection, oversizePct, cbrReplicates, fieldCompaction, fieldLots, liftName, interp,
+    cbrAtCompaction, checkCompliance, checkNeeds, scopeCompliance, csaFactor, oversizeCorrection, oversizePct, cbrReplicates, fieldCompaction, fieldLots, liftName, interp,
     waterViscosity, HYDROMETER_TYPES, analyseHydrometer,
     DCP_CORRELATIONS, dcpCbr, dcpProfile, blowsAtDepth, dcpLayers, analyseDcp, percentile, uniformSections, parseChainage, fmtChainage,
     SIEVE_SETS, LIMIT_METHODS, analyseGrading, passingAt, sizeAtPassing, analyseLimits, aLine, fineGroup, classifyUSCS, classifyAASHTO, bsPlasticity, checkEnvelope,
@@ -5644,6 +5691,8 @@ let R = {};
 /* readings added with the GHA methods: give older samples the empty fields */
 function ensureGha(o) {
   o.compaction.over = Object.assign({ pct: '', Gb: '', abs: '' }, o.compaction.over || {});
+  ['csa', 'csaWater', 'csaHeight', 'csaTemp'].forEach((k) => { if (o.compaction[k] === undefined) o.compaction[k] = ''; });
+  if (o.hyd && !o.hyd.gha) o.hyd.gha = { s18: '', s40: '', h1: '', T: '' };
   ['airFine', 'wFine', 'wCoarse', 'subMass'].forEach((k) => { if (o.grading[k] === undefined) o.grading[k] = ''; });
   if (o.limits.lsGap === undefined) o.limits.lsGap = '';
   if (o.limits.lsBy === undefined) o.limits.lsBy = '';
@@ -5656,11 +5705,11 @@ function compute() {
   const specs = S.cbr.specimens.map((sp) => G.analyseCbrSpecimen(
     { ...sp, readings: sp.readings.map((r) => ({ pen: r.pen, top: toKn(r.top), bottom: toKn(r.bottom) })) }, S.cbr.method, comp.mdd));
   const gr0 = G.analyseGrading(S.grading);
-  const hydPass = nn(S.hyd.sievePassing) ?? (gr0.ok ? gr0.passingAt(2) : null);
-  const hyd = S.hyd.on ? G.analyseHydrometer({ ...S.hyd, Gs: nn(S.hyd.Gs) ?? nn(S.compaction.Gs), sievePassing: hydPass ?? 100 }) : null;
-  const gr = hyd && hyd.ok ? G.analyseGrading({ ...S.grading, fine: hyd.points }) : gr0;
+  const hydPass = nn(S.hyd.sievePassing) ?? (gr0.ok ? (S.hyd.type === 'GHA' ? gr0.key.p425 : gr0.passingAt(2)) : null);
+  const hyd = S.hyd.on ? G.analyseHydrometer({ ...S.hyd, Gs: nn(S.hyd.Gs) ?? nn(S.compaction.Gs), sievePassing: hydPass ?? (S.hyd.type === 'GHA' ? '' : 100) }) : null;
+  const gr = hyd && hyd.ok ? G.analyseGrading({ ...S.grading, fine: hyd.points, claySize: hyd.claySize }) : gr0;
   const ov = S.compaction.over;
-  comp.over = G.oversizeCorrection({ mdd: comp.mdd, omc: comp.omc, pct: nn(ov.pct) ?? G.oversizePct(gr), Gb: nn(ov.Gb), abs: nn(ov.abs) });
+  comp.over = G.oversizeCorrection({ mdd: comp.mdd, omc: comp.omc, pct: nn(ov.pct) ?? G.oversizePct(gr, comp.maxSize), size: comp.maxSize, Gb: nn(ov.Gb), abs: nn(ov.abs) });
   comp.refMdd = comp.over.mdd; comp.refOmc = comp.over.omc; // what field densities are compared with
   const lim = G.analyseLimits(S.limits);
   const p425 = gr.ok ? gr.key.p425 : null;
@@ -5770,7 +5819,7 @@ function compactionChart(comp, small) {
     const px = F.X(comp.omc), py = F.Y(comp.mdd);
     s += `<line x1="${px}" x2="${px}" y1="${py}" y2="${F.m.t + F.ph}" stroke="var(--accent)" stroke-width="1" stroke-dasharray="2 3"/>`;
     s += `<line x1="${F.m.l}" x2="${px}" y1="${py}" y2="${py}" stroke="var(--accent)" stroke-width="1" stroke-dasharray="2 3"/>`;
-    s += `<text x="${px + 10}" y="${py + 20}" style="fill:var(--ink);font-weight:600">MDD ${f(comp.mdd, 3)} Mg/m³ · OMC ${f(comp.omc, 1)}%</text>`;
+    s += `<text x="${px + 10}" y="${py + 20}" style="fill:var(--ink);font-weight:600;paint-order:stroke;stroke:var(--surface);stroke-width:5px;stroke-linejoin:round">MDD ${f(comp.mdd, 3)} Mg/m³ · OMC ${f(comp.omc, 1)}%</text>`;
     s += `<rect x="${px - 4}" y="${py - 4}" width="8" height="8" fill="var(--accent)" transform="rotate(45 ${px} ${py})"/>`;
   }
   v.forEach((p) => { s += dot(F.X(p.w), F.Y(p.dry), 'var(--s1)', `Point ${p.i}: <b>${f(p.dry, 3)}</b> Mg/m³ at <b>${f(p.w, 1)}</b>%`); });
@@ -5846,8 +5895,8 @@ function gradingChart(gr, small) {
   for (let dec = x0; dec < 2; dec++) [2, 5].forEach((m) => { const x = F.X(dec + LOG(m)); s += `<line x1="${x}" x2="${x}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--grid)" stroke-dasharray="2 3"/>`; });
   // fraction boundaries
   const b = G.SIEVE_SETS[S.grading.set].bounds;
-  [...(gr.hasFine ? [0.002] : []), b.fines, b.gravel, b.cobble].forEach((d) => { s += `<line x1="${F.X(LOG(d))}" x2="${F.X(LOG(d))}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--line-strong)"/>`; });
-  const zones = [...(gr.hasFine ? [['CLAY', -3, LOG(0.002)], ['SILT', LOG(0.002), LOG(b.fines)]] : [['FINES', -2, LOG(b.fines)]]), ['SAND', LOG(b.fines), LOG(b.gravel)], ['GRAVEL', LOG(b.gravel), LOG(b.cobble)]];
+  [...(gr.hasFine ? [gr.claySize] : []), b.fines, b.gravel, b.cobble].forEach((d) => { s += `<line x1="${F.X(LOG(d))}" x2="${F.X(LOG(d))}" y1="${F.m.t}" y2="${F.m.t + F.ph}" stroke="var(--line-strong)"/>`; });
+  const zones = [...(gr.hasFine ? [['CLAY', -3, LOG(gr.claySize)], ['SILT', LOG(gr.claySize), LOG(b.fines)]] : [['FINES', -2, LOG(b.fines)]]), ['SAND', LOG(b.fines), LOG(b.gravel)], ['GRAVEL', LOG(b.gravel), LOG(b.cobble)]];
   zones.forEach(([t, a, c]) => { s += `<text x="${(F.X(a) + F.X(c)) / 2}" y="${F.m.t + 12}" text-anchor="middle" style="font-size:10px;letter-spacing:.08em">${t}</text>`; });
   // envelope
   const L = layers()[S.ui.envLayer];
@@ -5948,10 +5997,27 @@ function renderGrading() {
   <div class="sheet"><h2>Classification</h2><p class="sub">From this grading and the Atterberg limits. Organic soils are not identified, so confirm against the field description.</p><div id="classOut">${classCard()}</div></div>
   </section>`;
 }
+function hydRef() { return S.hyd.type === 'ASTM' ? 'ASTM D7928' : S.hyd.type === 'GHA' ? 'GHA S9 (clay finer than 0.005 mm)' : 'BS 1377-2 cl. 9.5'; }
+function ghaHydSheet(H) {
+  return `<div class="sheet"><h2>Hydrometer analysis</h2><p class="sub">GHA S9: a quick test on the soil passing 0.425 mm, with the cylinder kept at 20 °C. It gives results that can be compared with one another, not absolute ones. Use the BS 1377 or ASTM method when absolute results are needed (S9 cl. 5.1).</p>
+    <div class="fields" style="margin-bottom:14px"><div class="field wide"><label for="f-hydtype">Method</label><select id="f-hydtype" data-act="hydtype">${Object.entries(G.HYDROMETER_TYPES).map(([k, v]) => `<option value="${k}" ${k === H.type ? 'selected' : ''}>${esc(v.label)}</option>`).join('')}</select></div>
+      ${field('Dry soil fines used', 'hyd.mass', { num: 1, unit: 'g', ph: '100 or 50' })}${field('Whole sample passing 0.425 mm', 'hyd.sievePassing', { num: 1, unit: '%', ph: R.hydPass == null ? 'from the sieves' : `${f(R.hydPass, 1)} (sieves)` })}${field('Temperature at 1 hour', 'hyd.gha.T', { num: 1, unit: '°C' })}
+      ${field('Reading at 18 seconds', 'hyd.gha.s18', { num: 1 })}${field('Reading at 40 seconds', 'hyd.gha.s40', { num: 1 })}${field('Reading at 1 hour', 'hyd.gha.h1', { num: 1 })}</div>
+    <div id="hydOut">${hydOut()}</div>
+    <div class="btns"><button class="btn" data-act="hydoff">Remove hydrometer test</button></div></div>`;
+}
+function ghaHydOut(h) {
+  const td = (a, size, b, c) => `<tr><td style="text-align:left">${a}</td><td class="num">${size}</td><td class="num">${f(b, 1)}</td><td class="num">${c === undefined ? '' : f(c, 1)}</td></tr>`;
+  const sv = R.gr.ok ? R.gr.passingAt(0.075) : null, extra = h.total075 != null && sv !== null && Math.abs(h.total075 - sv) > 5 ? [`The 18-second reading gives ${f(h.total075, 0)}% passing 0.075 mm and the sieves ${f(sv, 0)}%. GHA S9 (cl. 5.5) takes the sieve result, so GeoLab does too.`] : [];
+  return (h.F == null ? '' : `<div class="results">${tile('Fine sand', f(h.fineSand, 0), '%', '0.425 – 0.05 mm', true)}${tile('Silt', f(h.silt, 0), '%', '0.05 – 0.005 mm', true)}${tile('Clay', f(h.clay, 0), '%', 'finer than 0.005 mm', true)}</div>
+    <p class="sub">These three are percentages of the soil passing 0.425 mm. Temperature correction ${h.corr > 0 ? '+' : ''}${f(h.corr, 1)} on each reading${+S.hyd.mass === 100 ? '' : `, then scaled from ${esc(S.hyd.mass)} g to 100 g`}.</p>
+    <div class="tbl-wrap" style="margin-bottom:12px"><table>${thr(['<Reading', 'Finer than (mm)', '% of the soil fines', '% of the whole sample'])}<tbody>${h.F18 == null ? '' : td('18 seconds', '0.075', h.F18, h.total075)}${td('40 seconds', '0.05', h.F, h.total05)}${h.C == null ? '' : td('1 hour', '0.005', h.C, h.p425 === null ? undefined : (h.C * h.p425) / 100)}</tbody></table></div>`) + notes([...h.warnings, ...extra]);
+}
 function hydSheet() {
   const H = S.hyd;
   if (!H.on) return `<div class="sheet"><h2>Hydrometer analysis</h2><p class="sub">Sedimentation test for the silt and clay sizes finer than the smallest sieve. Add it when the fines content matters, for example for clayey or silty soils.</p>
     <label class="check"><input type="checkbox" data-act="hydon"> Hydrometer test done on this sample</label></div>`;
+  if (H.type === 'GHA') return ghaHydSheet(H);
   const astm = H.type === 'ASTM';
   const rows = H.readings.map((r, k) => `<tr><td>${cell(`hyd.readings.${k}.t`)}</td><td>${cell(`hyd.readings.${k}.R`)}</td><td>${cell(`hyd.readings.${k}.T`)}</td><td>${cell(`hyd.readings.${k}.zero`)}</td>
     <td class="calc" id="hh${k}">—</td><td class="calc" id="hd${k}">—</td><td class="calc" id="hp${k}">—</td><td><button class="rowx" data-act="delhyd" data-i="${k}" aria-label="Remove reading">×</button></td></tr>`).join('');
@@ -5976,6 +6042,7 @@ function hydSheet() {
 }
 function hydOut() {
   const h = R.hyd; if (!h) return '';
+  if (h.type === 'GHA') return ghaHydOut(h);
   const fr = R.gr.fractions || {};
   return `<div class="results">
       <div class="result key"><span class="lbl">Silt</span><span class="v">${f(fr.silt, 0)}<small>%</small></span><span class="s">0.002 – ${G.SIEVE_SETS[S.grading.set].bounds.fines} mm</span></div>
@@ -5984,7 +6051,7 @@ function hydOut() {
     </div>${notes(h.warnings)}`;
 }
 function fillHydCells() {
-  if (!R.hyd) return;
+  if (!R.hyd || R.hyd.type === 'GHA') return;
   S.hyd.readings.forEach((r, k) => { const c = $('#hh' + k); if (!c) return; const p = R.hyd.points.find((q) => q.i === k + 1);
     c.textContent = p ? f(p.Hr, 0) : '—'; $('#hd' + k).textContent = p ? f(p.size, 4) : '—'; $('#hp' + k).textContent = p ? f(p.passing, 1) : '—'; });
 }
@@ -5994,7 +6061,7 @@ function gradOut() {
   return `<div class="results">
     <div class="result key"><span class="lbl">Gravel</span><span class="v">${f(fr.gravel, 0)}<small>%</small></span></div>
     <div class="result key"><span class="lbl">Sand</span><span class="v">${f(fr.sand, 0)}<small>%</small></span></div>
-    ${gr.hasFine ? `<div class="result key"><span class="lbl">Silt</span><span class="v">${f(fr.silt, 0)}<small>%</small></span></div><div class="result key"><span class="lbl">Clay</span><span class="v">${f(fr.clay, 0)}<small>%</small></span><span class="s">finer than 0.002 mm</span></div>`
+    ${gr.hasFine ? `<div class="result key"><span class="lbl">Silt</span><span class="v">${f(fr.silt, 0)}<small>%</small></span></div><div class="result key"><span class="lbl">Clay</span><span class="v">${f(fr.clay, 0)}<small>%</small></span><span class="s">finer than ${gr.claySize} mm</span></div>`
       : `<div class="result key"><span class="lbl">Fines</span><span class="v">${f(fr.fines, 0)}<small>%</small></span></div>`}
     <div class="result"><span class="lbl">D10 / D30 / D60</span><span class="v" style="font-size:15px">${f(gr.D && gr.D.D10, 3)} / ${f(gr.D && gr.D.D30, 2)} / ${f(gr.D && gr.D.D60, 2)}</span><span class="s">mm</span></div>
     <div class="result"><span class="lbl">Cu / Cc</span><span class="v" style="font-size:18px">${f(gr.Cu, 1)} / ${f(gr.Cc, 2)}</span></div>
@@ -6074,7 +6141,7 @@ function renderProject() {
         ${field('Tested by', 'project.testedBy')}
         ${field('Checked by', 'project.checkedBy')}
         ${field('Date tested', 'project.date', { ph: 'dd/mm/yyyy' })}
-        <div class="field wide"><label class="check"><input type="checkbox" data-act="ghamethods" ${S.job.gha ? 'checked' : ''}> Use the GHA soil testing manual (1996) for new tests: S1 compaction, S2 CBR, S5 field density, S6 limits, S7 sieving</label></div>
+        <div class="field wide"><label class="check"><input type="checkbox" data-act="ghamethods" ${S.job.gha ? 'checked' : ''}> Use the GHA soil testing manual (1996) for new tests: S1 compaction, S2 CBR, S5 field density, S6 limits, S7 sieving, S9 hydrometer. Choose S4 (vibrating hammer) on the Compaction tab.</label></div>
       </div>
       <div class="btns"><button class="btn" data-act="example">Reload example data</button></div>
     </div>
@@ -6098,11 +6165,11 @@ function renderProject() {
 }
 
 function renderCompaction() {
-  const c = S.compaction, comp = R.comp;
+  const c = S.compaction, comp = R.comp, ham = !!comp.csa, sz = comp.maxSize;
   const rows = c.points.map((p, i) => {
     const r = comp.points[i];
     return `<tr><td class="idx">${i + 1}</td>
-      <td>${cell(`compaction.points.${i}.mouldSoil`)}</td><td>${cell(`compaction.points.${i}.tinNo`, 'tag')}</td>
+      ${ham ? `<td>${cell(`compaction.points.${i}.added`)}</td>` : ''}<td>${cell(`compaction.points.${i}.mouldSoil`)}</td>${ham ? `<td>${cell(`compaction.points.${i}.h`)}</td>` : ''}<td>${cell(`compaction.points.${i}.tinNo`, 'tag')}</td>
       <td>${cell(`compaction.points.${i}.tin`)}</td><td>${cell(`compaction.points.${i}.tinWet`)}</td><td>${cell(`compaction.points.${i}.tinDry`)}</td>
       <td class="calc" id="cw${i}">${f(r.w, 1)}</td><td class="calc" id="cb${i}">${f(r.bulk, 3)}</td><td class="calc" id="cd${i}">${f(r.dry, 3)}</td>
       <td><button class="rowx" data-act="delpt" data-i="${i}" aria-label="Remove point ${i + 1}">×</button></td></tr>`;
@@ -6112,19 +6179,21 @@ function renderCompaction() {
       <div class="fields" style="margin-bottom:14px">
         <div class="field wide"><label for="f-cmethod">Test method</label><select id="f-cmethod" data-act="cmethod">${Object.entries(G.COMPACTION_METHODS).map(([k, m]) => `<option value="${k}" ${k === c.method ? 'selected' : ''}>${m.label}</option>`).join('')}</select></div>
         ${G.COMPACTION_METHODS[c.method].note ? `<div class="note info field wide">${esc(G.COMPACTION_METHODS[c.method].note)}</div>` : ''}
-        ${/^gha/.test(spec().id) && c.method !== 'GHA-S1' ? `<div class="note field wide">The selected specification (${esc(spec().name)}) gives RC as % of MDD by GHA S1. Use GHA S1 for compliance testing.</div>` : ''}
-        ${field('Mould mass', 'compaction.mouldMass', { num: 1, unit: 'g' })}
-        ${field('Mould volume', 'compaction.mouldVol', { num: 1, unit: 'cm³' })}
+        ${/^gha/.test(spec().id) && c.method !== 'GHA-S1' ? `<div class="note field wide">${ham ? 'The GHA specification uses the vibrating hammer for graded crushed stone (cl. 13.5). For other layers it gives RC as % of MDD by GHA S1, so agree the use of S4 with the engineer.' : `The selected specification (${esc(spec().name)}) gives RC as % of MDD by GHA S1. Use GHA S1 for compliance testing.`}</div>` : ''}
+        ${field(ham ? 'Mould and collar mass' : 'Mould mass', 'compaction.mouldMass', { num: 1, unit: 'g' })}
+        ${ham ? field('Mould area factor (CSA)', 'compaction.csa', { num: 1, ph: 'from calibration' }) : field('Mould volume', 'compaction.mouldVol', { num: 1, unit: 'cm³' })}
         ${field('Particle density Gs', 'compaction.Gs', { num: 1, unit: 'Mg/m³' })}
         <div class="field"><label for="f-fit">Curve fit</label><select id="f-fit" data-act="fit"><option value="2" ${c.fitOrder == 2 ? 'selected' : ''}>Quadratic (recommended)</option><option value="3" ${c.fitOrder == 3 ? 'selected' : ''}>Cubic</option></select></div>
       </div>
+      ${ham ? `<h3 class="lbl" style="margin:4px 0 6px">Mould calibration with water (GHA S4 cl. 5.3)</h3><div class="fields" style="margin-bottom:6px">${field('Mass of water that fills the mould', 'compaction.csaWater', { num: 1, unit: 'g' })}${field('Height, spacer plate to top of mould', 'compaction.csaHeight', { num: 1, unit: 'mm' })}${field('Water temperature', 'compaction.csaTemp', { num: 1, unit: '°C', ph: '25' })}</div>
+        <p class="sub" style="margin-bottom:14px">Factor in use: <b id="csaOut">${csaText()}</b>. Without a calibration GeoLab uses 0.01824, the area of a true 152.4 mm mould. The manual prints 0.01815, which gives densities 0.5% higher. Water added is optional and only checks the moisture results.</p>` : ''}
       <div class="tbl-wrap"><table>
-        <thead><tr><th>Pt</th><th>Mould + wet soil<br>(g)</th><th>Tin no.</th><th>Tin<br>(g)</th><th>Tin + wet<br>(g)</th><th>Tin + dry<br>(g)</th><th class="calc">w<br>(%)</th><th class="calc">Bulk ρ</th><th class="calc">Dry ρd</th><th></th></tr></thead>
+        <thead><tr><th>Pt</th>${ham ? '<th>Water added<br>(%)</th>' : ''}<th>Mould ${ham ? '+ collar ' : ''}+ wet soil<br>(g)</th>${ham ? '<th>Specimen height<br>(mm)</th>' : ''}<th>Tin no.</th><th>Tin<br>(g)</th><th>Tin + wet<br>(g)</th><th>Tin + dry<br>(g)</th><th class="calc">w<br>(%)</th><th class="calc">Bulk ρ</th><th class="calc">Dry ρd</th><th></th></tr></thead>
         <tbody>${rows}</tbody></table></div>
       <div class="btns"><button class="btn" data-act="addpt">Add point</button></div>
-      <h3 class="lbl" style="margin:18px 0 6px">Stone over 19 mm (GHA S1 cl. 3.4)</h3>
-      <p class="sub">The mould holds only soil finer than 19 mm, but the field test includes the stone. When more than 5% is retained on 19 mm, the MDD is corrected for the stone and field densities are compared with the corrected value. The CBR specimens still use the uncorrected MDD.</p>
-      <div class="fields">${field('Retained on 19 mm', 'compaction.over.pct', { num: 1, unit: '% of dry mass', ph: G.oversizePct(R.gr) !== null ? `${f(G.oversizePct(R.gr), 1)} (grading)` : 'from grading' })}
+      <h3 class="lbl" style="margin:18px 0 6px">Stone over ${sz} mm (GHA S1 cl. 3.4)</h3>
+      <p class="sub">The mould holds only soil finer than ${sz} mm, but the field test includes the stone. When more than 5% is retained on ${sz} mm, the MDD is corrected for the stone and field densities are compared with the corrected value. The CBR specimens still use the uncorrected MDD.${ham ? ' S4 records the stone over 37.5 mm but gives no correction of its own, so the S1 calculation is used.' : ''}</p>
+      <div class="fields">${field(`Retained on ${sz} mm`, 'compaction.over.pct', { num: 1, unit: '% of dry mass', ph: G.oversizePct(R.gr, sz) !== null ? `${f(G.oversizePct(R.gr, sz), 1)} (grading)` : 'from grading' })}
         ${field('Bulk specific gravity of the stone', 'compaction.over.Gb', { num: 1, ph: 'oven-dry, e.g. 2.65' })}${field('Water absorption of the stone', 'compaction.over.abs', { num: 1, unit: '%', ph: 'e.g. 1.5' })}</div>
     </div>
     <div class="sheet"><h2>Result</h2><p class="sub">Shaded columns and results recalculate as you type.</p>
@@ -6132,13 +6201,14 @@ function renderCompaction() {
     </div>
   </section>`;
 }
+function csaText() { const c = R.comp.csa; return c ? `${f(c.value, 5)} (${c.from})` : ''; }
 /* stone correction, step by step */
 function overOut(comp) {
   const o = comp.over; if (!o || comp.mdd === null || o.pct === null || o.pct <= 5) return '';
   const Pf = 100 - o.pct, td = (a, b) => `<tr><td style="text-align:left;white-space:normal">${a}</td><td class="num">${b}</td></tr>`;
   return `<h3 class="lbl" style="margin:14px 0 6px">Reference MDD for field densities</h3>${o.applied ? `<div class="results">${tile('Corrected MDD', f(o.mdd, 3), 'Mg/m³', 'compare field densities with this', true)}${tile('Corrected OMC', f(o.omc, 1), '%')}</div>
     <div class="tbl-wrap" style="margin-bottom:10px"><table class="calcsheet">${thr(['<Step (GHA S1 cl. 3.4.3)', 'Value'])}<tbody>
-      ${td('Stone retained on 19 mm, Pc', `${f(o.pct, 1)}%`)}${td('Soil finer than 19 mm, Pf = 100 − Pc', `${f(Pf, 1)}%`)}${td('MDD of the soil finer than 19 mm, D', `${f(comp.mdd, 3)} Mg/m³`)}${td('Bulk specific gravity of the stone, G', f(o.Gb, 2))}${td('Density of water at 25 °C, W', '0.9971 Mg/m³')}
+      ${td(`Stone retained on ${o.size} mm, Pc`, `${f(o.pct, 1)}%`)}${td(`Soil finer than ${o.size} mm, Pf = 100 − Pc`, `${f(Pf, 1)}%`)}${td(`MDD of the soil finer than ${o.size} mm, D`, `${f(comp.mdd, 3)} Mg/m³`)}${td('Bulk specific gravity of the stone, G', f(o.Gb, 2))}${td('Density of water at 25 °C, W', '0.9971 Mg/m³')}
       ${td('Corrected MDD = 100 × D × G × W ÷ (D × Pc + G × W × Pf)', `<b>${f(o.mdd, 3)} Mg/m³</b>`)}${td(`Corrected OMC = (OMC × Pf + absorption × Pc) ÷ 100 = (${f(comp.omc, 1)} × ${f(Pf, 1)} + ${f(o.abs ?? 0, 1)} × ${f(o.pct, 1)}) ÷ 100`, `<b>${f(o.omc, 1)}%</b>`)}</tbody></table></div>` : ''}${notes(o.warnings)}`;
 }
 function compOut() {
@@ -6478,10 +6548,10 @@ function reportHtml(M) {
   if (M.samples.length) add('Laboratory test results', `<div class="tbl-wrap"><table><thead><tr><th style="text-align:left">Property</th>${M.samples.map((x) => `<th>${esc(x.id)}</th>`).join('')}</tr></thead><tbody>
     ${row('Description', (x) => `<span style="white-space:normal">${esc(x.p.description || '—')}</span>`)}
     ${rp('grading') ? row('Gravel / sand / fines (%)', (x) => `${f(fr(x).gravel, 0)} / ${f(fr(x).sand, 0)} / ${f(fr(x).fines, 0)}`) : ''}
-    ${M.samples.some((x) => x.gr.hasFine) ? row('Silt / clay (%)', (x) => (x.gr.hasFine ? `${f(fr(x).silt, 0)} / ${f(fr(x).clay, 0)}` : '—')) : ''}
+    ${M.samples.some((x) => x.gr.hasFine) ? row('Silt / clay (%)', (x) => (x.gr.hasFine ? `${f(fr(x).silt, 0)} / ${f(fr(x).clay, 0)}${x.gr.claySize === 0.005 ? ' (clay < 0.005 mm)' : ''}` : '—')) : ''}
     ${rp('limits') ? `${row('Liquid limit (%)', (x) => x.lim.LL ?? '—')}${row('Plastic limit (%)', (x) => (x.lim.nonPlastic ? 'NP' : x.lim.PL ?? '—'))}${row('Plasticity index (%)', (x) => (x.lim.nonPlastic ? 'NP' : x.lim.PI ?? '—'))}${row('Linear shrinkage (%)', (x) => f(x.lim.LS, 1))}` : ''}${rp('limits') && rp('grading') ? row('Plasticity modulus', (x) => x.PM ?? '—') : ''}${rp('grading') ? row('Grading modulus', (x) => f(x.gr.GM, 2)) : ''}
     ${clsU ? `${row('USCS', (x) => esc((x.uscs && x.uscs.symbol) || '—'))}${row('AASHTO (group index)', (x) => (x.aashto && x.aashto.group ? `${x.aashto.group} (${x.aashto.GI})` : '—'))}` : clsB ? row('BS 5930 plasticity', (x) => esc((x.bs && x.bs.symbol) || '—')) : ''}
-    ${rp('compaction') ? `${row('MDD (Mg/m³)', (x) => f(x.comp.mdd, 3))}${row('OMC (%)', (x) => f(x.comp.omc, 1))}${M.samples.some((x) => x.comp.over.applied) ? `${row('Stone over 19 mm (%)', (x) => f(x.comp.over.pct, 0))}${row('MDD corrected for stone, for field control (Mg/m³)', (x) => (x.comp.over.applied ? f(x.comp.refMdd, 3) : '—'))}${row('OMC corrected for stone (%)', (x) => (x.comp.over.applied ? f(x.comp.refOmc, 1) : '—'))}` : ''}` : ''}
+    ${rp('compaction') ? `${row('MDD (Mg/m³)', (x) => f(x.comp.mdd, 3))}${row('OMC (%)', (x) => f(x.comp.omc, 1))}${M.samples.some((x) => x.comp.over.applied) ? `${row('Stone too large for the mould (%)', (x) => f(x.comp.over.pct, 0))}${row('MDD corrected for stone, for field control (Mg/m³)', (x) => (x.comp.over.applied ? f(x.comp.refMdd, 3) : '—'))}${row('OMC corrected for stone (%)', (x) => (x.comp.over.applied ? f(x.comp.refOmc, 1) : '—'))}` : ''}` : ''}
     ${rp('cbr') ? M.allTargets.map((t) => row(`CBR at ${t}% MDD (%)`, (x) => { const q = x.targets.find((y) => y.t === t); return q && q.r ? `${fc(q.r.cbr)}${q.r.extrapolated ? '*' : ''}` : '—'; })).join('') : ''}
     ${rp('cbr') ? row('Swell, all specimens (%)', (x) => (x.swell ? `${f(x.swell[0], 2)} – ${f(x.swell[1], 2)}` : '—')) : ''}
   </tbody></table></div>${rp('cbr') && !rp('compaction') ? `<p class="sub">The densities for the CBR are relative to the laboratory MDD (${M.samples.filter((x) => x.comp.mdd != null).map((x) => `${esc(x.id)}: ${f(x.comp.mdd, 3)} Mg/m³`).join('; ')}).</p>` : ''}${rp('cbr') && M.samples.some((x) => x.targets.some((q) => q.r && q.r.extrapolated)) ? '<p class="sub">* extrapolated beyond the tested densities</p>' : ''}`);
@@ -6542,7 +6612,7 @@ function reportText(M) {
   if (M.samples.length) H('Laboratory test results');
   M.samples.forEach((x) => { const fr = x.gr.fractions || {}, cls = [x.uscs && x.uscs.symbol ? `USCS ${x.uscs.symbol}` : '', x.aashto && x.aashto.group ? `AASHTO ${x.aashto.group} (${x.aashto.GI})` : ''].filter(Boolean).join(', ');
     L.push(`${x.id}: ${x.p.description || ''}`);
-    if (rp('grading')) L.push(`  Gravel/sand/fines ${f(fr.gravel, 0)}/${f(fr.sand, 0)}/${f(fr.fines, 0)}%${x.gr.hasFine ? `, silt ${f(fr.silt, 0)}%, clay ${f(fr.clay, 0)}%` : ''}; GM ${f(x.gr.GM, 2)}`);
+    if (rp('grading')) L.push(`  Gravel/sand/fines ${f(fr.gravel, 0)}/${f(fr.sand, 0)}/${f(fr.fines, 0)}%${x.gr.hasFine ? `, silt ${f(fr.silt, 0)}%, clay ${f(fr.clay, 0)}%${x.gr.claySize === 0.005 ? ' (finer than 0.005 mm)' : ''}` : ''}; GM ${f(x.gr.GM, 2)}`);
     if (rp('limits')) L.push(`  LL ${x.lim.LL ?? '-'}, PI ${x.lim.nonPlastic ? 'NP' : x.lim.PI ?? '-'}, LS ${f(x.lim.LS, 1)}${rp('grading') ? `, PM ${x.PM ?? '-'}` : ''}`);
     if (cls) L.push(`  ${cls}`);
     if (rp('compaction')) L.push(`  MDD ${f(x.comp.mdd, 3)} Mg/m3, OMC ${f(x.comp.omc, 1)}%${x.comp.over.applied ? `; for field control ${f(x.comp.refMdd, 3)} Mg/m3, ${f(x.comp.refOmc, 1)}%${refNote(x.comp)}` : ''}`);
@@ -6873,11 +6943,11 @@ function summaryHtml() {
     <div class="report-head"><div><h2>${rpAnyLab() || !any ? 'Laboratory test results' : 'Summary of results'}</h2><div style="color:var(--muted)">${esc(p.name)}</div></div>
       <div class="doc">Sample ${esc(p.sampleId)}<br>${esc(p.date || 'Date not entered')}</div></div>
     <dl class="kv"><div><dt>Client</dt><dd>${esc(p.client)}</dd></div><div><dt>Location</dt><dd>${esc(p.location)}</dd></div><div><dt>Depth (m)</dt><dd>${esc(p.depth)}</dd></div>
-      <div><dt>Description</dt><dd>${esc(p.description)}</dd></div>${rp('grading') ? `<div><dt>Grading</dt><dd>${esc(G.SIEVE_SETS[S.grading.set].label)}${R.gr.hasFine ? `, hydrometer ${S.hyd.type === 'ASTM' ? 'ASTM D7928' : 'BS 1377-2 cl. 9.5'}` : ''}</dd></div>` : ''}${rp('limits') ? `<div><dt>Limits</dt><dd>${esc(G.LIMIT_METHODS[S.limits.method].label)}</dd></div>` : ''}${rp('compaction') ? `<div><dt>Compaction</dt><dd>${esc(cm.label)}</dd></div>` : ''}${rp('cbr') ? `<div><dt>CBR</dt><dd>${esc(bm.label)}, soaked</dd></div>` : ''}${rp('spec') ? `<div><dt>Specification</dt><dd>${esc(spec().name)}</dd></div>` : ''}</dl>
+      <div><dt>Description</dt><dd>${esc(p.description)}</dd></div>${rp('grading') ? `<div><dt>Grading</dt><dd>${esc(G.SIEVE_SETS[S.grading.set].label)}${R.gr.hasFine ? `, hydrometer ${hydRef()}` : ''}</dd></div>` : ''}${rp('limits') ? `<div><dt>Limits</dt><dd>${esc(G.LIMIT_METHODS[S.limits.method].label)}</dd></div>` : ''}${rp('compaction') ? `<div><dt>Compaction</dt><dd>${esc(cm.label)}</dd></div>` : ''}${rp('cbr') ? `<div><dt>CBR</dt><dd>${esc(bm.label)}, soaked</dd></div>` : ''}${rp('spec') ? `<div><dt>Specification</dt><dd>${esc(spec().name)}</dd></div>` : ''}</dl>
     ${any ? '' : '<p>Nothing is included yet. Enter results on the test tabs, or tick what you need above.</p>'}
     ${rpAnyLab() ? `<div><h3>Key results</h3><div class="results">
       ${rp('compaction') ? `<div class="result key"><span class="lbl">MDD</span><span class="v">${f(comp.mdd, 3)}<small>Mg/m³</small></span></div>
-      <div class="result key"><span class="lbl">OMC</span><span class="v">${f(comp.omc, 1)}<small>%</small></span></div>${comp.over.applied ? tile('MDD for field control', f(comp.refMdd, 3), 'Mg/m³', `corrected for ${f(comp.over.pct, 0)}% stone over 19 mm`) : ''}` : ''}
+      <div class="result key"><span class="lbl">OMC</span><span class="v">${f(comp.omc, 1)}<small>%</small></span></div>${comp.over.applied ? tile('MDD for field control', f(comp.refMdd, 3), 'Mg/m³', `corrected for ${f(comp.over.pct, 0)}% stone over ${comp.over.size} mm`) : ''}` : ''}
       ${(rp('cbr') ? targets : []).map((t) => { const r = G.cbrAtCompaction(R.specs, t); return `<div class="result"><span class="lbl">CBR at ${t}% MDD</span><span class="v">${r ? fc(r.cbr) : '—'}<small>%</small></span>${r && r.extrapolated ? '<span class="s">extrapolated</span>' : ''}</div>`; }).join('')}
       ${rp('limits') ? `<div class="result"><span class="lbl">LL / PL / PI</span><span class="v" style="font-size:18px">${R.lim.LL ?? '—'} / ${R.lim.nonPlastic ? 'NP' : R.lim.PL ?? '—'} / ${R.lim.nonPlastic ? 'NP' : R.lim.PI ?? '—'}</span></div>` : ''}
       ${rp('grading') ? `<div class="result"><span class="lbl">Gravel / sand / fines</span><span class="v" style="font-size:18px">${f(R.gr.fractions && R.gr.fractions.gravel, 0)} / ${f(R.gr.fractions && R.gr.fractions.sand, 0)} / ${f(R.gr.fractions && R.gr.fractions.fines, 0)}</span><span class="s">%${R.gr.hasFine ? ` · silt ${f(R.gr.fractions.silt, 0)}, clay ${f(R.gr.fractions.clay, 0)}` : ''}</span></div>` : ''}
@@ -6914,7 +6984,7 @@ function summaryLines() {
   if (rp('grading')) {
   lines.push('', `Grading: gravel ${f(fr.gravel, 0)}%, sand ${f(fr.sand, 0)}%, fines ${f(fr.fines, 0)}%; Cu ${f(R.gr.Cu, 1)}, Cc ${f(R.gr.Cc, 2)}, grading modulus ${f(R.gr.GM, 2)}`);
   if (R.gr.ok) lines.push('  % passing: ' + R.gr.rows.filter((r) => !r.hydro).map((r) => `${r.size} mm ${f(r.passing, 0)}`).join(', '));
-  if (R.gr.hasFine) lines.push(`  Hydrometer (${S.hyd.type === 'ASTM' ? 'ASTM D7928' : 'BS 1377-2 cl. 9.5'}): silt ${f(R.gr.fractions.silt, 0)}%, clay ${f(R.gr.fractions.clay, 0)}%; ` + R.gr.rows.filter((r) => r.hydro).map((r) => `${f(r.size, 4)} mm ${f(r.passing, 1)}`).join(', '));
+  if (R.gr.hasFine) lines.push(`  Hydrometer (${hydRef()}): silt ${f(R.gr.fractions.silt, 0)}%, clay ${f(R.gr.fractions.clay, 0)}%; ` + R.gr.rows.filter((r) => r.hydro).map((r) => `${f(r.size, 4)} mm ${f(r.passing, 1)}`).join(', '));
   }
   if (rp('limits')) lines.push(`Atterberg limits: LL ${R.lim.LL ?? '-'}%, PL ${R.lim.nonPlastic ? 'NP' : (R.lim.PL ?? '-') + '%'}, PI ${R.lim.nonPlastic ? 'NP' : (R.lim.PI ?? '-') + '%'}, linear shrinkage ${f(R.lim.LS, 1)}%, ${rp('grading') ? `plasticity modulus ${R.PM ?? '-'}` : ''}`);
   if (rp('limits') || rp('grading')) lines.push(`Classification: USCS ${(R.uscs && R.uscs.symbol) || '-'}${R.uscs && R.uscs.name ? ' (' + R.uscs.name + ')' : ''}; AASHTO ${(R.aashto && R.aashto.group) ? R.aashto.group + ' (' + R.aashto.GI + ')' : '-'}; BS 5930 ${(R.bs && R.bs.symbol) || '-'}`);
@@ -6953,7 +7023,7 @@ function fdInput(t) {
 function fdMdd(t) { return nn(t.mdd) ?? R.comp.refMdd; }
 function fdOmc(t) { return nn(t.omc) ?? R.comp.refOmc; }
 /* says which MDD the field tests use when it has been corrected for stone */
-function refNote(c) { return c.over && c.over.applied ? `, corrected for ${f(c.over.pct, 0)}% stone over 19 mm (GHA S1)` : c.over && c.over.pct > 5 && c.mdd !== null ? `, not corrected for the ${f(c.over.pct, 0)}% stone over 19 mm` : ''; }
+function refNote(c) { return c.over && c.over.applied ? `, corrected for ${f(c.over.pct, 0)}% stone over ${c.over.size} mm (GHA S1)` : c.over && c.over.pct > 5 && c.mdd !== null ? `, not corrected for the ${f(c.over.pct, 0)}% stone over ${c.over.size} mm` : ''; }
 
 /* computed cells for the current sub-tab */
 function rmCalc() {
@@ -10539,7 +10609,7 @@ const GUIDE = {
   grading: ['Particle size distribution by wet or dry sieving (BS 1377-2 / ASTM D6913 / GHA S7), with an optional hydrometer for the fines.', [
     'Choose the sieve set, then enter the total dry mass and the mass retained on each sieve.',
     'Read the percentage passing, the grading curve and the coefficients (D10, D30, D60, Cu, Cc).',
-    'For fine soils tick the hydrometer and enter its readings to extend the curve below 63 µm.'],
+    'For fine soils tick the hydrometer and enter its readings to extend the curve to silt and clay sizes. GHA S9 needs only three readings.'],
     'The classification at the bottom needs the Atterberg limits from the next tab.'],
   limits: ['Liquid limit, plastic limit, plasticity index and linear shrinkage (BS 1377-2 / ASTM D4318 / GHA S6).', [
     'Choose the cone penetrometer or the Casagrande cup.',
@@ -10547,7 +10617,7 @@ const GUIDE = {
     'Enter the linear shrinkage mould readings if you ran it. Tick non-plastic if the soil could not be rolled.'],
     'The flow line is drawn as you type; points far from the line are worth repeating.'],
   compaction: ['Maximum dry density and optimum moisture content (BS 1377-4 / AASHTO T 180 / GHA).', [
-    'Choose the method (it sets the mould volume) and enter the mould mass.',
+    'Choose the method (it sets the mould volume) and enter the mould mass. For the vibrating hammer (GHA S4) also enter the height of each specimen.',
     'For each point enter the mould + wet soil mass and the moisture tin masses.',
     'Read the MDD and OMC from the fitted curve; check the points sit below the zero-air-voids line.',
     'If more than 5% of the sample is over 19 mm, enter the specific gravity of the stone. Field densities are then compared with the corrected MDD.'],
@@ -10764,6 +10834,12 @@ const SHEETS = {
   compaction: ['Compaction (MDD and OMC)', 'BS 1377-4:1990 cl. 3 / AASHTO T 180', (fill) => `${shHead('Compaction — dry density / moisture content relationship', 'BS 1377-4:1990 clause 3 / AASHTO T 99, T 180 / GHA', fill, [['Method (rammer, layers, blows)', ''], ['Mould mass (g) / volume (cm³)', '']])}
       <table class="g"><thead><tr><th></th><th>Point 1</th><th>Point 2</th><th>Point 3</th><th>Point 4</th><th>Point 5</th><th>Point 6</th></tr></thead><tbody>${shRows(6, 11, ['Water added (ml)', 'Mould + wet soil (g)', 'Wet soil (g)', 'Bulk density (Mg/m³)', 'Tin no.', 'Tin (g)', 'Tin + wet soil (g)', 'Tin + dry soil (g)', 'Moisture content (%)', 'Dry density (Mg/m³)', 'Notes'])}</tbody></table>
       <table class="g kv"><tbody><tr><th>Particle density Gs</th><td></td><th>% retained on 20 mm (replaced?)</th><td></td></tr><tr><th>Stone over 19 mm (% of dry mass)</th><td></td><th>Stone: bulk SG (oven-dry) / absorption (%)</th><td></td></tr></tbody></table>${shFoot()}`],
+  compactionS4: ['Compaction by vibrating hammer, GHA', 'GHA S4', (fill) => `${shHead('Compaction — vibrating hammer', 'GHA Standard Methods of Test for Soils (1996), S4', fill, [['Retained on 37.5 mm (% of dry mass)', ''], ['Mould and collar mass (g)', ''], ['Calibration: water to fill mould (g)', ''], ['Calibration: height (mm) / water temp. (°C)', '']])}
+      <table class="g"><thead><tr><th></th>${[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `<th>${n}</th>`).join('')}</tr></thead><tbody>${shRows(8, 13, ['Water added (%)', 'Mould + collar + wet soil (g)', 'Depth below collar 1 (mm)', 'Depth 2 (mm)', 'Depth 3 (mm)', 'Depth 4 (mm)', 'Specimen height (mm)', 'Tin no.', 'Tin (g)', 'Tin + wet soil (g)', 'Tin + dry soil (g)', 'Moisture content (%)', 'Dry density (Mg/m³)'])}</tbody></table>
+      <p class="hint">Three layers, 60 seconds each, 300 to 400 N downward. Specimens 117 to 123 mm high. Points 6 to 8 are all at the optimum moisture content.</p>${shFoot()}`],
+  hydS9: ['Hydrometer (three readings), GHA', 'GHA S9', (fill) => `${shHead('Grain size of soil fines by hydrometer', 'GHA Standard Methods of Test for Soils (1996), S9', fill, [['Hydrometer no.', ''], ['Cylinder no.', '']])}
+      <table class="g"><thead><tr><th></th><th>Test 1</th><th>Test 2</th><th>Test 3</th></tr></thead><tbody>${shRows(3, 7, ['Sample no.', 'Dry soil passing 0.425 mm used (g), 100 or 50', '1-hour reading', 'Temperature at 1 hour (°C)', '18-second reading', '40-second reading', 'Remarks (flocculation)'])}</tbody></table>
+      <p class="hint">Keep the cylinder at 20 °C. Take the 1-hour reading first, then shake again and read at 18 and 40 seconds. Read to the nearest 0.5.</p>${shFoot()}`],
   cbr: ['CBR (laboratory)', 'BS 1377-4:1990 cl. 7 / AASHTO T 193', (fill) => {
     const pens = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.25, 2.5, 2.75, 3, 3.25, 3.5, 3.75, 4, 4.25, 4.5, 4.75, 5, 5.5, 6, 6.5, 7, 7.5]; // BS 1377-4 cl. 7.4.3 readings
     return `${shHead('California Bearing Ratio', 'BS 1377-4:1990 clause 7 / AASHTO T 193 / GHA', fill, [['Load ring no. / factor', ''], ['Soaked? days / swell (mm)', '']])}
@@ -11058,6 +11134,7 @@ function refresh() {
   const t = S.ui.tab;
   if (t === 'compaction') {
     R.comp.points.forEach((r, i) => { const a = $('#cw' + i), b = $('#cb' + i), d = $('#cd' + i); if (a) { a.textContent = f(r.w, 1); b.textContent = f(r.bulk, 3); d.textContent = f(r.dry, 3); } });
+    if ($('#csaOut')) $('#csaOut').textContent = csaText();
     $('#compOut').innerHTML = compOut();
   } else if (t === 'cbr') {
     $('#cbrOut').innerHTML = cbrOut(); $('#cbrDen').innerHTML = cbrDenOut();
@@ -11128,12 +11205,18 @@ async function copy(text, okMsg, target) {
 const blankSpecimen = (label) => ({ label, blows: '', mouldMass: '', mouldSoil: '', mouldVol: G.CBR_METHODS[S.cbr.method].mouldVol, w: '', swellInitial: '', swellFinal: '', height: G.CBR_METHODS[S.cbr.method].specimenHeight, correction: true,
   readings: cbrPens(S.cbr.method).map((p) => ({ pen: p, top: '', bottom: '' })) });
 function cbrPens(m) { return m === 'GHA' ? [0.508, 1.016, 1.524, 2.032, 2.54, 3.048, 3.556, 4.064, 4.572, 5.08, 5.588, 6.096, 6.604] : [0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 7.5]; }
+/* The readings of each hydrometer method are kept apart; the sieve the specimen came from differs (2 mm, or 0.425 mm for GHA S9) */
+function setHyd(v) {
+  const H = S.hyd, was = H.type; H.type = v; H.cm = v === 'ASTM' ? '1' : '0.5';
+  if ((was === 'GHA') !== (v === 'GHA')) { H.sievePassing = ''; H.mass = v === 'GHA' ? '100' : '50'; }
+}
 /* Sets every test without readings to the GHA Soil Testing Manual; returns the ones left as they are */
 function useGha() {
   const has = (list, keys) => list.some((x) => keys.some((k) => String(x[k] ?? '') !== '')), left = [];
   if (has(S.grading.rows, ['retained'])) left.push('Grading'); else S.grading = { ...blankGrading('GHA'), split: true };
   if (has(S.limits.llPoints, ['x', 'tinWet']) || has(S.limits.plPoints, ['tinWet'])) left.push('Atterberg limits'); else S.limits = { ...blankLimits(), method: 'ghacone', lsBy: 'gap', lsInitial: 150, llPoints: blankLimits().llPoints.slice(0, 3) };
-  if (S.compaction.method !== 'GHA-S1') { if (has(S.compaction.points, ['mouldSoil'])) left.push('Compaction'); else { S.compaction.method = 'GHA-S1'; S.compaction.mouldVol = G.COMPACTION_METHODS['GHA-S1'].mouldVol; } }
+  if (!/^GHA/.test(S.compaction.method)) { if (has(S.compaction.points, ['mouldSoil'])) left.push('Compaction'); else { S.compaction.method = 'GHA-S1'; S.compaction.mouldVol = G.COMPACTION_METHODS['GHA-S1'].mouldVol; } }
+  if (S.hyd.on && has(S.hyd.readings, ['R'])) left.push('Hydrometer'); else setHyd('GHA');
   if (S.cbr.specimens.some((s) => String(s.mouldSoil ?? '') !== '' || has(s.readings, ['top', 'bottom']))) left.push('CBR'); else { S.cbr.method = 'GHA'; S.cbr.specimens = ['A', 'B', 'C'].map((l) => ({ ...blankSpecimen(l), blows: 56 })); S.ui.specimen = 0; }
   return left;
 }
@@ -11148,7 +11231,7 @@ document.addEventListener('change', (e) => {
   if (a === 'backupin') { const file = e.target.files && e.target.files[0]; if (!file) return;
     file.text().then((t) => { try { restoreProject(JSON.parse(t)); S.ui.tab = 'project'; save(); render(); toast(`Opened ${file.name}.`); } catch (_) { toast('That file is not a GeoLab backup.'); } }); return; }
   const v = e.target.value;
-  if (a === 'cmethod') { S.compaction.method = v; S.compaction.mouldVol = G.COMPACTION_METHODS[v].mouldVol; toast(`Mould volume set to ${G.COMPACTION_METHODS[v].mouldVol} cm³ for this method. Edit it if your mould differs.`); }
+  if (a === 'cmethod') { S.compaction.method = v; S.compaction.mouldVol = G.COMPACTION_METHODS[v].mouldVol; toast(G.COMPACTION_METHODS[v].hammer ? 'Vibrating hammer: enter the height of each specimen, and the mould calibration if you have it.' : `Mould volume set to ${G.COMPACTION_METHODS[v].mouldVol} cm³ for this method. Edit it if your mould differs.`); }
   if (a === 'fit') S.compaction.fitOrder = +v;
   if (a === 'bmethod') { S.cbr.method = v; S.cbr.specimens.forEach((s) => { s.height = G.CBR_METHODS[v].specimenHeight; s.mouldVol = G.CBR_METHODS[v].mouldVol;
     if (!s.readings.some((r) => String(r.top ?? '') !== '' || String(r.bottom ?? '') !== '')) s.readings = cbrPens(v).map((p) => ({ pen: p, top: '', bottom: '' })); }); toast('Specimen height and volume reset to the method defaults.'); }
@@ -11173,7 +11256,7 @@ document.addEventListener('change', (e) => {
   if (a === 'rppart') rpSet(e.target.dataset.k, e.target.checked);
   if (a === 'dcpcorr') S.dcp.correlation = v;
   if (a === 'hydon') S.hyd.on = e.target.checked;
-  if (a === 'hydtype') { S.hyd.type = v; S.hyd.cm = v === 'ASTM' ? '1' : '0.5'; toast('Meniscus correction reset to a typical value for this hydrometer. Enter your own.'); }
+  if (a === 'hydtype') { setHyd(v); if (v === 'GHA') toast('GHA S9: three readings on 100 g of the soil passing 0.425 mm. Use 50 g for silts and clays.'); else toast('Meniscus correction reset to a typical value for this hydrometer. Enter your own.'); }
   if (a === 'dcpsec') S.dcp.sectionBand = +v;
   render();
 });

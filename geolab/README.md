@@ -8,10 +8,10 @@ GeoLab is a prototype. A competent engineer must check all results before they a
 
 | Tab | Standards | Output |
 |---|---|---|
-| Grading | BS 1377-2 / ASTM D6913 / GHA S7 sieve sets (GHA S7 in two parts split at 19 mm); hydrometer BS 1377-2 cl. 9.5 or ASTM D7928 (152H) | % passing down to clay sizes, silt and clay fractions, activity, gravel/sand/fines, D10/D30/D60, Cu, Cc, grading modulus, wearing course Gc |
+| Grading | BS 1377-2 / ASTM D6913 / GHA S7 sieve sets (GHA S7 in two parts split at 19 mm); hydrometer BS 1377-2 cl. 9.5 or ASTM D7928 (152H) or GHA S9 (three readings) | % passing down to clay sizes, silt and clay fractions, activity, gravel/sand/fines, D10/D30/D60, Cu, Cc, grading modulus, wearing course Gc |
 | Atterberg limits | BS 1377-2 cone (cl. 4.3) or Casagrande multipoint (ASTM D4318), GHA S6 (three cone points, 150 mm shrinkage trough) | LL, PL, PI, linear shrinkage, plasticity modulus, flow line, plasticity chart |
 | Classification | ASTM D2487, AASHTO M 145, BS 5930 | USCS symbol and name, AASHTO group and group index, BS plasticity class |
-| Compaction | BS 1377-4 light/heavy, ASTM D698/D1557, GHA S1 | MDD, OMC, curve with air-voids lines; MDD and OMC corrected for stone over 19 mm (GHA S1), used for the field densities |
+| Compaction | BS 1377-4 light/heavy, ASTM D698/D1557, GHA S1, GHA S4 (vibrating hammer) | MDD, OMC, curve with air-voids lines; MDD and OMC corrected for stone over 19 mm (GHA S1), used for the field densities |
 | CBR | BS 1377-4 / ASTM D1883 / GHA S2 | CBR per specimen, with origin correction and swell; CBR at any % of MDD |
 | Specification check | Built-in GHA 2007 specifications plus your own | Pass/fail per layer, grading envelopes, field compaction (per test and per lot) |
 | Borrow pits | GHA Specification checks of each sample | Saved samples grouped by borrow pit (from a BP number in the sample id or location, or assigned): number, lowest, mean and highest of grading, plasticity, compaction, CBR and swell; suitability of each pit for each layer checked (all samples must pass, otherwise variable or not suitable); usable, loose and overburden volumes from the pit area and depths, haul distance; CBR chart by sample; report section after the specification assessment |

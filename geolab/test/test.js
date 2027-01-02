@@ -162,6 +162,19 @@ near(grf.fractions.clay, 12, 1e-9, 'clay'); near(grf.fractions.silt, 28, 1e-9, '
   assert.deepStrictEqual(mx(100), [true, true], 'maximum size 50 mm from the 53 mm sieve'); assert.deepStrictEqual(mx(98), [false, false], 'stone over 53 mm still fails');
   // S6: 150 mm trough, gap measured; wrong trough is caught
   near(G.analyseLimits({ method: 'ghacone', lsInitial: 150, lsBy: 'gap', lsGap: 9 }).LS, 6, 1e-9, 'S6 shrinkage'); const bad = G.analyseLimits({ method: 'cone', lsInitial: 140, lsFinal: 141 }); assert.ok(bad.LS === null && bad.warnings.some((w) => /150 mm/.test(w)), 'trough length check');
+  // S4: height of each specimen; a 125 mm specimen is rejected; mould calibration; stone is that over 37.5 mm
+  const s4 = (hs, extra) => G.analyseCompaction({ method: 'GHA-S4', mouldMass: 0, mouldVol: 2124, Gs: 2.65, csa: 0.01815, points: [[3, 1.98], [4, 2.03], [5, 2.05], [6, 2.03], [7, 1.98]].map(([w, d], i) => ({ h: hs[i], added: w - 1, mouldSoil: d * (1 + w / 100) * 18.15 * hs[i], tin: 0, tinWet: 100 + w, tinDry: 100 })), ...extra });
+  const v = s4([118, 119, 120, 121, 122]); near(v.points[2].dry, 2.05, 1e-9, 'S4 density'); near(v.omc, 5, 0.02, 'S4 OMC'); near(v.mdd, 2.05, 0.005, 'S4 MDD'); assert.strictEqual(v.maxSize, 37.5); assert.strictEqual(v.warnings.length, 0, v.warnings.join());
+  const rj = s4([125, 119, 120, 121, 122]); assert.ok(rj.valid.length === 4 && /125 mm/.test(rj.warnings[0]), 'S4 rejects wrong heights'); assert.strictEqual(s4(['', '', '', '', '']).mdd, null, 'S4 needs heights');
+  near(G.csaFactor({ csaWater: 2120, csaHeight: 116.4, csaTemp: 25 }).value, 2120 / (997.07 * 116.4), 1e-9, 'S4 mould calibration'); near(G.csaFactor({}).value, 0.018241, 1e-6, 'S4 true mould');
+  assert.strictEqual(G.oversizeCorrection({ mdd: 2, omc: 5, pct: 10, size: 37.5, Gb: 2.65 }).size, 37.5);
+  // S9: 50 g doubled after the temperature correction; results on the soil fines and on the whole sample
+  const s9 = (gha, mass = 50, p = 60) => G.analyseHydrometer({ type: 'GHA', mass, sievePassing: p, gha }), y = s9({ s18: 34.6, s40: 29.6, h1: 14.6, T: 21.1 });
+  near(y.corr, 0.4, 1e-9, 'S9 temperature'); near(y.F18, 70, 1e-9, 'S9 18 s'); near(y.fineSand, 40, 1e-9, 'S9 fine sand'); near(y.silt, 30, 1e-9, 'S9 silt'); near(y.clay, 30, 1e-9, 'S9 clay'); near(y.total075, 42, 1e-9, 'S9 whole sample');
+  for (const [T, c] of [[18.2, -0.6], [19.4, -0.2], [19.6, -0.1], [20, 0], [20.5, 0.2], [20.7, 0.3], [21.8, 0.6]]) near(s9({ s40: 20, T }).corr, c, 1e-9, `S9 table ${T}`);
+  assert.ok(!s9({ s40: 20, h1: 10, T: 27 }).ok, 'S9 outside the temperature table'); assert.ok(s9({ s40: 20, T: 20 }).ok && s9({ s40: 20, T: 20 }).silt === null, 'S9 flocculated: 40 s only'); assert.ok(!s9({ s18: 20, s40: 25, h1: 10, T: 20 }).ok, 'S9 rising readings');
+  const gh = G.analyseGrading({ set: 'GHA', totalDry: 100, rows: [{ size: 2, retained: 20 }, { size: 0.425, retained: 20 }, { size: 0.075, retained: 18 }], fine: y.points, claySize: 0.005 });
+  near(gh.fractions.clay, 18, 1e-9, 'S9 clay on the whole sample'); near(gh.fractions.silt, 24, 1e-9, 'S9 silt and clay make up the fines');
   // S5: two pours
   const RM = require('../src/road.js'), fd = RM.fieldDensity({ method: 'ring', sand: { ringBefore: 2000, ringAfter: 1100, before: 6000, after: 1500, wetSoil: 5400, cal: { before: 6000, after: 1380, cone: 820, volume: 2758 } }, tins: [{ tin: 30, wet: 138, dry: 130 }] });
   const dens = 3800 / 2758; near(fd.bulk, 5400 / (3600 / dens), 1e-9, 'S5 wet density'); near(fd.dry, fd.bulk / 1.08, 1e-9, 'S5 dry density');
