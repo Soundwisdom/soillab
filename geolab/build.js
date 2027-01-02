@@ -24,6 +24,8 @@ html = html.replace('/*CORE*/', () => read('src/core.js'))
   .replace('/*BRIDGE*/', () => read('src/bridge.js'))
   .replace('/*CATCH*/', () => read('src/catchment.js'))
   .replace('/*LONGSEC*/', () => read('src/longsec.js'))
+  .replace('/*PHOTO*/', () => read('src/photos.js'))
+  .replace('/*PHOTOUI*/', () => read('src/photos-ui.js'))
   .replace('/*FOUNDUI*/', () => read('src/found-ui.js'))
   .replace('/*LABUI*/', () => read('src/lab-ui.js'))
   .replace('/*PAVEUI*/', () => read('src/pave-ui.js'))
@@ -43,7 +45,7 @@ html = html.replace('/*CORE*/', () => read('src/core.js'))
   .replace('/*PASTEUI*/', () => read('src/paste-ui.js'))
   .replace('/*WALLUI*/', () => read('src/wall-ui.js'))
   .replace('/*PITSUI*/', () => read('src/pits-ui.js'));
-if (/\/\*(CORE|SAMPLE|SEAL|ROAD|FOUND|FOUNDUI|LAB|LABUI|PAVE|PAVEUI|MIX|MIXUI|REHAB|REHABUI|GRAVEL|GRAVELUI|SLOPE|SLOPEUI|CONC|CONCUI|FEEDBACKUI|DRAIN|DRAINUI|WALL|WALLUI|PITS|PITSUI|BRIDGE|BRIDGEUI|CATCH|CATCHUI|LONGSEC|LONGSECUI|GUIDEUI|SCOPEUI|SHEETSUI|PASTEUI)\*\//.test(html)) throw new Error('a source file was not inlined');
+if (/\/\*(CORE|SAMPLE|SEAL|ROAD|FOUND|FOUNDUI|LAB|LABUI|PAVE|PAVEUI|MIX|MIXUI|REHAB|REHABUI|GRAVEL|GRAVELUI|SLOPE|SLOPEUI|CONC|CONCUI|FEEDBACKUI|DRAIN|DRAINUI|WALL|WALLUI|PITS|PITSUI|BRIDGE|BRIDGEUI|CATCH|CATCHUI|LONGSEC|LONGSECUI|GUIDEUI|SCOPEUI|SHEETSUI|PASTEUI|PHOTO|PHOTOUI)\*\//.test(html)) throw new Error('a source file was not inlined');
 fs.writeFileSync(p('geolab.html'), html);
 console.log('built geolab.html', html.length, 'bytes');
 

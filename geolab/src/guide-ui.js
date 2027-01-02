@@ -6,6 +6,7 @@ const GUIDE = {
     'Fill in the project, client, sample ID, location and who tested and checked it. These head the summary sheet and the report.',
     'Enter the tests for the sample on the next tabs (Grading to CBR).',
     'Press <b>Save this sample to the project</b>, then <b>Start a new sample</b> for the next one. The report covers every saved sample.',
+    'Add photos of the site, pits, samples and tests under <b>Site and sample photos</b>, with a caption for each. They are printed at the end of the report.',
     'At the end of each day press <b>Download backup file</b> and keep the file off the phone (memory card, e-mail, computer).'],
     'Your work is kept in this browser only. Clearing the browser data or reinstalling it deletes it, so back up.'],
   grading: ['Particle size distribution by wet or dry sieving (BS 1377-2 / ASTM D6913 / GHA S7), with an optional hydrometer for the fines.', [

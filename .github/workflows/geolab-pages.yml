@@ -50,6 +50,7 @@ jobs:
           node test/bridge.test.js
           node test/catchment.test.js
           node test/longsec.test.js
+          node test/photos.test.js
       - name: Build
         run: node build.js
       - uses: actions/configure-pages@v5
