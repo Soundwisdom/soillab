@@ -8,26 +8,27 @@ const GUIDE = {
     'Press <b>Save this sample to the project</b>, then <b>Start a new sample</b> for the next one. The report covers every saved sample.',
     'At the end of each day press <b>Download backup file</b> and keep the file off the phone (memory card, e-mail, computer).'],
     'Your work is kept in this browser only. Clearing the browser data or reinstalling it deletes it, so back up.'],
-  grading: ['Particle size distribution by wet or dry sieving (BS 1377-2 / ASTM D6913), with an optional hydrometer for the fines.', [
+  grading: ['Particle size distribution by wet or dry sieving (BS 1377-2 / ASTM D6913 / GHA S7), with an optional hydrometer for the fines.', [
     'Choose the sieve set, then enter the total dry mass and the mass retained on each sieve.',
     'Read the percentage passing, the grading curve and the coefficients (D10, D30, D60, Cu, Cc).',
-    'For fine soils tick the hydrometer and enter its readings to extend the curve below 63 µm.'],
+    'For fine soils tick the hydrometer and enter its readings to extend the curve to silt and clay sizes. GHA S9 needs only three readings.'],
     'The classification at the bottom needs the Atterberg limits from the next tab.'],
-  limits: ['Liquid limit, plastic limit, plasticity index and linear shrinkage (BS 1377-2 / ASTM D4318).', [
+  limits: ['Liquid limit, plastic limit, plasticity index and linear shrinkage (BS 1377-2 / ASTM D4318 / GHA S6).', [
     'Choose the cone penetrometer or the Casagrande cup.',
     'Enter at least three liquid limit points (penetration or blows with the tin masses), then the plastic limit tins.',
     'Enter the linear shrinkage mould readings if you ran it. Tick non-plastic if the soil could not be rolled.'],
     'The flow line is drawn as you type; points far from the line are worth repeating.'],
   compaction: ['Maximum dry density and optimum moisture content (BS 1377-4 / AASHTO T 180 / GHA).', [
-    'Choose the method (it sets the mould volume) and enter the mould mass.',
+    'Choose the method (it sets the mould volume) and enter the mould mass. For the vibrating hammer (GHA S4) also enter the height of each specimen.',
     'For each point enter the mould + wet soil mass and the moisture tin masses.',
-    'Read the MDD and OMC from the fitted curve; check the points sit below the zero-air-voids line.'],
+    'Read the MDD and OMC from the fitted curve; check the points sit below the zero-air-voids line.',
+    'If more than 5% of the sample is over 19 mm, enter the specific gravity of the stone. Field densities are then compared with the corrected MDD.'],
     'Enter Gs if you know it; the air-voids lines use it.'],
-  cbr: ['California Bearing Ratio of compacted specimens (BS 1377-4 / AASHTO T 193).', [
+  cbr: ['California Bearing Ratio of compacted specimens (BS 1377-4 / AASHTO T 193 / GHA S2).', [
     'Choose the method and the load unit (kN, or ring divisions with the ring factor).',
     'For each specimen enter the mould, the density and moisture data, then the loads at each penetration, top and bottom.',
     'Read the CBR at 2.5 and 5.0 mm (corrected where the curve starts concave) and the CBR at the specified density.'],
-    'Three specimens at different compactive efforts give the CBR against density chart.'],
+    'Three specimens at different compactive efforts give the CBR against density chart. GHA S2 uses three alike, at 100% of MDD, and reports their mean.'],
   spec: ['Checks the sample against the specification for the layer it is meant for (GHA 2007 or your own).', [
     'Pick the specification, then tick the layers on this job.',
     'Read pass or fail for each property: grading envelope, LL, PI, PM, CBR, swell.',
